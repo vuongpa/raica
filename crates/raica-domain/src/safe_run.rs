@@ -1,8 +1,8 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 
-use crate::{Execution, Result, RowChange, TableRef};
+use crate::{Capture, Execution, NoUndo, Result, RowChange, Skipped, TableRef};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Work {
@@ -10,6 +10,18 @@ pub enum Work {
     Changes {
         table: TableRef,
         changes: Vec<RowChange>,
+    },
+    Undo(Arc<Capture>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reversibility {
+    Nothing,
+    Ready(Arc<Capture>),
+    Refused(NoUndo),
+    Restores {
+        restored: Arc<Capture>,
+        skipped: Vec<Skipped>,
     },
 }
 
@@ -47,6 +59,7 @@ pub struct RunReport {
     pub executions: Vec<Execution>,
     pub impacts: Vec<Impact>,
     pub uncounted: Vec<Uncounted>,
+    pub undo: Reversibility,
     pub hold: Duration,
 }
 

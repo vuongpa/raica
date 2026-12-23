@@ -1,5 +1,5 @@
 use raica_domain::{
-    CertificateFault, Environment, Error, ImportFault, ImportNote, PasswordHome, Refusal,
+    CertificateFault, Environment, Error, ImportFault, ImportNote, NoUndo, PasswordHome, Refusal,
     RowEffect, SkipReason, SshFault, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
 };
 
@@ -152,6 +152,62 @@ impl Strings for Vietnamese {
             }
             Refusal::TransactionEnded => {
                 "Một câu lệnh đã tự kết thúc transaction, hãy kiểm tra dữ liệu đã lưu".into()
+            }
+            Refusal::Undo(reason) => {
+                format!("Không hoàn tác được: {}", self.no_undo(reason))
+            }
+        }
+    }
+
+    fn no_undo(&self, reason: &NoUndo) -> String {
+        match reason {
+            NoUndo::Script => "chỉ hoàn tác được khi chạy đúng một câu".into(),
+            NoUndo::GridChange => "thay đổi lưu từ lưới dữ liệu chưa hoàn tác được".into(),
+            NoUndo::Statement => {
+                "chỉ hoàn tác được UPDATE hoặc DELETE đơn giản trên một bảng".into()
+            }
+            NoUndo::Subquery => "câu lệnh có truy vấn con".into(),
+            NoUndo::Function(name) => {
+                format!("Raica không chắc {name}() trả lại cùng kết quả khi gọi lần nữa")
+            }
+            NoUndo::NotATable => "đích không phải bảng thường".into(),
+            NoUndo::Partitioned => "bảng được phân vùng".into(),
+            NoUndo::Inherited => "bảng có kế thừa".into(),
+            NoUndo::Temporary => "bảng tạm".into(),
+            NoUndo::Rewritten => "bảng có row level security hoặc rule".into(),
+            NoUndo::NoPrimaryKey => "bảng không có khoá chính".into(),
+            NoUndo::KeyChanged(column) => format!("câu lệnh đổi cột khoá chính {column}"),
+            NoUndo::NullKey => "có dòng mang NULL trong khoá chính".into(),
+            NoUndo::Trigger(name) => format!("bảng có trigger {name}"),
+            NoUndo::Cascade(name) => format!("khoá ngoại {name} xoá hoặc sửa dây chuyền"),
+            NoUndo::Replacing => "bảng tự thay dòng khi trùng khoá (ON CONFLICT REPLACE)".into(),
+            NoUndo::Generated(column) => format!("cột {column} là cột sinh tự động"),
+            NoUndo::Identity(column) => format!("cột {column} là cột identity"),
+            NoUndo::ColumnType { column, type_name } => {
+                format!("cột {column} kiểu {type_name}, có thể không ghi lại được chính xác")
+            }
+            NoUndo::TypedJson(column) => {
+                format!("cột {column} có giá trị JSON sẽ mất kiểu khi ghi lại")
+            }
+            NoUndo::Hidden => {
+                "tài khoản không liệt kê được hết trigger và khoá ngoại của bảng này".into()
+            }
+            NoUndo::TooManyRows(limit) => {
+                format!("đụng hơn {} dòng", self.number(*limit))
+            }
+            NoUndo::TooLarge => "dữ liệu cũ quá lớn để giữ lại".into(),
+            NoUndo::NoRows => "không dòng nào khớp".into(),
+            NoUndo::Mismatch => "dòng đọc trước đó không khớp với dòng câu lệnh đã đổi".into(),
+            NoUndo::SideEffects => "câu lệnh còn ghi vào chỗ khác".into(),
+            NoUndo::Uncounted => "máy chủ không cho biết bảng nào đã bị ghi".into(),
+            NoUndo::Missing => "không tìm thấy bảng ở đây".into(),
+            NoUndo::Unreadable(detail) => format!("không đọc được dữ liệu cũ: {detail}"),
+            NoUndo::OtherServer => {
+                "đây không phải máy chủ hoặc database mà câu lệnh đã chạy".into()
+            }
+            NoUndo::TableChanged => "bảng đã đổi cấu trúc từ lúc chạy câu lệnh".into(),
+            NoUndo::ReadBack(row) => {
+                format!("dòng {row} ghi lại sẽ không đọc ra đúng như cũ")
             }
         }
     }

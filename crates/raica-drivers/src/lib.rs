@@ -12,6 +12,7 @@ mod session;
 mod sqlite;
 mod tls;
 mod tunnel;
+mod undo;
 
 use std::{path::PathBuf, sync::Arc};
 

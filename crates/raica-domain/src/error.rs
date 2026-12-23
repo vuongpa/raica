@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use crate::{Engine, SshFault};
+use crate::{Engine, NoUndo, SshFault};
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum Error {
@@ -127,6 +127,8 @@ pub enum Refusal {
     LostBeforeCommit,
     #[error("A statement ended the transaction by itself, check what was saved")]
     TransactionEnded,
+    #[error("Undo is not possible: {0}")]
+    Undo(NoUndo),
 }
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]

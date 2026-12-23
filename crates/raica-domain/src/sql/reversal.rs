@@ -230,7 +230,10 @@ impl<'a> Parser<'a> {
                         continue;
                     }
                     let qualified = index >= 1 && self.is(index - 1, ".");
-                    let known = PURE.contains(&upper.as_str())
+                    let cast =
+                        self.engine != Engine::Sqlite && matches!(upper.as_str(), "DATE" | "TIME");
+                    let known = cast
+                        || PURE.contains(&upper.as_str())
                         || CLOCK.contains(&upper.as_str()) && clock(&upper);
                     if qualified || !known {
                         return Err(NoUndo::Function(text.to_string()));
@@ -363,6 +366,10 @@ mod tests {
         parsed(
             "update t set a = 1 where at < now() - interval '1 day' and b::numeric(8,2) > 1",
             Engine::Postgres,
+        );
+        parsed(
+            "update t set a = 1 where date(at) = '2024-01-01'",
+            Engine::Mysql,
         );
         parsed(
             "update t set a = cast(b as decimal(8,2)) where c is distinct_x",

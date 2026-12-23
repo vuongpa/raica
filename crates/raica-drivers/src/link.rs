@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use raica_domain::{
-    Engine, Impact, Outcome, Result, TableRef, TableStructure, TableSummary, Transport, Uncounted,
+    Engine, Impact, NoUndo, Outcome, Result, Reversed, TableRef, TableStructure, TableSummary,
+    Transport, Uncounted, UndoColumn, UndoTable, sql::WriteTarget,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +71,32 @@ pub(crate) trait Link: Send {
         Ok(false)
     }
     async fn end_safe_run(&mut self) -> Result<()> {
+        Ok(())
+    }
+    async fn undo_table(
+        &mut self,
+        target: &WriteTarget,
+        reversed: Reversed,
+    ) -> Result<std::result::Result<UndoTable, NoUndo>>;
+    async fn exact_rows(&mut self, sql: &str, columns: &[UndoColumn]) -> Result<Vec<Vec<String>>>;
+    async fn matching_rows(
+        &mut self,
+        table: &UndoTable,
+        reversed: Reversed,
+        condition: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<Vec<String>>>;
+    async fn unfaithful_column(
+        &mut self,
+        _table: &UndoTable,
+        _condition: &str,
+    ) -> Result<Option<String>> {
+        Ok(None)
+    }
+    async fn enter_exact(&mut self) -> Result<()> {
+        Ok(())
+    }
+    async fn leave_exact(&mut self) -> Result<()> {
         Ok(())
     }
     async fn backend(&mut self) -> Result<Option<u64>> {

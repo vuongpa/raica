@@ -1,5 +1,5 @@
 use raica_domain::{
-    CertificateFault, Environment, Error, ImportFault, ImportNote, PasswordHome, Refusal,
+    CertificateFault, Environment, Error, ImportFault, ImportNote, NoUndo, PasswordHome, Refusal,
     RowEffect, SkipReason, SshFault, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
 };
 
@@ -42,6 +42,10 @@ impl Strings for English {
 
     fn refusal(&self, refusal: &Refusal) -> String {
         refusal.to_string()
+    }
+
+    fn no_undo(&self, reason: &NoUndo) -> String {
+        reason.to_string()
     }
 
     fn cancel(&self) -> &'static str {

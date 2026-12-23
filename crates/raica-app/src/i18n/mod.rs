@@ -6,8 +6,8 @@ pub use message::Message;
 
 use gpui::{App, Context, Global, Subscription, Window};
 use raica_domain::{
-    CertificateFault, Environment, Error, ImportFault, ImportNote, Language, PasswordHome, Refusal,
-    RowEffect, SkipReason, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
+    CertificateFault, Environment, Error, ImportFault, ImportNote, Language, NoUndo, PasswordHome,
+    Refusal, RowEffect, SkipReason, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
 };
 use raica_ui::{Labels, set_labels};
 
@@ -51,6 +51,7 @@ pub trait Strings: Sync {
     fn app_name(&self) -> &'static str;
     fn error(&self, error: &Error) -> String;
     fn refusal(&self, refusal: &Refusal) -> String;
+    fn no_undo(&self, reason: &NoUndo) -> String;
 
     fn cancel(&self) -> &'static str;
     fn close(&self) -> &'static str;

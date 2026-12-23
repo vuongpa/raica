@@ -1,12 +1,15 @@
 mod catalog;
 mod tally;
+mod undo;
 
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use raica_domain::{
-    Cell, Column, ColumnKind, ConnectionProfile, Driver, Engine, Error, Outcome, Refusal, Result,
-    ResultSet, Session, TableRef, TableStructure, TableSummary, sql::statements,
+    Cell, Column, ColumnKind, ConnectionProfile, Driver, Engine, Error, NoUndo, Outcome, Refusal,
+    Result, ResultSet, Reversed, Session, TableRef, TableStructure, TableSummary, UndoColumn,
+    UndoTable,
+    sql::{WriteTarget, statements},
 };
 use rusqlite::{Connection, ErrorCode, InterruptHandle, OpenFlags, types::ValueRef};
 use tokio::task::block_in_place;
@@ -15,6 +18,7 @@ use crate::{
     link::{Connector, Counted, Interrupter, Link, LinkTransaction, Opened, Ran},
     paths::expand_home,
     session::ManagedSession,
+    undo::selection,
 };
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -187,6 +191,32 @@ impl Link for SqliteLink {
             self.run("ROLLBACK").await?;
         }
         Ok(false)
+    }
+
+    async fn undo_table(
+        &mut self,
+        target: &WriteTarget,
+        reversed: Reversed,
+    ) -> Result<std::result::Result<UndoTable, NoUndo>> {
+        self.blocking(|connection| undo::table(connection, target, reversed))
+    }
+
+    async fn exact_rows(&mut self, sql: &str, columns: &[UndoColumn]) -> Result<Vec<Vec<String>>> {
+        self.blocking(|connection| undo::literals(connection, sql, columns))
+    }
+
+    async fn matching_rows(
+        &mut self,
+        table: &UndoTable,
+        _reversed: Reversed,
+        condition: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<Vec<String>>> {
+        let filter = condition
+            .map(|condition| format!(" WHERE ({condition}\n)"))
+            .unwrap_or_default();
+        let sql = format!("{}{filter} LIMIT {limit}", selection(Engine::Sqlite, table));
+        self.exact_rows(&sql, &table.columns).await
     }
 
     async fn set_read_only(&mut self, read_only: bool) -> Result<()> {

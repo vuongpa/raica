@@ -1,6 +1,7 @@
 mod catalog;
 mod reach;
 mod rows;
+mod undo;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -10,9 +11,9 @@ use mysql_async::{
     prelude::Queryable,
 };
 use raica_domain::{
-    ConnectionProfile, Driver, Engine, Error, Outcome, Result, Session, SslMode, TableRef,
-    TableStructure, TableSummary, Transport,
-    sql::{Risk, quote_identifier, risk_of, statements},
+    ConnectionProfile, Driver, Engine, Error, NoUndo, Outcome, Result, Reversed, Session, SslMode,
+    TableRef, TableStructure, TableSummary, Transport, UndoColumn, UndoTable,
+    sql::{Risk, WriteTarget, quote_identifier, risk_of, statements, text_literal},
 };
 
 use crate::{
@@ -20,6 +21,7 @@ use crate::{
     session::ManagedSession,
     tls,
     tunnel::{self, Forward},
+    undo::selection,
 };
 
 const READ_ONLY_VIOLATION: u16 = 1792;
@@ -31,6 +33,8 @@ const NON_TRANSACTIONAL: &str = "SELECT t.TABLE_NAME FROM information_schema.TAB
     JOIN information_schema.ENGINES e ON e.ENGINE = t.ENGINE \
     WHERE e.TRANSACTIONS = 'NO' AND t.TABLE_SCHEMA = COALESCE(NULLIF(?, ''), DATABASE()) \
     AND t.TABLE_NAME = ?";
+const EXACT: &str = "SET SESSION time_zone = '+00:00', \
+    SESSION sql_mode = CONCAT_WS(',', NULLIF(@@SESSION.sql_mode, ''), 'NO_AUTO_VALUE_ON_ZERO')";
 const BLOCKED: &str = "SELECT DISTINCT waiting.trx_mysql_thread_id, \
     LEFT(COALESCE(waiting.trx_query, ''), 300) \
     FROM performance_schema.data_lock_waits w \
@@ -193,6 +197,7 @@ impl Connector for MysqlConnector {
             read_only: false,
             broken: false,
             limits_before: None,
+            inexact: None,
         });
         Ok(Opened {
             link,
@@ -231,6 +236,7 @@ struct MysqlLink {
     read_only: bool,
     broken: bool,
     limits_before: Option<(u64, u64, u64)>,
+    inexact: Option<(String, String)>,
 }
 
 impl MysqlLink {
@@ -389,7 +395,74 @@ impl Link for MysqlLink {
             .any(|(_, code, _)| *code == CHANGES_NOT_UNDONE))
     }
 
+    async fn undo_table(
+        &mut self,
+        target: &WriteTarget,
+        _reversed: Reversed,
+    ) -> Result<std::result::Result<UndoTable, NoUndo>> {
+        undo::table(&mut self.connection, target)
+            .await
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn exact_rows(&mut self, sql: &str, columns: &[UndoColumn]) -> Result<Vec<Vec<String>>> {
+        undo::literals(&mut self.connection, sql, columns)
+            .await
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn matching_rows(
+        &mut self,
+        table: &UndoTable,
+        _reversed: Reversed,
+        condition: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<Vec<String>>> {
+        let filter = condition
+            .map(|condition| format!(" WHERE ({condition}\n)"))
+            .unwrap_or_default();
+        let sql = format!(
+            "{}{filter} LIMIT {limit} FOR UPDATE",
+            selection(Engine::Mysql, table)
+        );
+        self.exact_rows(&sql, &table.columns).await
+    }
+
+    async fn unfaithful_column(
+        &mut self,
+        table: &UndoTable,
+        condition: &str,
+    ) -> Result<Option<String>> {
+        undo::unfaithful_column(&mut self.connection, table, condition)
+            .await
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn enter_exact(&mut self) -> Result<()> {
+        if self.inexact.is_none() {
+            self.inexact = self
+                .connection
+                .query_first("SELECT @@SESSION.time_zone, @@SESSION.sql_mode")
+                .await
+                .map_err(|error| self.failure(error))?;
+        }
+        self.command(EXACT).await
+    }
+
+    async fn leave_exact(&mut self) -> Result<()> {
+        let Some((zone, mode)) = self.inexact.take() else {
+            return Ok(());
+        };
+        self.command(&format!(
+            "SET SESSION time_zone = {}, SESSION sql_mode = {}",
+            text_literal(Engine::Mysql, &zone),
+            text_literal(Engine::Mysql, &mode)
+        ))
+        .await
+    }
+
     async fn end_safe_run(&mut self) -> Result<()> {
+        self.leave_exact().await?;
         match self.limits_before.take() {
             Some((row_lock, metadata_lock, idle)) => {
                 self.command(&format!(

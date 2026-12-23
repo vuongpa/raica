@@ -149,7 +149,7 @@ pub(super) fn literal(engine: Engine, cell: &Cell) -> String {
     }
 }
 
-pub(crate) fn text_literal(engine: Engine, value: &str) -> String {
+pub fn text_literal(engine: Engine, value: &str) -> String {
     let quoted = value.replace('\'', "''");
     match engine {
         Engine::Postgres if value.contains('\\') => {

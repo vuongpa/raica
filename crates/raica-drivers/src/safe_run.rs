@@ -6,8 +6,8 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    Engine, Error, Execution, Outcome, Refusal, Result, RunReport, SafeRun, TableRef,
-    TransactionState, Verdict, Work,
+    Capture, Engine, Error, Execution, NoUndo, Outcome, Refusal, Result, Reversibility, RunReport,
+    SafeRun, TableRef, TransactionState, Verdict, Work,
     sql::{Effect, Safety, safety_of, write_targets},
 };
 use tokio::{
@@ -20,6 +20,7 @@ use crate::{
     lease::{Core, Lease, Part, parts, rows_of},
     link::{LinkTransaction, Ran},
     runtime::runtime,
+    undo,
 };
 
 const BLOCKED_REFRESH: Duration = Duration::from_secs(1);
@@ -27,6 +28,7 @@ const BLOCKED_REFRESH: Duration = Duration::from_secs(1);
 pub(crate) enum Plan {
     Script(Vec<Vec<Part>>),
     Changes { table: TableRef, batch: Batch },
+    Undo(Arc<Capture>),
 }
 
 impl Plan {
@@ -50,6 +52,7 @@ impl Plan {
                 let batch = Batch::plan(engine, &table, &changes)?;
                 Ok(Plan::Changes { table, batch })
             }
+            Work::Undo(capture) => Ok(Plan::Undo(capture)),
         }
     }
 
@@ -62,13 +65,14 @@ impl Plan {
                 .flat_map(|part| write_targets(&part.text, engine))
                 .collect(),
             Plan::Changes { table, .. } => vec![table.clone()],
+            Plan::Undo(capture) => vec![capture.target.table.clone()],
         }
     }
 
     pub fn scripts(&self) -> impl Iterator<Item = &Part> {
         match self {
             Plan::Script(scripts) => scripts.as_slice(),
-            Plan::Changes { .. } => &[],
+            Plan::Changes { .. } | Plan::Undo(_) => &[],
         }
         .iter()
         .flatten()
@@ -185,10 +189,14 @@ async fn rehearse(lease: &mut Lease<'_>, request: &Request) -> Result<(RunReport
 }
 
 async fn attempt(lease: &mut Lease<'_>, request: &Request) -> Result<RunReport> {
+    let engine = lease.core().engine;
     let mut executions = Vec::new();
     let mut ran = Vec::new();
+    let mut prepared = undo::Prepared::Nothing;
+    let mut restoration = None;
     match &request.plan {
         Plan::Script(scripts) => {
+            prepared = undo::prepare(lease, scripts).await?;
             for script in scripts {
                 let started = Instant::now();
                 let mut outcome = Outcome::Affected(0);
@@ -212,6 +220,7 @@ async fn attempt(lease: &mut Lease<'_>, request: &Request) -> Result<RunReport> 
             }
         }
         Plan::Changes { batch, .. } => {
+            prepared = undo::Prepared::Refused(NoUndo::GridChange);
             let started = Instant::now();
             let (link, running) = lease.link_and_running()?;
             ran = batch.write(link, running).await?;
@@ -221,8 +230,34 @@ async fn attempt(lease: &mut Lease<'_>, request: &Request) -> Result<RunReport> 
                 switched: None,
             });
         }
+        Plan::Undo(capture) => {
+            let started = Instant::now();
+            let (link, running) = lease.link_and_running()?;
+            let mut restored = undo::restore(link, running, engine, capture).await?;
+            still_inside(lease).await?;
+            ran = std::mem::take(&mut restored.ran);
+            executions.push(Execution {
+                outcome: Outcome::Affected(total(&ran)),
+                elapsed: started.elapsed(),
+                switched: None,
+            });
+            restoration = Some(restored);
+        }
     }
     let counted = lease.link()?.count_safe_run(&ran).await?;
+    let undo = match restoration {
+        Some(restored) => {
+            undo::wrote_only_these(&counted, ran.len())?;
+            Reversibility::Restores {
+                restored: Arc::new(restored.capture),
+                skipped: restored.skipped,
+            }
+        }
+        None => {
+            let affected = ran.iter().map(|ran| ran.affected).sum();
+            undo::conclude(lease, prepared, affected, &counted).await?
+        }
+    };
     lease.running().pause();
     if lease.running().is_cancelled() {
         return Err(Error::Cancelled);
@@ -231,8 +266,16 @@ async fn attempt(lease: &mut Lease<'_>, request: &Request) -> Result<RunReport> 
         executions,
         impacts: counted.impacts,
         uncounted: counted.uncounted,
+        undo,
         hold: request.hold,
     })
+}
+
+async fn still_inside(lease: &mut Lease<'_>) -> Result<()> {
+    match lease.observe(LinkTransaction::Active, true).await {
+        Some(LinkTransaction::Active) => Ok(()),
+        _ => Err(Error::Refused(Refusal::TransactionEnded)),
+    }
 }
 
 async fn run_part(lease: &mut Lease<'_>, part: &Part, max_rows: usize) -> Result<Outcome> {
@@ -240,10 +283,8 @@ async fn run_part(lease: &mut Lease<'_>, part: &Part, max_rows: usize) -> Result
         return Err(Error::Cancelled);
     }
     let outcome = lease.link()?.query(&part.text, max_rows).await?;
-    match lease.observe(LinkTransaction::Active, true).await {
-        Some(LinkTransaction::Active) => Ok(outcome),
-        _ => Err(Error::Refused(Refusal::TransactionEnded)),
-    }
+    still_inside(lease).await?;
+    Ok(outcome)
 }
 
 async fn watch_blocked(

@@ -184,6 +184,8 @@ pub enum NoUndo {
     Identity(String),
     #[error("column {column} has type {type_name}, which may not be written back exactly")]
     ColumnType { column: String, type_name: String },
+    #[error("column {0} holds JSON values that would lose their type when written back")]
+    TypedJson(String),
     #[error("your account cannot list every trigger and foreign key of this table")]
     Hidden,
     #[error("more than {0} rows are affected")]
@@ -196,6 +198,10 @@ pub enum NoUndo {
     Mismatch,
     #[error("the statement also wrote somewhere else")]
     SideEffects,
+    #[error("the server does not report which tables were written")]
+    Uncounted,
+    #[error("the table is not found here")]
+    Missing,
     #[error("the old rows could not be read: {0}")]
     Unreadable(String),
     #[error("this is not the server or database the statement ran on")]

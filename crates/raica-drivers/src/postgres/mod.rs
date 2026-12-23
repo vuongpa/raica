@@ -1,6 +1,7 @@
 mod catalog;
 mod error;
 mod rows;
+mod undo;
 
 use std::{
     collections::HashMap,
@@ -15,9 +16,10 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    ConnectionProfile, Driver, Engine, Error, Impact, Outcome, Refusal, Result, RowEffect, Session,
-    SslMode, TableRef, TableStructure, TableSummary, Transport, Uncounted,
-    sql::{Risk, quote_identifier, risk_of, statements},
+    ConnectionProfile, Driver, Engine, Error, Impact, NoUndo, Outcome, Refusal, Result, Reversed,
+    RowEffect, Session, SslMode, TableRef, TableStructure, TableSummary, Transport, Uncounted,
+    UndoColumn, UndoTable,
+    sql::{Risk, WriteTarget, qualified_name, quote_identifier, risk_of, statements},
 };
 use tokio_postgres::{CancelToken, Client, Config, config, error::SqlState};
 use tokio_postgres_rustls::MakeRustlsConnect;
@@ -27,6 +29,7 @@ use crate::{
     session::ManagedSession,
     tls,
     tunnel::{self, Forward},
+    undo::selection,
 };
 
 const READ_ONLY_DEFAULT: &str = "SET default_transaction_read_only = on";
@@ -395,6 +398,76 @@ impl Link for PostgresLink {
             vec![Uncounted::StatisticsOff]
         };
         Ok(Counted { impacts, uncounted })
+    }
+
+    async fn undo_table(
+        &mut self,
+        target: &WriteTarget,
+        _reversed: Reversed,
+    ) -> Result<std::result::Result<UndoTable, NoUndo>> {
+        undo::table(&self.client, target)
+            .await
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn exact_rows(&mut self, sql: &str, columns: &[UndoColumn]) -> Result<Vec<Vec<String>>> {
+        let rows = undo::texts(&self.client, sql)
+            .await
+            .map_err(|error| self.failure(error))?;
+        Ok(rows
+            .into_iter()
+            .map(|row| undo::literals(row, columns))
+            .collect())
+    }
+
+    async fn matching_rows(
+        &mut self,
+        table: &UndoTable,
+        reversed: Reversed,
+        condition: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<Vec<String>>> {
+        let target = qualified_name(Engine::Postgres, &table.table);
+        let filter = condition
+            .map(|condition| format!(" WHERE ({condition}\n)"))
+            .unwrap_or_default();
+        let lock = match reversed {
+            Reversed::Update => "FOR NO KEY UPDATE",
+            Reversed::Delete => "FOR UPDATE",
+        };
+        let places = format!("SELECT ctid FROM {target}{filter} LIMIT {limit} {lock}");
+        let places = undo::texts(&self.client, &places)
+            .await
+            .map_err(|error| self.failure(error))?;
+        if places.is_empty() {
+            return Ok(Vec::new());
+        }
+        let columns = selection(Engine::Postgres, table);
+        let columns = columns
+            .strip_suffix(&target)
+            .unwrap_or(&columns)
+            .to_string();
+        let sql = format!("{columns}{}", undo::located(&table.table, places));
+        self.enter_exact().await?;
+        let rows = self.exact_rows(&sql, &table.columns).await;
+        let left = self.leave_exact().await;
+        let rows = rows?;
+        left?;
+        Ok(rows)
+    }
+
+    async fn enter_exact(&mut self) -> Result<()> {
+        self.client
+            .batch_execute(undo::EXACT)
+            .await
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn leave_exact(&mut self) -> Result<()> {
+        self.client
+            .batch_execute(undo::INEXACT)
+            .await
+            .map_err(|error| self.failure(error))
     }
 
     async fn backend(&mut self) -> Result<Option<u64>> {
