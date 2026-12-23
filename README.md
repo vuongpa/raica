@@ -1,35 +1,114 @@
+<img src="design/logo/raica.png" width="96" alt="Raica logo">
+
 # Raica
 
-Desktop database client for PostgreSQL, MySQL/MariaDB and SQLite, written in Rust with GPUI. Scope and design: [docs/spec.md](docs/spec.md) and [docs/spec-ui-0.2.md](docs/spec-ui-0.2.md). The widgets live in `crates/raica-ui`.
+A native database client for Linux and macOS that makes it hard to wreck production.
 
-<img src="design/logo/raica.png" width="128" alt="Raica logo">
+Raica connects to PostgreSQL, MySQL/MariaDB and SQLite. It is written in Rust, it is open source, and it has no account and no telemetry.
 
-## Get the source
+![A DELETE on a Prod connection. Raica lists the rows it touched in three tables and one waiting session, then rolls back.](docs/images/safe-run.gif)
+
+On a connection you mark **Prod**, a write runs inside a transaction first. Raica shows the rows it touched in each table and the sessions that are waiting for you. Nothing is committed until you say so.
+
+## Install
+
+On Linux (x86_64, Ubuntu 22.04 or another distribution with glibc 2.35 or newer):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/vuongpa/raica/main/scripts/get.sh | sh
+```
+
+The script downloads the latest release, checks its SHA-256 sum and installs into `~/.local`. It does not need root. It lists any system library that is missing. To install a particular version, put `RAICA_VERSION=0.3.0` before `sh`.
+
+On Debian and Ubuntu you can instead download `raica-linux-x86_64.deb` from [releases](https://github.com/vuongpa/raica/releases) and run `sudo apt install ./raica-linux-x86_64.deb`.
+
+On macOS (Apple Silicon), download `raica-macos-arm64.dmg` from [releases](https://github.com/vuongpa/raica/releases) and drag Raica to Applications. The app is not signed or notarized, so macOS blocks the first launch. Open **System Settings > Privacy & Security** and choose **Open Anyway**, or run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Raica.app
+```
+
+To remove a Linux install made by the script:
+
+```bash
+rm -r ~/.local/opt/raica ~/.local/bin/raica ~/.local/share/applications/raica.desktop ~/.local/share/icons/hicolor/1024x1024/apps/raica.png
+```
+
+Your connections stay in `~/.config/raica`.
+
+## Screenshots
+
+The data in these images is made up.
+
+![Light theme with a Prod connection, a query and its result grid](docs/images/light.png)
+
+![Dark theme with the Safe run dialog and a session waiting on it](docs/images/dark.png)
+
+## Undo
+
+A plain `UPDATE` or `DELETE` can be undone from History for 7 days after you commit it.
+
+![An UPDATE on Prod is committed, then undone from History](docs/images/undo.gif)
+
+## Features
+
+| Area | What you get |
+|---|---|
+| Databases | PostgreSQL, MySQL/MariaDB, SQLite |
+| Production safety | Safe run on Prod connections, undo from History, confirmation for `DROP`, `TRUNCATE` and for `DELETE` or `UPDATE` without `WHERE`, read-only connections |
+| Connecting | TLS with certificate checks, SSH tunnels through your system `ssh`, passwords in the system keyring, paste a connection URL, import from DBeaver or `.pgpass`, reconnect after sleep |
+| SQL editor | Completion with joins from foreign keys, `*` expansion, find and replace, query plans as a tree, saved scripts, statement history |
+| Data | Edit in the grid, filter, sort, find, follow foreign keys, export to CSV, TSV or JSON |
+| Object tree | Tables, views, functions, sequences, triggers and types, find a table by name |
+| Interface | English or Vietnamese, light, dark or system theme, keyboard shortcuts |
+
+## Startup time and memory
+
+| Measure | Result |
+|---|---|
+| From launch until the window is drawn | 303 ms median, 280 to 328 ms over 11 runs |
+| Resident memory 5 seconds after launch, not connected | 176 MB median |
+| Download | 24 MB (`.tar.gz`), 17 MB (`.deb`) |
+
+These numbers are for version 0.3.0, a release build on Ubuntu 26.04 with a Xeon E5-2699 v3. Raica ran in a virtual X server with software rendering, with its files already cached. About 69 MB of the memory belongs to the software renderer's libraries. A computer with a graphics driver will give different numbers, which have not been measured. The download sizes are for packages built on Ubuntu 22.04.
+
+To measure on your machine:
+
+```bash
+sudo apt install xvfb python3-xlib
+cargo build --release
+xvfb-run -a -s "-screen 0 1440x900x24" python3 scripts/measure-startup.py target/release/raica
+./scripts/package.sh && ls -l target/dist
+```
+
+## Known limits
+
+- Safe run applies only to connections you mark Prod. It is not a permission system. [docs/safety.md](docs/safety.md) lists what it cannot stop.
+- Undo covers one plain `UPDATE` or `DELETE` on one table. The dialog says why when a statement has no undo.
+- On Ubuntu 22.04 without a graphics driver, for example in a virtual machine without 3D acceleration, the window can stay black. Start it with `VK_ICD_FILENAMES=/nonexistent raica` to draw with software OpenGL. This was seen with Mesa 23.2. Ubuntu 24.04 draws normally.
+- If the network disappears while a statement runs, Raica reports a lost PostgreSQL connection after about 40 seconds. For MySQL on Linux the estimate is about 11 minutes, worked out from the kernel's keepalive settings and not measured.
+- Client certificates are not supported.
+- Packages are built for x86_64 Linux and Apple Silicon Macs only. There is no Windows version.
+
+## Not verified yet
+
+- **macOS.** The code has only been type-checked for Apple Silicon from Linux. It has never been built, linked or run on a Mac, including the Keychain code and the `.dmg`.
+- **Other Linux distributions.** The packages were tried in Ubuntu 22.04 and 24.04 containers. Fedora, Arch and Debian have not been tried.
+- **Wayland.** The checks for this release ran under X11.
+- **MariaDB.** The automated tests run against PostgreSQL 17, MySQL 8.4 and SQLite.
+
+## Build from source
+
+You need Rust stable 1.100 or newer.
 
 ```bash
 git clone https://github.com/vuongpa/raica.git
 cd raica
-```
-
-Rust stable 1.100 or newer is required. On macOS also install the Command Line Tools with `xcode-select --install`.
-
-## Install on Linux
-
-```bash
+./scripts/linux-deps.sh
 ./scripts/install.sh
-raica
 ```
 
-Without root, the build headers live in `~/.local/sysroot-gpui` and `zig` is the C compiler; `scripts/env.sh` sets this up. With the usual development packages installed, plain `cargo run --release` works.
-
-## macOS
-
-```bash
-./scripts/install.sh
-open ~/Applications/Raica.app
-```
-
-Needs rustup and the Xcode Command Line Tools; shaders compile at run time, so full Xcode is not required. Not built or tested on macOS yet.
+`linux-deps.sh` installs the development packages with `apt`. On macOS, skip it and install the Command Line Tools with `xcode-select --install`. Without root on Linux, `scripts/env.sh` uses headers unpacked under `~/.local/sysroot-gpui` and `zig` as the C compiler.
 
 ## Develop
 
@@ -65,6 +144,8 @@ The keyring code has its own test, which starts a private D-Bus and `gnome-keyri
 ```bash
 ./scripts/keyring-test.sh
 ```
+
+The widgets live in `crates/raica-ui`. Scope and design are in [docs/spec.md](docs/spec.md), [docs/spec-ui-0.2.md](docs/spec-ui-0.2.md) and [docs/spec-0.3.md](docs/spec-0.3.md).
 
 ## TLS
 
