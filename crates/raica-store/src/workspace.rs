@@ -1,10 +1,27 @@
 use raica_domain::{ConnectionId, Language, Result, SavedTab, TableKind, TableRef, Workspace};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::scripts::ScriptFolder;
 
 const TABLE_MARKER: &str = "raica-table:";
+pub(crate) const WORKSPACE_VERSION: u64 = 2;
+
+#[derive(Serialize)]
+pub(crate) struct CurrentWorkspace<'a> {
+    version: u64,
+    #[serde(flatten)]
+    workspace: &'a Workspace,
+}
+
+impl<'a> CurrentWorkspace<'a> {
+    pub fn new(workspace: &'a Workspace) -> Self {
+        Self {
+            version: WORKSPACE_VERSION,
+            workspace,
+        }
+    }
+}
 
 #[derive(Default, Deserialize)]
 #[serde(default)]

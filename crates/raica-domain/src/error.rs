@@ -74,6 +74,8 @@ pub enum Refusal {
     EmptyScriptName,
     #[error("The script no longer exists")]
     UnknownScript,
+    #[error("{0} was written by a newer Raica, it is left untouched")]
+    NewerFile(String),
     #[error("COPY over STDIN/STDOUT is not supported, run a SELECT and export CSV")]
     ClientCopy,
 }

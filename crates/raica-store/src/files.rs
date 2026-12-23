@@ -5,8 +5,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use raica_domain::{Error, Result};
+use raica_domain::{Error, Refusal, Result};
 use serde::{Serialize, de::DeserializeOwned};
+use serde_json::Value;
 
 const PRIVATE: u32 = 0o600;
 
@@ -33,6 +34,61 @@ pub(crate) fn find_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
 
 pub(crate) fn read_json<T: DeserializeOwned + Default>(path: &Path) -> Result<T> {
     Ok(find_json(path)?.unwrap_or_default())
+}
+
+pub(crate) struct Document {
+    version: u64,
+    bytes: Vec<u8>,
+    pub value: Value,
+}
+
+pub(crate) fn find_versioned(path: &Path, supported: u64) -> Result<Option<Document>> {
+    let Some(bytes) = read_optional(path)?.filter(|bytes| !bytes.trim_ascii().is_empty()) else {
+        return Ok(None);
+    };
+    let value: Value = serde_json::from_slice(&bytes).map_err(|error| failure(path, error))?;
+    let version = value.get("version").and_then(Value::as_u64).unwrap_or(1);
+    if version > supported {
+        return Err(Error::Refused(Refusal::NewerFile(
+            path.display().to_string(),
+        )));
+    }
+    Ok(Some(Document {
+        version,
+        bytes,
+        value,
+    }))
+}
+
+pub(crate) fn write_versioned<T: Serialize>(path: &Path, value: &T, version: u64) -> Result<()> {
+    if let Some(old) = find_versioned(path, version)?
+        && old.version < version
+    {
+        back_up(path, &old).map_err(|error| failure(path, error))?;
+    }
+    write_json(path, value)
+}
+
+fn back_up(path: &Path, old: &Document) -> io::Result<()> {
+    for copy in 1.. {
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        let suffix = match copy {
+            1 => format!(".v{}.bak", old.version),
+            _ => format!(".v{}-{copy}.bak", old.version),
+        };
+        name.push(suffix);
+        let target = path.with_file_name(name);
+        match fs::read(&target) {
+            Ok(kept) if kept == old.bytes => break,
+            Ok(_) => continue,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                replace(&target, &old.bytes)?;
+                break;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn remove(path: &Path) -> Result<()> {

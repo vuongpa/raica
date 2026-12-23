@@ -90,6 +90,9 @@ impl Strings for Vietnamese {
             Refusal::DuplicateScriptName(name) => format!("Đã có script tên {name}"),
             Refusal::EmptyScriptName => "Tên script không được để trống".into(),
             Refusal::UnknownScript => "Script không còn tồn tại".into(),
+            Refusal::NewerFile(path) => {
+                format!("{path} do bản Raica mới hơn ghi, được giữ nguyên")
+            }
             Refusal::ClientCopy => {
                 "COPY qua STDIN/STDOUT chưa được hỗ trợ, hãy chạy SELECT rồi xuất CSV".into()
             }

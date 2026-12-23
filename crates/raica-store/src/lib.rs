@@ -9,13 +9,16 @@ use std::{
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
-use files::{append_line, failure, newest_lines, read_json, write_json};
+use files::{
+    append_line, failure, find_versioned, newest_lines, read_json, write_json, write_versioned,
+};
 use raica_domain::{
     ConnectionId, ConnectionProfile, HistoryEntry, HistoryStore, ProfileStore, Result, ScriptId,
     ScriptInfo, ScriptStore, Workspace, WorkspaceStore,
 };
 use scripts::ScriptFolder;
-use workspace::StoredWorkspace;
+use serde::{Deserialize, Serialize};
+use workspace::{CurrentWorkspace, StoredWorkspace, WORKSPACE_VERSION};
 
 const CONNECTIONS: &str = "connections.json";
 const SECRETS: &str = "secrets.json";
@@ -23,7 +26,20 @@ const HISTORY: &str = "history.jsonl";
 const WORKSPACE: &str = "workspace.json";
 const SCRIPTS: &str = "scripts";
 
+const CONNECTIONS_VERSION: u64 = 2;
+
 type Secrets = BTreeMap<String, String>;
+
+#[derive(Serialize)]
+struct CurrentConnections<'a> {
+    version: u64,
+    connections: &'a [ConnectionProfile],
+}
+
+#[derive(Deserialize)]
+struct StoredConnections {
+    connections: Vec<ConnectionProfile>,
+}
 
 pub struct FileStore {
     root: PathBuf,
@@ -48,6 +64,29 @@ impl FileStore {
 
     fn path(&self, name: &str) -> PathBuf {
         self.root.join(name)
+    }
+
+    fn write_profiles(&self, connections: &[ConnectionProfile]) -> Result<()> {
+        let document = CurrentConnections {
+            version: CONNECTIONS_VERSION,
+            connections,
+        };
+        write_versioned(&self.path(CONNECTIONS), &document, CONNECTIONS_VERSION)
+    }
+
+    fn read_workspace(&self) -> Result<StoredWorkspace> {
+        let path = self.path(WORKSPACE);
+        match find_versioned(&path, WORKSPACE_VERSION)? {
+            Some(document) => {
+                serde_json::from_value(document.value).map_err(|error| failure(&path, error))
+            }
+            None => Ok(StoredWorkspace::default()),
+        }
+    }
+
+    fn write_workspace(&self, workspace: &Workspace) -> Result<()> {
+        let document = CurrentWorkspace::new(workspace);
+        write_versioned(&self.path(WORKSPACE), &document, WORKSPACE_VERSION)
     }
 
     fn script_folder(&self) -> ScriptFolder {
@@ -77,7 +116,17 @@ impl FileStore {
 
 impl ProfileStore for FileStore {
     fn profiles(&self) -> Result<Vec<ConnectionProfile>> {
-        read_json(&self.path(CONNECTIONS))
+        let path = self.path(CONNECTIONS);
+        let Some(document) = find_versioned(&path, CONNECTIONS_VERSION)? else {
+            return Ok(Vec::new());
+        };
+        let parsed = if document.value.is_array() {
+            serde_json::from_value(document.value)
+        } else {
+            serde_json::from_value::<StoredConnections>(document.value)
+                .map(|stored| stored.connections)
+        };
+        parsed.map_err(|error| failure(&path, error))
     }
 
     fn save(&self, profile: &ConnectionProfile, password: Option<&str>) -> Result<()> {
@@ -88,14 +137,14 @@ impl ProfileStore for FileStore {
             None => profiles.push(profile.clone()),
         }
         self.set_password(profile.id, password)?;
-        write_json(&self.path(CONNECTIONS), &profiles)
+        self.write_profiles(&profiles)
     }
 
     fn delete(&self, id: ConnectionId) -> Result<()> {
         let _writing = self.lock();
         let mut profiles = self.profiles()?;
         profiles.retain(|profile| profile.id != id);
-        write_json(&self.path(CONNECTIONS), &profiles)?;
+        self.write_profiles(&profiles)?;
         self.set_password(id, None)
     }
 
@@ -118,21 +167,20 @@ impl HistoryStore for FileStore {
 
 impl WorkspaceStore for FileStore {
     fn load(&self) -> Result<Workspace> {
-        let path = self.path(WORKSPACE);
         let scripts = self.script_folder();
-        let stored: StoredWorkspace = read_json(&path)?;
+        let stored = self.read_workspace()?;
         if !stored.is_legacy() {
             return stored.migrate(&scripts);
         }
         let _writing = self.lock();
-        let workspace = read_json::<StoredWorkspace>(&path)?.migrate(&scripts)?;
-        write_json(&path, &workspace)?;
+        let workspace = self.read_workspace()?.migrate(&scripts)?;
+        self.write_workspace(&workspace)?;
         Ok(workspace)
     }
 
     fn store(&self, workspace: &Workspace) -> Result<()> {
         let _writing = self.lock();
-        write_json(&self.path(WORKSPACE), workspace)
+        self.write_workspace(workspace)
     }
 }
 

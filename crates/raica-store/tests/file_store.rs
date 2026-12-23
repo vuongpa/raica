@@ -140,6 +140,89 @@ fn round_trips_the_workspace_and_reports_corruption() {
     assert!(store.save(&ConnectionProfile::default(), None).is_err());
 }
 
+fn json(path: &std::path::Path) -> serde_json::Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+#[test]
+fn backs_up_files_of_an_older_version_before_upgrading_them() {
+    let scratch = Scratch::new();
+    let store = scratch.open();
+    let connections = scratch.0.join("nested/connections.json");
+    let workspace = scratch.0.join("nested/workspace.json");
+    let old_connections = format!(
+        r#"[{{"id":"{}","name":"old","engine":"mysql","host":"db","environment":"prod"}}]"#,
+        ConnectionId::new().0
+    );
+    let old_workspace = r#"{"tabs":[],"active":0,"dark_theme":true,"language":"Vietnamese"}"#;
+    fs::write(&connections, &old_connections).unwrap();
+    fs::write(&workspace, old_workspace).unwrap();
+
+    let profiles = store.profiles().unwrap();
+    assert_eq!(profiles[0].name, "old");
+    let loaded = store.load().unwrap();
+    assert!(loaded.dark_theme);
+    assert_eq!(fs::read_to_string(&connections).unwrap(), old_connections);
+
+    store.save(&profiles[0], None).unwrap();
+    store.store(&loaded).unwrap();
+    store.save(&profiles[0], None).unwrap();
+    store.store(&loaded).unwrap();
+    assert_eq!(json(&connections)["version"], 2);
+    assert_eq!(json(&workspace)["version"], 2);
+    assert_eq!(store.profiles().unwrap(), profiles);
+    assert_eq!(store.load().unwrap(), loaded);
+    for (name, content) in [
+        ("connections.json.v1.bak", old_connections.as_str()),
+        ("workspace.json.v1.bak", old_workspace),
+    ] {
+        let backup = scratch.0.join("nested").join(name);
+        assert_eq!(fs::read_to_string(&backup).unwrap(), content);
+        assert_eq!(
+            fs::metadata(&backup).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    assert!(!scratch.0.join("nested/connections.json.v1-2.bak").exists());
+
+    fs::write(&connections, "[]").unwrap();
+    store.save(&profiles[0], None).unwrap();
+    assert_eq!(
+        fs::read_to_string(scratch.0.join("nested/connections.json.v1.bak")).unwrap(),
+        old_connections
+    );
+    assert_eq!(
+        fs::read_to_string(scratch.0.join("nested/connections.json.v1-2.bak")).unwrap(),
+        "[]"
+    );
+}
+
+#[test]
+fn refuses_to_touch_files_written_by_a_newer_version() {
+    let scratch = Scratch::new();
+    let store = scratch.open();
+    let connections = scratch.0.join("nested/connections.json");
+    let workspace = scratch.0.join("nested/workspace.json");
+    let newer_connections = r#"{"version":3,"connections":[],"folders":["a"]}"#;
+    let newer_workspace = r#"{"version":3,"tabs":[]}"#;
+    fs::write(&connections, newer_connections).unwrap();
+    fs::write(&workspace, newer_workspace).unwrap();
+    let newer =
+        |path: &std::path::Path| Error::Refused(Refusal::NewerFile(path.display().to_string()));
+
+    assert_eq!(store.profiles(), Err(newer(&connections)));
+    assert_eq!(
+        store.save(&ConnectionProfile::default(), Some("secret")),
+        Err(newer(&connections))
+    );
+    assert_eq!(store.delete(ConnectionId::new()), Err(newer(&connections)));
+    assert_eq!(store.load(), Err(newer(&workspace)));
+    assert_eq!(store.store(&Workspace::default()), Err(newer(&workspace)));
+    assert_eq!(fs::read_to_string(&connections).unwrap(), newer_connections);
+    assert_eq!(fs::read_to_string(&workspace).unwrap(), newer_workspace);
+    assert!(!scratch.0.join("nested/secrets.json").exists());
+}
+
 #[test]
 fn keeps_named_scripts_per_connection() {
     let scratch = Scratch::new();
