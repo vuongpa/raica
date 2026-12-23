@@ -96,6 +96,9 @@ pub fn value_filter(
     let value = match (operator, cell) {
         (IsNull, _) | (Equals, Cell::Null) => return is_null(),
         (IsNotNull, _) | (NotEquals, Cell::Null) => return is_not_null(),
+        (_, Cell::Text(value)) if compares_unquoted(engine, column.kind, value) => {
+            value.to_string()
+        }
         (_, Cell::Text(value)) => single_line_literal(engine, value),
         (_, Cell::Null | Cell::Binary(_)) => return None,
     };
@@ -135,6 +138,16 @@ pub fn narrow_filter(existing: &str, clause: &str) -> String {
         Some(existing) if existing != clause => format!("({existing}) AND {clause}"),
         _ => clause.to_string(),
     }
+}
+
+fn compares_unquoted(engine: Engine, kind: ColumnKind, value: &str) -> bool {
+    matches!(engine, Engine::Mysql | Engine::Sqlite)
+        && kind == ColumnKind::Number
+        && value.starts_with(|first: char| first.is_ascii_digit() || first == '-')
+        && value
+            .chars()
+            .all(|next| next.is_ascii_digit() || "+-.eE".contains(next))
+        && value.parse::<f64>().is_ok()
 }
 
 fn single_line_literal(engine: Engine, value: &str) -> String {
@@ -239,6 +252,24 @@ mod tests {
             "\"id\" IS NOT NULL"
         );
         assert_eq!(filter(&Cell::Null, FilterOperator::Greater), None);
+    }
+
+    #[test]
+    fn numbers_are_bare_where_a_quoted_one_would_not_match_a_computed_column() {
+        let total = column("total", ColumnKind::Number);
+        let filter = |engine, text: &str| {
+            value_filter(engine, &total, &Cell::text(text), FilterOperator::Equals).unwrap()
+        };
+        for engine in [Engine::Sqlite, Engine::Mysql] {
+            let quoted = quote_identifier(engine, "total");
+            for number in ["12", "-3.5", "1e+20", "9007199254740993"] {
+                assert_eq!(filter(engine, number), format!("{quoted} = {number}"));
+            }
+            for other in ["inf", "NaN", "--1", "1-2", "0x10", ""] {
+                assert_eq!(filter(engine, other), format!("{quoted} = '{other}'"));
+            }
+        }
+        assert_eq!(filter(Engine::Postgres, "12"), "\"total\" = '12'");
     }
 
     #[test]
