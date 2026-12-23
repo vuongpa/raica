@@ -1,0 +1,21 @@
+[package]
+name = "raica-app"
+edition.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "raica"
+path = "src/main.rs"
+
+[dependencies]
+raica-domain.workspace = true
+raica-drivers.workspace = true
+raica-store.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+futures = "0.3"
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
+raica-ui = { path = "../raica-ui" }

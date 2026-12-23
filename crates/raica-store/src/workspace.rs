@@ -1,0 +1,87 @@
+use raica_domain::{ConnectionId, Language, Result, SavedTab, TableKind, TableRef, Workspace};
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::scripts::ScriptFolder;
+
+const TABLE_MARKER: &str = "raica-table:";
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct StoredWorkspace {
+    tabs: Vec<StoredTab>,
+    active: usize,
+    dark_theme: bool,
+    language: Language,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredTab {
+    Current(SavedTab),
+    Legacy(LegacyTab),
+}
+
+#[derive(Deserialize)]
+struct LegacyTab {
+    connection: ConnectionId,
+    title: String,
+    content: String,
+}
+
+impl LegacyTab {
+    fn migrate(self, scripts: &ScriptFolder) -> Result<SavedTab> {
+        let table = self
+            .content
+            .strip_prefix(TABLE_MARKER)
+            .and_then(|body| serde_json::from_str::<Value>(body).ok());
+        let Some(body) = table else {
+            let script = scripts.adopt(self.connection, &self.title, &self.content)?;
+            return Ok(SavedTab::Script {
+                connection: self.connection,
+                database: String::new(),
+                script: script.id,
+            });
+        };
+        let text = |key: &str| body[key].as_str().unwrap_or_default().to_string();
+        Ok(SavedTab::Table {
+            connection: self.connection,
+            database: String::new(),
+            table: TableRef {
+                schema: text("schema"),
+                name: text("name"),
+            },
+            kind: match body["kind"].as_str() {
+                Some("view") => TableKind::View,
+                Some("materialized") => TableKind::MaterializedView,
+                _ => TableKind::Table,
+            },
+            filter: text("filter"),
+        })
+    }
+}
+
+impl StoredWorkspace {
+    pub fn is_legacy(&self) -> bool {
+        self.tabs
+            .iter()
+            .any(|tab| matches!(tab, StoredTab::Legacy(_)))
+    }
+
+    pub fn migrate(self, scripts: &ScriptFolder) -> Result<Workspace> {
+        let tabs = self
+            .tabs
+            .into_iter()
+            .map(|tab| match tab {
+                StoredTab::Current(tab) => Ok(tab),
+                StoredTab::Legacy(tab) => tab.migrate(scripts),
+            })
+            .collect::<Result<_>>()?;
+        Ok(Workspace {
+            tabs,
+            active: self.active,
+            dark_theme: self.dark_theme,
+            language: self.language,
+        })
+    }
+}

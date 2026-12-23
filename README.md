@@ -1,0 +1,91 @@
+# Raica
+
+Desktop database client for PostgreSQL, MySQL/MariaDB and SQLite, written in Rust with GPUI. Scope and design: [docs/spec.md](docs/spec.md) and [docs/spec-ui-0.2.md](docs/spec-ui-0.2.md). The widgets live in `crates/raica-ui`.
+
+<img src="design/logo/raica.png" width="128" alt="Raica logo">
+
+## Get the source
+
+```bash
+git clone https://github.com/vuongpa/raica.git
+cd raica
+```
+
+Rust stable 1.100 or newer is required. On macOS also install the Command Line Tools with `xcode-select --install`.
+
+## Install on Linux
+
+```bash
+./scripts/install.sh
+raica
+```
+
+Without root, the build headers live in `~/.local/sysroot-gpui` and `zig` is the C compiler; `scripts/env.sh` sets this up. With the usual development packages installed, plain `cargo run --release` works.
+
+## macOS
+
+```bash
+./scripts/install.sh
+open ~/Applications/Raica.app
+```
+
+Needs rustup and the Xcode Command Line Tools; shaders compile at run time, so full Xcode is not required. Not built or tested on macOS yet.
+
+## Develop
+
+```bash
+. scripts/env.sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+The driver integration tests need PostgreSQL on `127.0.0.1:55433` (user `postgres`) and MySQL on `127.0.0.1:53306` (user `root`), both with password and database `raica`:
+
+```bash
+docker run -d --rm --name raica-pg -e POSTGRES_PASSWORD=raica -e POSTGRES_DB=raica -p 127.0.0.1:55433:5432 postgres:17-alpine
+docker run -d --rm --name raica-mysql -e MYSQL_ROOT_PASSWORD=raica -e MYSQL_DATABASE=raica -p 127.0.0.1:53306:3306 mysql:8.4
+```
+
+Connections are stored in `~/.config/raica`. Passwords are in `secrets.json` with mode 0600, not in the system keyring.
+
+## Shortcuts
+
+| Keys | Action |
+|---|---|
+| `Ctrl+Shift+N` | New connection |
+| `Ctrl+]` | New SQL script |
+| `F3` | Open a saved SQL script |
+| `Ctrl+Enter` | Run the statement at the cursor or the selection; on the tree, open the recent script |
+| `Ctrl+\` | Run into a new result tab |
+| `Alt+X` | Run the whole script |
+| `Ctrl+Shift+P` / `Ctrl+T` | Pin the result tab / show or hide results |
+| `Ctrl+Space` | Completion |
+| `F4` | Open the selected object or edit the selected connection |
+| `Ctrl+Shift+D` | Find a table by name |
+| `Tab` | Switch the grid between grid and record view |
+| `F7` / `Shift+Enter` | Value panel |
+| `Alt+Insert` / `Ctrl+Alt+Insert` / `Alt+Delete` | Add / duplicate / delete row |
+| `Ctrl+Backspace` / `Esc` | Set NULL / revert the cell |
+| `Ctrl+S` / `Ctrl+R` | Save / discard data changes |
+| `Ctrl+C` / `Ctrl+Shift+C` | Copy cell / copy row |
+| `Alt+Space` | Follow a foreign key |
+| `Alt+Left` / `Alt+Right` | Back / forward after following foreign keys |
+| `Ctrl+Alt+Shift+K` / `Ctrl+Alt+Shift+R` | Commit / rollback |
+| `Ctrl+H` | Statement history |
+| `Ctrl+W` or `Ctrl+F4` | Close tab |
+| `F5` | Refresh |
+| `Esc` | Cancel the running statement or close a dialog |
+
+On macOS use `Cmd` in place of `Ctrl`.
+
+## License
+
+Raica is licensed under [Apache 2.0](LICENSE). Bundled assets keep their own licenses:
+
+| Asset | License |
+|---|---|
+| [Lucide icons](https://lucide.dev) | [ISC](crates/raica-ui/assets/LICENSE-LUCIDE) |
+| Meslo Wide 105 and Ubuntu Sans derivative fonts | [license files](crates/raica-ui/assets/fonts) |
+| Otter artwork from [Noto Emoji](https://github.com/googlefonts/noto-emoji) | [Apache 2.0](design/logo/sources/noto-LICENSE) |
+
+Raica is not affiliated with DBeaver.

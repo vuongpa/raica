@@ -1,0 +1,1125 @@
+use std::{
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use gpui::{
+    App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Subscription, Task, Window, div, prelude::FluentBuilder as _, px,
+};
+use raica_domain::{
+    ConnectionId, Engine, Error, Execution, Outcome, Refusal, Result, ScriptId, ScriptInfo,
+    Session,
+    sql::{Risk, can_filter, filtered_query, risk_of, script_statements},
+};
+use raica_ui::{
+    Button, CodeEditor, IconName, InputEvent, InputState, MenuItem, Pane, Rail, Spinner, Split,
+    Tab, TabStrip, TextField, Toolbar,
+    theme::{Surface, Theme, Tone, size},
+};
+
+use crate::{
+    connections::{ConnectionHub, SessionKey, Target},
+    dialogs::{self, Confirmation},
+    export::{self, Format},
+    grid::{DataGrid, GridEvent, Lock, Shown},
+    i18n::{self, Message, tr},
+    keymap, safety,
+    sql::{
+        completion::SqlCompletion,
+        highlighter,
+        plan::{RunScope, Segment, plan},
+        results::{ResultTab, is_drop_or_alter, replaceable, title_of},
+    },
+    table::DEFAULT_FETCH,
+};
+
+const MAX_ROWS: usize = 100_000;
+const SAVE_DELAY: Duration = Duration::from_millis(600);
+const EDITOR_HEIGHT: f32 = 172.;
+
+pub enum SqlTabEvent {
+    Retargeted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    Reuse,
+    NewTab,
+    Script,
+}
+
+struct Running {
+    started: Instant,
+    _ticker: Task<()>,
+    session: Option<Arc<dyn Session>>,
+    cancelled: Arc<AtomicBool>,
+    _task: Task<()>,
+}
+
+pub struct SqlTab {
+    hub: Entity<ConnectionHub>,
+    pub connection: ConnectionId,
+    pub database: String,
+    pub script: ScriptId,
+    pub name: SharedString,
+    editor: Entity<CodeEditor>,
+    results: Vec<ResultTab>,
+    produced: u64,
+    shown: usize,
+    show_results: bool,
+    running: Option<Running>,
+    notice: Option<Message>,
+    unsaved: bool,
+    save_task: Option<Task<()>>,
+    caret: (usize, usize, usize, usize),
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<SqlTabEvent> for SqlTab {}
+
+impl SqlTab {
+    pub fn new(
+        hub: Entity<ConnectionHub>,
+        database: String,
+        script: ScriptInfo,
+        content: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let connection = script.connection;
+        let engine = hub.read(cx).engine(connection);
+        let editor = cx.new(|cx| CodeEditor::new(highlighter(engine), window, cx));
+        let state = editor.read(cx).state().clone();
+        state.update(cx, |state, cx| state.set_value(content, window, cx));
+        let subscriptions = vec![
+            cx.subscribe(&state, |tab, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    tab.edited(cx);
+                }
+            }),
+            cx.observe(&state, |tab, _, cx| tab.follow_caret(cx)),
+            i18n::follow(window, cx, |_, _, cx| cx.notify()),
+        ];
+        let mut tab = Self {
+            hub,
+            connection,
+            database,
+            script: script.id,
+            name: script.name.into(),
+            editor,
+            results: Vec::new(),
+            produced: 0,
+            shown: 0,
+            show_results: true,
+            running: None,
+            notice: None,
+            unsaved: false,
+            save_task: None,
+            caret: (1, 1, 0, 0),
+            _subscriptions: subscriptions,
+        };
+        tab.install_completion(cx);
+        tab.follow_caret(cx);
+        tab
+    }
+
+    fn install_completion(&mut self, cx: &mut Context<Self>) {
+        let source = SqlCompletion {
+            hub: self.hub.clone(),
+            key: self.key(cx),
+        };
+        self.editor.update(cx, |editor, _| {
+            editor.set_completion_source(Rc::new(source))
+        });
+    }
+
+    pub fn key(&self, cx: &App) -> SessionKey {
+        self.hub.read(cx).key(self.connection, &self.database)
+    }
+
+    fn engine(&self, cx: &App) -> Engine {
+        self.hub.read(cx).engine(self.connection)
+    }
+
+    pub fn content(&self, cx: &App) -> String {
+        self.editor.read(cx).state().read(cx).value().to_string()
+    }
+
+    fn edited(&mut self, cx: &mut Context<Self>) {
+        self.unsaved = true;
+        self.notice = None;
+        self.editor
+            .update(cx, |editor, cx| editor.set_error_line(None, cx));
+        self.save_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAVE_DELAY).await;
+            this.update(cx, |tab, cx| tab.save_script(cx)).ok();
+        }));
+        cx.notify();
+    }
+
+    pub fn save_script(&mut self, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.unsaved) {
+            return;
+        }
+        let store = self.hub.read(cx).services().scripts.clone();
+        if let Err(error) = store.save_script(self.script, &self.content(cx)) {
+            self.unsaved = true;
+            self.notice = Some(Message::error(error));
+            cx.notify();
+        }
+    }
+
+    pub fn discard_if_empty(&mut self, cx: &mut Context<Self>) {
+        self.save_script(cx);
+        if self.content(cx).trim().is_empty() {
+            let store = self.hub.read(cx).services().scripts.clone();
+            if let Err(error) = store.delete_script(self.script) {
+                eprintln!("Could not delete the empty script: {error}");
+            }
+        }
+    }
+
+    fn follow_caret(&mut self, cx: &mut Context<Self>) {
+        let engine = self.engine(cx);
+        let state = self.editor.read(cx).state().read(cx);
+        let text = state.value().to_string();
+        let cursor = state.cursor().min(text.len());
+        let before = text.get(..cursor).unwrap_or(&text);
+        let line = before.matches('\n').count() + 1;
+        let column = before
+            .rsplit('\n')
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .count()
+            + 1;
+        let statements = script_statements(&text, engine);
+        let current = statements
+            .iter()
+            .position(|range| cursor >= range.start && cursor <= range.end)
+            .or_else(|| statements.iter().rposition(|range| range.end <= cursor));
+        let lines = current.map(|index| {
+            let range = &statements[index];
+            let first = text[..range.start].matches('\n').count();
+            let last = first + text[range.clone()].trim_end().matches('\n').count();
+            first..last + 1
+        });
+        self.editor
+            .update(cx, |editor, cx| editor.set_current_lines(lines, cx));
+        let caret = (
+            line,
+            column,
+            current.map_or(0, |index| index + 1),
+            statements.len(),
+        );
+        if caret != self.caret {
+            self.caret = caret;
+            cx.notify();
+        }
+    }
+
+    pub fn caret(&self) -> (usize, usize, usize, usize) {
+        self.caret
+    }
+
+    pub fn activate(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let key = self.key(cx);
+        self.hub
+            .update(cx, |hub, cx| hub.session(&key, cx))
+            .detach();
+        self.editor.focus_handle(cx).focus(window, cx);
+    }
+
+    pub fn retarget(
+        &mut self,
+        connection: ConnectionId,
+        database: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.running.is_some() || (self.connection == connection && self.database == database) {
+            return;
+        }
+        if self.connection != connection {
+            let store = self.hub.read(cx).services().scripts.clone();
+            match store.move_script(self.script, connection) {
+                Ok(moved) => self.name = moved.name.into(),
+                Err(error) => {
+                    self.notice = Some(Message::error(error));
+                    return cx.notify();
+                }
+            }
+        }
+        self.connection = connection;
+        self.database = database;
+        self.results.retain(|result| result.pinned);
+        self.shown = 0;
+        self.notice = None;
+        self.editor
+            .update(cx, |editor, cx| editor.set_error_line(None, cx));
+        self.install_completion(cx);
+        self.activate(window, cx);
+        cx.emit(SqlTabEvent::Retargeted);
+        cx.notify();
+    }
+
+    fn ran_here(&self, result: &ResultTab) -> bool {
+        result.origin.0 == self.connection && result.origin.1 == self.database
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.running.is_some()
+    }
+
+    pub fn run(
+        &mut self,
+        scope: RunScope,
+        placement: Placement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.running.is_some() {
+            self.notice = Some(Message::text(|strings| strings.previous_still_running()));
+            return cx.notify();
+        }
+        self.editor.update(cx, |editor, cx| {
+            editor.dismiss_completion(cx);
+        });
+        let engine = self.engine(cx);
+        let segments = {
+            let state = self.editor.read(cx).state().read(cx);
+            plan(
+                &state.value(),
+                engine,
+                state.selected_range(),
+                state.cursor(),
+                scope,
+            )
+        };
+        if segments.is_empty() {
+            self.notice = Some(Message::text(|strings| strings.nothing_to_run()));
+            return cx.notify();
+        }
+        let Some(target) = self.hub.read(cx).profile(self.connection).map(Target::from) else {
+            self.notice = Some(Message::error(Error::Refused(Refusal::UnknownConnection)));
+            return cx.notify();
+        };
+        match safety::review(target.environment, engine, &segments) {
+            None => self.execute(segments, placement, window, cx),
+            Some(warning) => {
+                let tab = cx.entity();
+                dialogs::confirm(
+                    Confirmation {
+                        target: Some(target),
+                        title: warning.title(tr(cx)).into(),
+                        message: warning.message(tr(cx)).into(),
+                        statements: warning.statements.clone(),
+                        ok_text: warning.ok_text(tr(cx)).into(),
+                        danger: true,
+                    },
+                    window,
+                    cx,
+                    move |window, cx| {
+                        tab.update(cx, |tab, cx| {
+                            tab.execute(segments.clone(), placement, window, cx);
+                            tab.activate(window, cx);
+                        })
+                    },
+                );
+            }
+        }
+    }
+
+    fn slot(&mut self, placement: Placement) -> Option<u64> {
+        match placement {
+            Placement::Reuse => {
+                let current = self.results.get(self.shown).filter(|result| !result.pinned);
+                current
+                    .or_else(|| self.results.iter().find(|result| !result.pinned))
+                    .map(|result| result.id)
+            }
+            Placement::NewTab => None,
+            Placement::Script => {
+                self.results.retain(|result| result.pinned);
+                self.shown = 0;
+                None
+            }
+        }
+    }
+
+    fn execute(
+        &mut self,
+        segments: Vec<Segment>,
+        placement: Placement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = self.key(cx);
+        let session = self.hub.update(cx, |hub, cx| hub.session(&key, cx));
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let stop = cancelled.clone();
+        self.notice = None;
+        self.show_results = true;
+        self.editor
+            .update(cx, |editor, cx| editor.set_error_line(None, cx));
+        let mut slot = self.slot(placement);
+        let task = cx.spawn_in(window, async move |this, cx| {
+            let session = match session.await {
+                Ok(session) => session,
+                Err(error) => {
+                    this.update_in(cx, |tab, window, cx| {
+                        if let Some(segment) = segments.into_iter().next() {
+                            tab.finish(segment, slot, Duration::ZERO, Err(error), window, cx);
+                        }
+                        tab.running = None;
+                        cx.notify();
+                    })
+                    .ok();
+                    return;
+                }
+            };
+            this.update(cx, |tab, _| {
+                if let Some(running) = &mut tab.running {
+                    running.session = Some(session.clone());
+                }
+            })
+            .ok();
+            for segment in segments {
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                let Ok(database) = this.read_with(cx, |tab, _| tab.database.clone()) else {
+                    break;
+                };
+                let worker = session.clone();
+                let text = segment.text.clone();
+                let started = Instant::now();
+                let result = cx
+                    .background_executor()
+                    .spawn(async move {
+                        worker
+                            .execute(Some(&database), &text, DEFAULT_FETCH as usize)
+                            .await
+                    })
+                    .await;
+                let failed = result.is_err();
+                let delivered = this.update_in(cx, |tab, window, cx| {
+                    tab.finish(segment, slot.take(), started.elapsed(), result, window, cx)
+                });
+                if delivered.is_err() || failed {
+                    break;
+                }
+            }
+            this.update(cx, |tab, cx| {
+                tab.running = None;
+                cx.notify();
+            })
+            .ok();
+        });
+        let ticker = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(200))
+                    .await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        });
+        self.running = Some(Running {
+            started: Instant::now(),
+            _ticker: ticker,
+            session: None,
+            cancelled,
+            _task: task,
+        });
+        cx.notify();
+    }
+
+    fn make_grid(
+        &mut self,
+        statement: &str,
+        execution: &Result<Execution>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Option<Entity<DataGrid>>, Vec<Subscription>) {
+        let Ok(Execution {
+            outcome: Outcome::Rows(rows),
+            ..
+        }) = execution
+        else {
+            return (None, Vec::new());
+        };
+        let rows = rows.clone();
+        let engine = self.engine(cx);
+        let key = self.key(cx);
+        let table = self.hub.read(cx).catalog(&key).and_then(|catalog| {
+            let references = crate::sql::suggest::references(statement, catalog);
+            (references.len() == 1).then(|| references[0].table.clone())
+        });
+        let grid = cx.new(|cx| DataGrid::new(window, cx));
+        grid.update(cx, |grid, cx| {
+            grid.insert_target = table.map(|table| (engine, table));
+            grid.show(Shown::locked(rows, Lock::QueryResult), cx);
+            grid.select_first(cx);
+        });
+        let events = cx.subscribe_in(&grid, window, |tab, grid, event, window, cx| match event {
+            GridEvent::Notice(notice) => {
+                tab.notice = Some(notice.clone());
+                cx.notify();
+            }
+            GridEvent::ReachedEnd => tab.load_more(grid, cx),
+            GridEvent::Selected => cx.notify(),
+            GridEvent::Export(format) => tab.export(*format, window, cx),
+            _ => {}
+        });
+        (Some(grid), vec![events])
+    }
+
+    fn make_filter(
+        &mut self,
+        grid: &Entity<DataGrid>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<InputState>, Subscription) {
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr(cx).where_placeholder()));
+        let grid = grid.clone();
+        let events = cx.subscribe(&input, move |tab, input, event, cx| {
+            let cleared =
+                matches!(event, InputEvent::Change) && input.read(cx).value().trim().is_empty();
+            if cleared || matches!(event, InputEvent::PressEnter { .. }) {
+                let filter = input.read(cx).value().trim().to_string();
+                tab.filter_result(&grid, filter, cx);
+            }
+        });
+        (input, events)
+    }
+
+    fn filter_result(&mut self, grid: &Entity<DataGrid>, filter: String, cx: &mut Context<Self>) {
+        let Some(index) = self
+            .results
+            .iter()
+            .position(|result| result.grid.as_ref() == Some(grid))
+        else {
+            return;
+        };
+        let result = &self.results[index];
+        if result.applied == filter && filter.is_empty() {
+            return;
+        }
+        if !self.ran_here(result) || self.running.is_some() {
+            return;
+        }
+        if let Err(error) = filtered_query(self.engine(cx), &result.statement, &filter) {
+            self.notice = Some(Message::error(error));
+            return cx.notify();
+        }
+        self.notice = None;
+        self.refetch(index, DEFAULT_FETCH as usize, filter, cx);
+    }
+
+    fn finish(
+        &mut self,
+        segment: Segment,
+        slot: Option<u64>,
+        waited: Duration,
+        result: Result<Execution>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let elapsed = result
+            .as_ref()
+            .map_or(waited, |execution| execution.elapsed);
+        let connection = self.connection;
+        let error = result.as_ref().err().map(Error::to_string);
+        self.hub.update(cx, |hub, cx| {
+            hub.record(
+                connection,
+                segment.text.clone(),
+                elapsed.as_millis() as u64,
+                error,
+                cx,
+            );
+            cx.notify();
+        });
+        let engine = self.engine(cx);
+        let key = self.key(cx);
+        if result.is_ok()
+            && risk_of(&segment.text, engine) != Risk::Read
+            && is_drop_or_alter(&segment.text, engine)
+        {
+            self.hub.update(cx, |hub, cx| hub.refresh_catalog(&key, cx));
+        }
+        if result.is_err() {
+            let content = self.content(cx);
+            let line = content
+                .get(..segment.start)
+                .map(|before| before.matches('\n').count());
+            self.editor
+                .update(cx, |editor, cx| editor.set_error_line(line, cx));
+        }
+        if let Some(switched) = result
+            .as_ref()
+            .ok()
+            .and_then(|execution| execution.switched.clone())
+        {
+            self.database = switched;
+            self.install_completion(cx);
+            cx.emit(SqlTabEvent::Retargeted);
+        }
+        let title = title_of(&segment.text, self.hub.read(cx).catalog(&key));
+        let (grid, mut events) = self.make_grid(&segment.text, &result, window, cx);
+        let filter = grid
+            .as_ref()
+            .filter(|_| can_filter(engine, &segment.text))
+            .map(|grid| {
+                let (input, subscription) = self.make_filter(grid, window, cx);
+                events.push(subscription);
+                input
+            });
+        self.produced += 1;
+        let tab = ResultTab {
+            id: self.produced,
+            title,
+            statement: segment.text,
+            origin: (self.connection, self.database.clone()),
+            limit: DEFAULT_FETCH as usize,
+            pinned: false,
+            execution: result,
+            grid,
+            filter,
+            applied: String::new(),
+            _events: events,
+        };
+        let tabs = self.results.iter().map(|tab| (tab.id, tab.pinned));
+        match replaceable(tabs, slot) {
+            Some(slot) => {
+                self.results[slot] = tab;
+                self.shown = slot;
+            }
+            None => {
+                self.results.push(tab);
+                self.shown = self.results.len() - 1;
+            }
+        }
+        cx.notify();
+    }
+
+    fn load_more(&mut self, grid: &Entity<DataGrid>, cx: &mut Context<Self>) {
+        let Some(index) = self
+            .results
+            .iter()
+            .position(|result| result.grid.as_ref() == Some(grid))
+        else {
+            return;
+        };
+        let result = &self.results[index];
+        let truncated = matches!(
+            &result.execution,
+            Ok(Execution { outcome: Outcome::Rows(rows), .. }) if rows.truncated
+        );
+        if !truncated
+            || !self.ran_here(result)
+            || self.running.is_some()
+            || result.limit >= MAX_ROWS
+        {
+            return;
+        }
+        if risk_of(&result.statement, self.engine(cx)) != Risk::Read {
+            self.notice = Some(Message::text(|strings| strings.only_reads_load_more()));
+            return cx.notify();
+        }
+        let limit = result.limit + DEFAULT_FETCH as usize;
+        let applied = result.applied.clone();
+        self.refetch(index, limit, applied, cx);
+    }
+
+    fn refetch(&mut self, index: usize, limit: usize, filter: String, cx: &mut Context<Self>) {
+        if self.running.is_some() {
+            return;
+        }
+        let Some((statement, grid)) = self
+            .results
+            .get(index)
+            .and_then(|result| Some((result.statement.clone(), result.grid.clone()?)))
+        else {
+            return;
+        };
+        let query = match filtered_query(self.engine(cx), &statement, &filter) {
+            Ok(query) => query,
+            Err(error) => {
+                self.notice = Some(Message::error(error));
+                return cx.notify();
+            }
+        };
+        let key = self.key(cx);
+        let session = self.hub.update(cx, |hub, cx| hub.session(&key, cx));
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let database = self.database.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let result = async {
+                let session = session.await?;
+                this.update(cx, |tab, _| {
+                    if let Some(running) = &mut tab.running {
+                        running.session = Some(session.clone());
+                    }
+                })
+                .ok();
+                cx.background_executor()
+                    .spawn(async move { session.execute(Some(&database), &query, limit).await })
+                    .await
+            }
+            .await;
+            this.update(cx, |tab, cx| {
+                tab.running = None;
+                tab.replace_rows(&grid, limit, filter, result, cx);
+                tab.hub.update(cx, |_, cx| cx.notify());
+                cx.notify();
+            })
+            .ok();
+        });
+        self.running = Some(Running {
+            started: Instant::now(),
+            _ticker: Task::ready(()),
+            session: None,
+            cancelled,
+            _task: task,
+        });
+        cx.notify();
+    }
+
+    fn replace_rows(
+        &mut self,
+        grid: &Entity<DataGrid>,
+        limit: usize,
+        filter: String,
+        result: Result<Execution>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self
+            .results
+            .iter_mut()
+            .find(|tab| tab.grid.as_ref() == Some(grid))
+        else {
+            return;
+        };
+        match result {
+            Ok(Execution {
+                outcome: Outcome::Rows(rows),
+                elapsed,
+                switched,
+            }) => {
+                let shown = Shown::locked(rows.clone(), Lock::QueryResult);
+                grid.update(cx, |grid, cx| grid.refresh(shown, cx));
+                tab.limit = limit;
+                tab.applied = filter;
+                tab.execution = Ok(Execution {
+                    outcome: Outcome::Rows(rows),
+                    elapsed,
+                    switched,
+                });
+            }
+            Ok(_) => {}
+            Err(error) => self.notice = Some(Message::error(error)),
+        }
+    }
+
+    pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        let Some(running) = &self.running else {
+            return cx.propagate();
+        };
+        running.cancelled.store(true, Ordering::SeqCst);
+        match running.session.clone() {
+            Some(session) => {
+                cx.background_executor()
+                    .spawn(async move { session.cancel().await.ok() })
+                    .detach();
+            }
+            None => {
+                self.running = None;
+                let key = self.key(cx);
+                self.hub
+                    .update(cx, |hub, cx| hub.cancel_connecting(&key, cx));
+                self.notice = Some(Message::text(|strings| strings.cancelled()));
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_results(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_results = !self.show_results;
+        if !self.show_results {
+            self.editor.focus_handle(cx).focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_pin(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(result) = self.results.get_mut(index) else {
+            return;
+        };
+        result.pinned = !result.pinned;
+        let result = self.results.remove(index);
+        let at = self.results.iter().take_while(|tab| tab.pinned).count();
+        self.results.insert(at, result);
+        self.shown = at;
+        cx.notify();
+    }
+
+    fn close_result(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index >= self.results.len() {
+            return;
+        }
+        self.results.remove(index);
+        if index < self.shown || self.shown >= self.results.len() {
+            self.shown = self.shown.saturating_sub(1);
+        }
+        cx.notify();
+    }
+
+    fn export(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(grid) = self
+            .results
+            .get(self.shown)
+            .and_then(|result| result.grid.clone())
+        else {
+            return;
+        };
+        let result = grid.read(cx).snapshot(cx);
+        export::export(result, format, tr(cx).result_file_stem(), 0, window, cx);
+    }
+
+    fn rail(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let strings = tr(cx);
+        let busy = self.running.is_some();
+        let tab = cx.entity();
+        let button = |id: &'static str,
+                      icon: IconName,
+                      tooltip: &'static str,
+                      scope: RunScope,
+                      placement: Placement| {
+            let tab = tab.clone();
+            Button::new(id)
+                .ghost()
+                .square()
+                .surface(Surface::Frame)
+                .icon(icon)
+                .tooltip(tooltip)
+                .disabled(busy)
+                .on_click(move |_: &ClickEvent, window, cx| {
+                    tab.update(cx, |tab, cx| tab.run(scope, placement, window, cx))
+                })
+        };
+        Rail::new()
+            .child(button(
+                "run-statement",
+                IconName::Play,
+                strings.run_hint(),
+                RunScope::Current,
+                Placement::Reuse,
+            ))
+            .child(button(
+                "run-new-tab",
+                IconName::Plus,
+                strings.run_new_tab_hint(),
+                RunScope::Current,
+                Placement::NewTab,
+            ))
+            .child(button(
+                "run-script",
+                IconName::PlayScript,
+                strings.run_script_hint(),
+                RunScope::Script,
+                Placement::Script,
+            ))
+    }
+
+    fn message(&self, tone: Option<Tone>, text: String, cx: &App) -> gpui::AnyElement {
+        let theme = Theme::of(cx);
+        div()
+            .id("sql-message")
+            .size_full()
+            .p(size::PADDING)
+            .font_family(theme.code_font.clone())
+            .when_some(tone, |this, tone| this.text_color(theme.ink(tone)))
+            .child(text)
+            .into_any_element()
+    }
+
+    fn result_body(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let strings = tr(cx);
+        let Some(result) = self.results.get(self.shown) else {
+            return div().size_full().into_any_element();
+        };
+        match &result.execution {
+            Err(Error::Cancelled) => self.message(None, strings.error(&Error::Cancelled), cx),
+            Err(error) => self.message(Some(Tone::Danger), strings.error(error), cx),
+            Ok(Execution {
+                outcome: Outcome::Affected(count),
+                elapsed,
+                ..
+            }) => self.message(
+                Some(Tone::Success),
+                format!(
+                    "{} · {}",
+                    strings.rows_affected(*count),
+                    strings.duration(*elapsed)
+                ),
+                cx,
+            ),
+            Ok(_) => result
+                .grid
+                .clone()
+                .map_or_else(|| div().into_any_element(), IntoElement::into_any_element),
+        }
+    }
+
+    fn result_strip(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let strings = tr(cx);
+        let tab = cx.entity();
+        let tabs = self.results.iter().enumerate().map(|(index, result)| {
+            let title = result
+                .title
+                .clone()
+                .unwrap_or_else(|| SharedString::from(strings.result_title(index as u64 + 1)));
+            let icon = match &result.execution {
+                Err(_) => IconName::Error,
+                Ok(Execution {
+                    outcome: Outcome::Rows(_),
+                    ..
+                }) => IconName::Table,
+                Ok(_) => IconName::Info,
+            };
+            Tab::new(title)
+                .icon(icon)
+                .tooltip(result.statement.chars().take(300).collect::<String>())
+                .pinned(result.pinned)
+        });
+        let select = tab.clone();
+        let close = tab.clone();
+        let pin = tab.clone();
+        TabStrip::new("result-tabs")
+            .tabs(tabs)
+            .selected(Some(self.shown))
+            .on_select(move |index, _, cx| {
+                select.update(cx, |tab, cx| {
+                    tab.shown = index;
+                    cx.notify();
+                })
+            })
+            .on_close(move |index, _, cx| close.update(cx, |tab, cx| tab.close_result(index, cx)))
+            .on_pin(move |index, _, cx| pin.update(cx, |tab, cx| tab.toggle_pin(index, cx)))
+    }
+
+    fn filter_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let result = self.results.get(self.shown)?;
+        let input = result.filter.clone()?;
+        let cleared = input.clone();
+        let grid = result.grid.clone()?;
+        let tab = cx.entity();
+        let live = self.ran_here(result);
+        Some(
+            Toolbar::new(Surface::SubBar)
+                .child(
+                    div().flex_1().min_w_0().child(
+                        TextField::new(&input)
+                            .prefix(IconName::Filter)
+                            .code()
+                            .disabled(!live),
+                    ),
+                )
+                .child(
+                    Button::new("clear-result-filter")
+                        .ghost()
+                        .square()
+                        .icon(IconName::Close)
+                        .tooltip(tr(cx).remove_filter())
+                        .disabled(!live || result.applied.is_empty())
+                        .on_click(move |_, window, cx| {
+                            cleared.update(cx, |input, cx| input.set_value("", window, cx));
+                            tab.update(cx, |tab, cx| tab.filter_result(&grid, String::new(), cx));
+                        }),
+                ),
+        )
+    }
+
+    fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let strings = tr(cx);
+        let tab = cx.entity();
+        let result = self.results.get(self.shown);
+        let grid = result.and_then(|result| result.grid.clone());
+        let rows = result.and_then(|result| match &result.execution {
+            Ok(Execution {
+                outcome: Outcome::Rows(rows),
+                elapsed,
+                ..
+            }) => Some((rows.rows.len() as u64, rows.truncated, *elapsed)),
+            _ => None,
+        });
+        let index = self.shown;
+        let running = self.running.is_some();
+        let live = result.is_some_and(|result| self.ran_here(result));
+        let reads =
+            result.is_some_and(|result| risk_of(&result.statement, self.engine(cx)) == Risk::Read);
+        let again = tab.clone();
+        let first = grid.clone();
+        let next = grid.clone();
+        let last = grid.clone();
+        let more = tab.clone();
+        let export_tab = tab.clone();
+        let cancel = tab.clone();
+        let elapsed_running = self
+            .running
+            .as_ref()
+            .map(|running| running.started.elapsed());
+        let status = match (elapsed_running, rows) {
+            (Some(elapsed), _) => format!("{} {}", strings.running(), strings.duration(elapsed)),
+            (None, Some((count, truncated, elapsed))) => format!(
+                "{} · {}",
+                if truncated {
+                    strings.fetched_more(count)
+                } else {
+                    strings.fetched(count)
+                },
+                strings.duration(elapsed)
+            ),
+            _ => String::new(),
+        };
+        let button = |id: &'static str, icon: IconName, tooltip: &'static str| {
+            Button::new(id)
+                .ghost()
+                .square()
+                .surface(Surface::Footer)
+                .icon(icon)
+                .tooltip(tooltip)
+        };
+        Toolbar::new(Surface::Footer)
+            .child(
+                button("result-refresh", IconName::Refresh, strings.refresh())
+                    .disabled(running || rows.is_none() || !live || !reads)
+                    .on_click(move |_, _, cx| {
+                        again.update(cx, |tab, cx| {
+                            if let Some(result) = tab.results.get(index) {
+                                let (limit, applied) = (result.limit, result.applied.clone());
+                                tab.refetch(index, limit, applied, cx);
+                            }
+                        })
+                    }),
+            )
+            .child(
+                button("result-first", IconName::ChevronsLeft, strings.first_row())
+                    .disabled(rows.is_none())
+                    .on_click(move |_, _, cx| {
+                        if let Some(grid) = &first {
+                            grid.update(cx, |grid, cx| grid.select_first(cx));
+                        }
+                    }),
+            )
+            .child(
+                button("result-next", IconName::ChevronRight, strings.next_page())
+                    .disabled(
+                        running
+                            || !live
+                            || !reads
+                            || !rows.is_some_and(|(_, truncated, _)| truncated),
+                    )
+                    .on_click(move |_, _, cx| {
+                        if let Some(grid) = &next {
+                            more.update(cx, |tab, cx| tab.load_more(grid, cx));
+                        }
+                    }),
+            )
+            .child(
+                button("result-last", IconName::ChevronsRight, strings.last_row())
+                    .disabled(rows.is_none())
+                    .on_click(move |_, _, cx| {
+                        if let Some(grid) = &last {
+                            grid.update(cx, |grid, cx| grid.select_last(cx));
+                        }
+                    }),
+            )
+            .child(
+                Button::new("result-export")
+                    .ghost()
+                    .surface(Surface::Footer)
+                    .icon(IconName::Download)
+                    .label(strings.export_data())
+                    .caret()
+                    .disabled(rows.is_none())
+                    .menu(move |menu, _, cx| {
+                        let strings = tr(cx);
+                        [
+                            (strings.export_csv(), Format::Csv),
+                            (strings.export_json(), Format::Json),
+                        ]
+                        .into_iter()
+                        .fold(menu, |menu, (label, format)| {
+                            let tab = export_tab.clone();
+                            menu.item(MenuItem::new(label).on_select(move |window, cx| {
+                                tab.update(cx, |tab, cx| tab.export(format, window, cx))
+                            }))
+                        })
+                    }),
+            )
+            .children(self.notice.as_ref().map(|notice| {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(Theme::of(cx).ink(Tone::Warning))
+                    .child(notice.render(cx))
+            }))
+            .end(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(size::GAP)
+                    .when(running, |this| {
+                        this.child(Spinner::new()).child(
+                            Button::new("cancel-run")
+                                .compact()
+                                .label(strings.cancel())
+                                .tooltip("Esc")
+                                .on_click(move |_, _, cx| {
+                                    cancel.update(cx, |tab, cx| tab.cancel(cx))
+                                }),
+                        )
+                    })
+                    .child(div().whitespace_nowrap().child(status)),
+            )
+    }
+}
+
+impl Render for SqlTab {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let results = div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .children((!self.results.is_empty()).then(|| self.result_strip(cx)))
+            .children(self.filter_bar(cx))
+            .child(div().flex_1().min_h_0().child(self.result_body(cx)))
+            .child(self.footer(cx));
+        let editor = div()
+            .flex()
+            .size_full()
+            .child(self.rail(cx))
+            .child(div().flex_1().min_w_0().h_full().child(self.editor.clone()));
+        div()
+            .size_full()
+            .on_action(
+                cx.listener(|tab, _: &keymap::PinResult, _, cx| tab.toggle_pin(tab.shown, cx)),
+            )
+            .child(
+                Split::vertical(("sql-split", cx.entity_id()))
+                    .pane(Pane::new().size(px(EDITOR_HEIGHT)).child(editor))
+                    .pane(Pane::new().visible(self.show_results).child(results)),
+            )
+    }
+}

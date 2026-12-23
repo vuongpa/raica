@@ -1,0 +1,335 @@
+mod catalog;
+mod error;
+mod rows;
+
+use std::{sync::Arc, time::Duration};
+
+use async_trait::async_trait;
+use raica_domain::{
+    ConnectionProfile, Driver, Engine, Error, Outcome, Refusal, Result, Session, SslMode, TableRef,
+    TableStructure, TableSummary,
+    sql::{Risk, quote_identifier, risk_of, statements},
+};
+use tokio_postgres::{CancelToken, Client, Config, config, error::SqlState};
+use tokio_postgres_rustls::MakeRustlsConnect;
+
+use crate::{
+    link::{Connector, Interrupter, Link, LinkTransaction, Opened},
+    session::ManagedSession,
+    tls,
+};
+
+const READ_ONLY_DEFAULT: &str = "SET default_transaction_read_only = on";
+
+pub(crate) struct PostgresDriver;
+
+#[async_trait]
+impl Driver for PostgresDriver {
+    fn engine(&self) -> Engine {
+        Engine::Postgres
+    }
+
+    async fn connect(
+        &self,
+        profile: &ConnectionProfile,
+        password: Option<&str>,
+    ) -> Result<Arc<dyn Session>> {
+        let connector = PostgresConnector {
+            config: configuration(profile, password),
+            show_all_databases: profile.show_all_databases,
+        };
+        ManagedSession::connect(connector, profile).await
+    }
+}
+
+fn configuration(profile: &ConnectionProfile, password: Option<&str>) -> Config {
+    let or = |value: &str, fallback: &str| match value.trim() {
+        "" => fallback.to_string(),
+        value => value.to_string(),
+    };
+    let user = or(&profile.user, "postgres");
+    let mut config = Config::new();
+    config
+        .host(or(&profile.host, "localhost"))
+        .port(profile.port.unwrap_or(5432))
+        .dbname(or(&profile.database, &user))
+        .user(user)
+        .application_name("raica")
+        .keepalives_idle(Duration::from_secs(60))
+        .ssl_mode(match profile.ssl {
+            SslMode::Disable => config::SslMode::Disable,
+            SslMode::Prefer => config::SslMode::Prefer,
+            SslMode::Require => config::SslMode::Require,
+        });
+    if let Some(password) = password {
+        config.password(password);
+    }
+    config
+}
+
+struct PostgresConnector {
+    config: Config,
+    show_all_databases: bool,
+}
+
+#[async_trait]
+impl Connector for PostgresConnector {
+    fn engine(&self) -> Engine {
+        Engine::Postgres
+    }
+
+    async fn open(&self) -> Result<Opened> {
+        let tls = MakeRustlsConnect::new(
+            tls::encrypt_only().map_err(|error| Error::Connection(error.to_string()))?,
+        );
+        let (client, connection) = self
+            .config
+            .connect(tls.clone())
+            .await
+            .map_err(error::connection)?;
+        tokio::spawn(connection);
+        let interrupter = Arc::new(PostgresInterrupter {
+            token: client.cancel_token(),
+            tls,
+        });
+        let link = Box::new(PostgresLink {
+            client,
+            read_only: false,
+            show_all_databases: self.show_all_databases,
+        });
+        Ok(Opened { link, interrupter })
+    }
+}
+
+struct PostgresInterrupter {
+    token: CancelToken,
+    tls: MakeRustlsConnect,
+}
+
+#[async_trait]
+impl Interrupter for PostgresInterrupter {
+    async fn interrupt(&self) {
+        let _ = self.token.cancel_query(self.tls.clone()).await;
+    }
+}
+
+struct PostgresLink {
+    client: Client,
+    read_only: bool,
+    show_all_databases: bool,
+}
+
+fn leading_keyword(statement: &str) -> String {
+    statement
+        .trim_start_matches(|c: char| c == '(' || c.is_whitespace())
+        .chars()
+        .take_while(char::is_ascii_alphabetic)
+        .collect::<String>()
+        .to_ascii_uppercase()
+}
+
+impl PostgresLink {
+    fn failure(&self, error: tokio_postgres::Error) -> Error {
+        error::query(error, self.read_only)
+    }
+
+    fn reject_client_copy(statement: &str) -> Result<()> {
+        let streams = statements(statement, Engine::Postgres)
+            .into_iter()
+            .any(|range| {
+                let single = statement[range].to_ascii_uppercase();
+                leading_keyword(&single) == "COPY"
+                    && single
+                        .split(|c: char| !c.is_ascii_alphanumeric())
+                        .any(|word| word == "STDIN" || word == "STDOUT")
+            });
+        if streams {
+            Err(Error::Refused(Refusal::ClientCopy))
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn in_transaction(&mut self) -> Result<bool> {
+        self.probe()
+            .await
+            .map(|status| status == LinkTransaction::Active)
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn probe(&mut self) -> std::result::Result<LinkTransaction, tokio_postgres::Error> {
+        let probe = "SELECT now() <> statement_timestamp()";
+        let outcome = rows::read(&self.client, probe, Default::default(), 1).await?;
+        let inside = matches!(
+            &outcome,
+            Outcome::Rows(result) if result
+                .rows
+                .first()
+                .and_then(|row| row.first())
+                .and_then(|cell| cell.as_text())
+                == Some("t")
+        );
+        Ok(if inside {
+            LinkTransaction::Active
+        } else {
+            LinkTransaction::Idle
+        })
+    }
+
+    async fn through_cursor(
+        &mut self,
+        statement: &str,
+        columns: rows::Described,
+        max_rows: usize,
+    ) -> Result<Outcome> {
+        let nested = self.in_transaction().await?;
+        let fetch = max_rows.saturating_add(1).min(i32::MAX as usize);
+        let cursor = format!(
+            "DECLARE raica_cursor NO SCROLL CURSOR FOR {statement}\n;FETCH FORWARD {fetch} FROM raica_cursor;CLOSE raica_cursor"
+        );
+        let script = if nested {
+            cursor
+        } else {
+            format!("BEGIN;{cursor};COMMIT")
+        };
+        let outcome = rows::read(&self.client, &script, columns, max_rows).await;
+        if outcome.is_err() && !nested {
+            let _ = self.client.batch_execute("ROLLBACK").await;
+        }
+        outcome.map_err(|error| self.failure(error))
+    }
+}
+
+#[async_trait]
+impl Link for PostgresLink {
+    async fn is_alive(&mut self) -> bool {
+        !self.client.is_closed()
+    }
+
+    async fn databases(&mut self) -> Result<Vec<String>> {
+        catalog::databases(&self.client, self.show_all_databases)
+            .await
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn schemas(&mut self) -> Result<Vec<String>> {
+        catalog::schemas(&self.client)
+            .await
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn tables(&mut self, schema: &str) -> Result<Vec<TableSummary>> {
+        catalog::tables(&self.client, schema)
+            .await
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn structure(&mut self, table: &TableRef) -> Result<TableStructure> {
+        let structure = catalog::structure(&self.client, table)
+            .await
+            .map_err(|error| self.failure(error))?;
+        structure.ok_or_else(|| {
+            Error::Query(format!(
+                "relation \"{}.{}\" does not exist",
+                table.schema, table.name
+            ))
+        })
+    }
+
+    async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
+        Self::reject_client_copy(statement)?;
+        if self.read_only {
+            let _ = self.client.batch_execute(READ_ONLY_DEFAULT).await;
+        }
+        let mut columns = rows::Described::default();
+        if let [range] = statements(statement, Engine::Postgres).as_slice() {
+            let single = &statement[range.clone()];
+            let keyword = leading_keyword(single);
+            let selects = matches!(keyword.as_str(), "SELECT" | "VALUES" | "TABLE" | "WITH");
+            if selects
+                || matches!(
+                    keyword.as_str(),
+                    "SHOW" | "EXPLAIN" | "INSERT" | "UPDATE" | "DELETE" | "MERGE"
+                )
+            {
+                let prepared = self
+                    .client
+                    .prepare(single)
+                    .await
+                    .map_err(|error| self.failure(error))?;
+                columns = rows::Described::of(&prepared);
+            }
+            if selects && risk_of(single, Engine::Postgres) == Risk::Read {
+                return self.through_cursor(single, columns, max_rows).await;
+            }
+        }
+        rows::read(&self.client, statement, columns, max_rows)
+            .await
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn run(&mut self, statement: &str) -> Result<u64> {
+        match rows::read(&self.client, statement, Default::default(), 0)
+            .await
+            .map_err(|error| self.failure(error))?
+        {
+            Outcome::Affected(affected) => Ok(affected),
+            Outcome::Rows(_) => Ok(0),
+        }
+    }
+
+    async fn transaction_status(
+        &mut self,
+        expected: LinkTransaction,
+        failed: bool,
+    ) -> Result<LinkTransaction> {
+        if !failed && expected != LinkTransaction::Aborted {
+            return Ok(expected);
+        }
+        match self.probe().await {
+            Err(error) if error.code() == Some(&SqlState::IN_FAILED_SQL_TRANSACTION) => {
+                Ok(LinkTransaction::Aborted)
+            }
+            probed => probed.map_err(|error| self.failure(error)),
+        }
+    }
+
+    async fn set_read_only(&mut self, read_only: bool) -> Result<()> {
+        let statement = if read_only {
+            READ_ONLY_DEFAULT
+        } else {
+            "RESET default_transaction_read_only"
+        };
+        self.client
+            .batch_execute(statement)
+            .await
+            .map_err(|error| self.failure(error))?;
+        self.read_only = read_only;
+        Ok(())
+    }
+
+    async fn use_schema(&mut self, schema: &str) -> Result<()> {
+        let schema = quote_identifier(Engine::Postgres, schema);
+        self.run(&format!("SET search_path TO {schema}, public"))
+            .await
+            .map(drop)
+    }
+
+    async fn current_schema(&mut self) -> Result<Option<String>> {
+        self.client
+            .query_one("SELECT current_schema()::text", &[])
+            .await
+            .and_then(|row| row.try_get::<_, Option<String>>(0))
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn shield(&mut self) -> Result<()> {
+        self.run("SAVEPOINT raica_read").await.map(drop)
+    }
+
+    async fn unshield(&mut self) -> Result<()> {
+        self.run("ROLLBACK TO SAVEPOINT raica_read; RELEASE SAVEPOINT raica_read")
+            .await
+            .map(drop)
+    }
+}

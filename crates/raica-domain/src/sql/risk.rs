@@ -1,0 +1,377 @@
+use super::{
+    lex::{Kind, tokens},
+    split::statements,
+};
+use crate::Engine;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Risk {
+    Read,
+    Write,
+    Destructive,
+}
+
+pub fn risk_of(statement: &str, engine: Engine) -> Risk {
+    statements(statement, engine)
+        .into_iter()
+        .map(|range| Analysis::new(&statement[range], engine).classify(0))
+        .max()
+        .unwrap_or(Risk::Read)
+}
+
+const MUTATING_FUNCTIONS: [&str; 14] = [
+    "NEXTVAL",
+    "SETVAL",
+    "SET_CONFIG",
+    "PG_TERMINATE_BACKEND",
+    "PG_CANCEL_BACKEND",
+    "PG_RELOAD_CONF",
+    "PG_ROTATE_LOGFILE",
+    "PG_DROP_REPLICATION_SLOT",
+    "LO_IMPORT",
+    "LO_EXPORT",
+    "LO_CREATE",
+    "LO_UNLINK",
+    "DBLINK_EXEC",
+    "LOAD_EXTENSION",
+];
+
+const READING_PRAGMAS: [&str; 8] = [
+    "TABLE_INFO",
+    "TABLE_XINFO",
+    "INDEX_LIST",
+    "INDEX_INFO",
+    "INDEX_XINFO",
+    "FOREIGN_KEY_LIST",
+    "FOREIGN_KEY_CHECK",
+    "INTEGRITY_CHECK",
+];
+
+const WRITING_PRAGMAS: [&str; 4] = [
+    "WAL_CHECKPOINT",
+    "OPTIMIZE",
+    "INCREMENTAL_VACUUM",
+    "SHRINK_MEMORY",
+];
+
+struct Term {
+    kind: Kind,
+    text: String,
+    depth: usize,
+}
+
+impl Term {
+    fn is(&self, word: &str) -> bool {
+        self.kind == Kind::Word && self.text == word
+    }
+}
+
+struct Analysis {
+    terms: Vec<Term>,
+    engine: Engine,
+}
+
+impl Analysis {
+    fn new(statement: &str, engine: Engine) -> Self {
+        let mut depth = 0usize;
+        let terms = tokens(statement, engine)
+            .into_iter()
+            .map(|token| {
+                if token.kind == Kind::Symbol(')') {
+                    depth = depth.saturating_sub(1);
+                }
+                let term = Term {
+                    kind: token.kind,
+                    text: statement[token.range].to_ascii_uppercase(),
+                    depth,
+                };
+                if token.kind == Kind::Symbol('(') {
+                    depth += 1;
+                }
+                term
+            })
+            .collect();
+        Self { terms, engine }
+    }
+
+    fn classify(&self, from: usize) -> Risk {
+        let Some(head) = self.word_from(from) else {
+            return Risk::Read;
+        };
+        match self.terms[head].text.as_str() {
+            "SELECT" | "VALUES" | "TABLE" | "WITH" => self.query(head),
+            "EXPLAIN" => self.explain(head),
+            "SHOW" | "DESCRIBE" | "DESC" | "USE" | "HELP" | "FETCH" | "CLOSE" | "MOVE"
+            | "DECLARE" | "LISTEN" | "UNLISTEN" | "DEALLOCATE" => Risk::Read,
+            "BEGIN" | "COMMIT" | "END" | "ROLLBACK" | "SAVEPOINT" | "RELEASE" | "ABORT" => {
+                write_if(self.lifts_read_only())
+            }
+            "START" => write_if(!self.has("TRANSACTION") || self.lifts_read_only()),
+            "SET" => write_if(
+                self.lifts_read_only()
+                    || ["GLOBAL", "PERSIST", "PERSIST_ONLY", "PASSWORD"]
+                        .iter()
+                        .any(|word| self.has(word)),
+            ),
+            "RESET" => {
+                write_if(self.engine == Engine::Mysql || self.has("ALL") || self.lifts_read_only())
+            }
+            "PRAGMA" => self.pragma(),
+            "DELETE" | "UPDATE" => self.rows_change(head),
+            "DROP" | "TRUNCATE" => Risk::Destructive,
+            "ALTER" if self.alter_destroys() => Risk::Destructive,
+            _ => Risk::Write,
+        }
+    }
+
+    fn word_from(&self, from: usize) -> Option<usize> {
+        (from..self.terms.len()).find(|&index| self.terms[index].kind == Kind::Word)
+    }
+
+    fn has(&self, word: &str) -> bool {
+        self.terms.iter().any(|term| term.is(word))
+    }
+
+    fn lifts_read_only(&self) -> bool {
+        self.terms
+            .windows(2)
+            .any(|pair| pair[0].is("READ") && pair[1].is("WRITE"))
+            || self
+                .terms
+                .iter()
+                .any(|term| term.text.contains("READ_ONLY"))
+    }
+
+    fn query(&self, head: usize) -> Risk {
+        (head..self.terms.len())
+            .map(|index| self.risk_inside_query(index))
+            .max()
+            .unwrap_or(Risk::Read)
+    }
+
+    fn risk_inside_query(&self, index: usize) -> Risk {
+        let term = &self.terms[index];
+        if term.kind != Kind::Word {
+            return Risk::Read;
+        }
+        let follows_bracket = index
+            .checked_sub(1)
+            .is_some_and(|previous| matches!(self.terms[previous].kind, Kind::Symbol('(' | ')')));
+        let calls = self
+            .terms
+            .get(index + 1)
+            .is_some_and(|next| next.kind == Kind::Symbol('('));
+        match term.text.as_str() {
+            "DELETE" | "UPDATE" if follows_bracket => self.rows_change(index),
+            "INSERT" | "MERGE" if follows_bracket && !calls => Risk::Write,
+            "INTO" => Risk::Write,
+            name if calls && MUTATING_FUNCTIONS.contains(&name) => Risk::Write,
+            _ => Risk::Read,
+        }
+    }
+
+    fn rows_change(&self, index: usize) -> Risk {
+        let depth = self.terms[index].depth;
+        let filtered = self.terms[index + 1..]
+            .iter()
+            .take_while(|term| term.depth >= depth)
+            .any(|term| term.depth == depth && term.is("WHERE"));
+        if filtered {
+            Risk::Write
+        } else {
+            Risk::Destructive
+        }
+    }
+
+    fn explain(&self, head: usize) -> Risk {
+        let target = (head + 1..self.terms.len()).find(|&index| {
+            [
+                "SELECT", "INSERT", "UPDATE", "DELETE", "WITH", "VALUES", "TABLE", "CREATE",
+                "EXECUTE", "DECLARE", "MERGE", "REPLACE",
+            ]
+            .iter()
+            .any(|word| self.terms[index].is(word))
+        });
+        let Some(target) = target else {
+            return Risk::Read;
+        };
+        let analyzes = (head + 1..target).any(|index| {
+            let term = &self.terms[index];
+            let disabled = self
+                .terms
+                .get(index + 1)
+                .is_some_and(|next| matches!(next.text.as_str(), "FALSE" | "OFF" | "0"));
+            (term.is("ANALYZE") || term.is("ANALYSE")) && !disabled
+        });
+        if analyzes {
+            self.classify(target)
+        } else {
+            Risk::Read
+        }
+    }
+
+    fn pragma(&self) -> Risk {
+        if self.terms.iter().any(|term| term.kind == Kind::Symbol('=')) {
+            return Risk::Write;
+        }
+        let call = self
+            .terms
+            .iter()
+            .position(|term| term.kind == Kind::Symbol('('));
+        let name = self.terms[..call.unwrap_or(self.terms.len())]
+            .iter()
+            .rev()
+            .find(|term| term.kind == Kind::Word)
+            .map(|term| term.text.as_str())
+            .unwrap_or_default();
+        match call {
+            Some(_) => write_if(!READING_PRAGMAS.contains(&name) && name != "QUICK_CHECK"),
+            None => write_if(WRITING_PRAGMAS.contains(&name)),
+        }
+    }
+
+    fn alter_destroys(&self) -> bool {
+        self.terms.iter().enumerate().any(|(index, term)| {
+            (term.is("DROP") || term.is("TRUNCATE"))
+                && !self.terms.get(index + 1).is_some_and(|next| {
+                    matches!(
+                        next.text.as_str(),
+                        "NOT" | "DEFAULT" | "EXPRESSION" | "IDENTITY"
+                    )
+                })
+        })
+    }
+}
+
+fn write_if(condition: bool) -> Risk {
+    if condition { Risk::Write } else { Risk::Read }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(risk: Risk, engine: Engine, statements: &[&str]) {
+        for statement in statements {
+            assert_eq!(risk_of(statement, engine), risk, "{statement}");
+        }
+    }
+
+    #[test]
+    fn reads() {
+        check(
+            Risk::Read,
+            Engine::Postgres,
+            &[
+                "select * from t",
+                "  -- drop table x\nselect 'delete from t'",
+                "(select 1) union (select 2)",
+                "with a as (select 1) select * from a",
+                "select * from t for update",
+                "explain delete from t",
+                "explain (analyze false) delete from t",
+                "explain analyze select 1",
+                "show search_path",
+                "set search_path to public",
+                "begin",
+                "rollback",
+                "values (1)",
+                "",
+            ],
+        );
+        check(
+            Risk::Read,
+            Engine::Sqlite,
+            &["pragma table_info(t)", "pragma main.user_version"],
+        );
+    }
+
+    #[test]
+    fn string_functions_named_like_statements_are_reads() {
+        check(
+            Risk::Read,
+            Engine::Mysql,
+            &[
+                "select (insert('abc', 1, 1, 'x'))",
+                "select replace('a', 'a', 'b')",
+            ],
+        );
+    }
+
+    #[test]
+    fn writes() {
+        check(
+            Risk::Write,
+            Engine::Postgres,
+            &[
+                "insert into t values (1)",
+                "update t set a = 1 where id = 2",
+                "delete from t where id = 1",
+                "with a as (insert into t values (1) returning *) select * from a",
+                "with a as (delete from t where id = 1 returning *) select * from a",
+                "with a as (select 1) update t set x = 1 where y",
+                "select * into u from t",
+                "select nextval('s')",
+                "select pg_catalog.set_config('a', 'b', false)",
+                "create table t (id int)",
+                "alter table t alter column a drop not null",
+                "set default_transaction_read_only = off",
+                "begin read write",
+                "set session characteristics as transaction read write",
+                "reset all",
+                "explain analyze delete from t where id = 1",
+                "grant select on t to u",
+                "call p()",
+                "do $$ begin end $$",
+                "vacuum",
+                "select 1; insert into t values (1)",
+            ],
+        );
+        check(
+            Risk::Write,
+            Engine::Mysql,
+            &[
+                "set global max_connections = 1",
+                "set @@session.transaction_read_only = 0",
+                "replace into t values (1)",
+                "start replica",
+            ],
+        );
+        check(
+            Risk::Write,
+            Engine::Sqlite,
+            &[
+                "pragma query_only = off",
+                "pragma journal_mode(wal)",
+                "attach 'x.db' as x",
+                "create trigger t after delete on a begin delete from b; end",
+            ],
+        );
+    }
+
+    #[test]
+    fn destructive() {
+        check(
+            Risk::Destructive,
+            Engine::Postgres,
+            &[
+                "drop table t",
+                "TRUNCATE t",
+                "delete from t",
+                "update t set a = 1",
+                "update t set a = (select b from u where u.id = 1)",
+                "alter table t drop column a",
+                "with a as (delete from t returning *) select * from a",
+                "with a as (select 1 where true) delete from t",
+                "explain analyze delete from t",
+                "select 1; drop table t",
+                "set a = 1; delete from t",
+            ],
+        );
+        check(
+            Risk::Destructive,
+            Engine::Mysql,
+            &["/*!50000 drop table t */", "delete t from t join u"],
+        );
+    }
+}

@@ -1,0 +1,362 @@
+mod english;
+mod message;
+mod vietnamese;
+
+pub use message::Message;
+
+use gpui::{App, Context, Global, Subscription, Window};
+use raica_domain::{Environment, Error, Language, Refusal, sql::Hazard};
+use raica_ui::{Labels, set_labels};
+
+use crate::{
+    connections::DraftError,
+    export::Folder,
+    format::{compact, grouped},
+    grid::Lock,
+    safety::Action,
+};
+
+pub trait Strings: Sync {
+    fn language_name(&self) -> &'static str;
+    fn thousands_separator(&self) -> char;
+    fn decimal_separator(&self) -> char;
+    fn date_time_format(&self) -> &'static str;
+
+    fn number(&self, value: u64) -> String {
+        grouped(value, self.thousands_separator())
+    }
+
+    fn compact_number(&self, value: u64) -> String {
+        compact(value, self.decimal_separator())
+    }
+
+    fn duration(&self, elapsed: std::time::Duration) -> String {
+        let millis = elapsed.as_millis() as u64;
+        if millis < 1000 {
+            format!("{millis} ms")
+        } else {
+            let tenths = millis / 100;
+            format!(
+                "{}{}{} s",
+                self.number(tenths / 10),
+                self.decimal_separator(),
+                tenths % 10
+            )
+        }
+    }
+
+    fn app_name(&self) -> &'static str;
+    fn error(&self, error: &Error) -> String;
+    fn refusal(&self, refusal: &Refusal) -> String;
+
+    fn cancel(&self) -> &'static str;
+    fn close(&self) -> &'static str;
+    fn save(&self) -> &'static str;
+    fn cancelled(&self) -> &'static str;
+    fn loading(&self) -> &'static str;
+    fn connecting(&self) -> &'static str;
+    fn retry(&self) -> &'static str;
+    fn read_only_tag(&self) -> &'static str;
+    fn new_connection(&self) -> &'static str;
+    fn new_sql_tab(&self) -> &'static str;
+
+    fn cut(&self) -> &'static str;
+    fn copy(&self) -> &'static str;
+    fn paste(&self) -> &'static str;
+    fn select_all(&self) -> &'static str;
+
+    fn toggle_theme(&self) -> &'static str;
+    fn language(&self) -> &'static str;
+    fn restore_failed(&self, error: &Error) -> String;
+    fn close_dirty_tab_title(&self) -> &'static str;
+    fn close_dirty_tab_message(&self, rows: u64) -> String;
+    fn close_and_discard(&self) -> &'static str;
+    fn delete_connection_title(&self) -> &'static str;
+    fn delete_connection_message(&self, name: &str) -> String;
+    fn delete(&self) -> &'static str;
+    fn delete_connection_closes(&self, tabs: u64, rows: u64, scripts: u64) -> String;
+    fn quit_title(&self) -> &'static str;
+    fn quit_message(&self, rows: u64, tabs: u64) -> String;
+    fn discard_and_quit(&self) -> &'static str;
+    fn statement_history(&self) -> &'static str;
+    fn no_connection_selected(&self) -> &'static str;
+    fn connected(&self) -> &'static str;
+    fn not_connected(&self) -> &'static str;
+
+    fn filter_objects(&self) -> &'static str;
+    fn no_connections(&self) -> &'static str;
+    fn connect(&self) -> &'static str;
+    fn disconnect(&self) -> &'static str;
+    fn edit_connection_item(&self) -> &'static str;
+    fn delete_connection_item(&self) -> &'static str;
+    fn copy_name(&self) -> &'static str;
+    fn open_data(&self) -> &'static str;
+    fn run_hint(&self) -> &'static str;
+    fn run_script_hint(&self) -> &'static str;
+    fn running(&self) -> &'static str;
+    fn previous_still_running(&self) -> &'static str;
+    fn nothing_to_run(&self) -> &'static str;
+    fn only_reads_load_more(&self) -> &'static str;
+    fn rows_affected(&self, rows: u64) -> String;
+    fn rows(&self, rows: u64) -> String;
+    fn export_csv(&self) -> &'static str;
+    fn export_json(&self) -> &'static str;
+    fn result_file_stem(&self) -> &'static str;
+    fn completion_table(&self) -> &'static str;
+
+    fn where_placeholder(&self) -> &'static str;
+    fn data(&self) -> &'static str;
+    fn refresh(&self) -> &'static str;
+    fn add_row(&self) -> &'static str;
+    fn delete_row(&self) -> &'static str;
+    fn discard_changes(&self) -> &'static str;
+    fn view_sql(&self) -> &'static str;
+    fn script(&self) -> &'static str;
+    fn order(&self) -> &'static str;
+    fn value_panel(&self) -> &'static str;
+    fn save_count(&self, pending: u64) -> String;
+    fn discard_title(&self) -> &'static str;
+    fn discard_message(&self, rows: u64) -> String;
+    fn save_connection_lost(&self, detail: &str) -> String;
+    fn save_rejected(&self, detail: &str) -> String;
+    fn no_changes(&self) -> &'static str;
+    fn still_saving(&self) -> &'static str;
+    fn cut_title(&self) -> &'static str;
+    fn cut_message(&self, word: &str) -> String;
+    fn run_cut(&self) -> &'static str;
+    fn save_and_disconnect(&self) -> &'static str;
+    fn sql_preview_title(&self) -> &'static str;
+    fn rows_saved(&self, rows: u64) -> String;
+    fn lock(&self, lock: &Lock) -> String;
+    fn select_first(&self) -> &'static str;
+    fn default_value(&self) -> &'static str;
+    fn bytes(&self, length: u64) -> String;
+    fn copy_row(&self) -> &'static str;
+    fn edit_cell(&self) -> &'static str;
+    fn set_null(&self) -> &'static str;
+    fn revert_row(&self) -> &'static str;
+    fn view_value(&self) -> &'static str;
+    fn filter_by_value(&self) -> &'static str;
+    fn value_is_null(&self) -> &'static str;
+    fn apply(&self) -> &'static str;
+
+    fn column(&self) -> &'static str;
+    fn column_type(&self) -> &'static str;
+    fn primary_key(&self) -> &'static str;
+    fn nullable(&self) -> &'static str;
+    fn column_default(&self) -> &'static str;
+    fn yes(&self) -> &'static str;
+    fn references(&self) -> &'static str;
+    fn referenced_columns(&self) -> &'static str;
+    fn no_ddl(&self) -> &'static str;
+
+    fn history_filter(&self) -> &'static str;
+    fn no_history(&self) -> &'static str;
+    fn deleted_connection(&self) -> &'static str;
+    fn history_cancelled(&self) -> &'static str;
+    fn history_failed(&self) -> &'static str;
+
+    fn copy_sql(&self) -> &'static str;
+    fn more_statements(&self, count: u64) -> String;
+
+    fn destructive_title(&self) -> &'static str;
+    fn destructive_prod_title(&self) -> &'static str;
+    fn write_prod_title(&self) -> &'static str;
+    fn writes_to_prod(&self, statements: u64) -> String;
+    fn hazard(&self, hazard: &Hazard) -> String;
+    fn action(&self, action: Action<'_>) -> String;
+    fn write_to_prod(&self) -> &'static str;
+    fn run_destructive(&self, statements: u64) -> String;
+
+    fn exported(&self, rows: u64, path: &str) -> String;
+    fn export_failed(&self, path: &str, reason: &str) -> String;
+    fn folder(&self, folder: Folder) -> &'static str;
+    fn export_partial(&self, rows: u64) -> String;
+    fn export_all(&self, rows: u64) -> String;
+    fn export_title(&self, format: &str) -> String;
+    fn choose_folder(&self) -> &'static str;
+    fn save_file(&self) -> &'static str;
+    fn overwrite(&self) -> &'static str;
+    fn file_exists(&self) -> &'static str;
+    fn export_unsaved(&self, count: u64) -> String;
+    fn no_folder_picker(&self) -> &'static str;
+
+    fn edit_connection_title(&self) -> &'static str;
+    fn name_placeholder(&self) -> &'static str;
+    fn default_port_placeholder(&self) -> &'static str;
+    fn database_placeholder(&self) -> &'static str;
+    fn sqlite_path_placeholder(&self) -> &'static str;
+    fn stored_password_unreadable(&self, detail: &str) -> String;
+    fn testing_connection(&self) -> &'static str;
+    fn connection_succeeded(&self) -> &'static str;
+    fn saving(&self) -> &'static str;
+    fn no_file_picker(&self) -> &'static str;
+    fn database_kind(&self) -> &'static str;
+    fn connection_name(&self) -> &'static str;
+    fn password(&self) -> &'static str;
+    fn database_file(&self) -> &'static str;
+    fn choose_file(&self) -> &'static str;
+    fn environment(&self) -> &'static str;
+    fn read_only_option(&self) -> &'static str;
+    fn test_connection(&self) -> &'static str;
+    fn cancel_test(&self) -> &'static str;
+    fn finish(&self) -> &'static str;
+    fn main_tab(&self) -> &'static str;
+    fn driver_properties(&self) -> &'static str;
+    fn environment_name(&self, environment: Environment) -> &'static str;
+    fn draft_error(&self, error: DraftError) -> &'static str;
+    fn undo(&self) -> &'static str;
+    fn redo(&self) -> &'static str;
+    fn minimize(&self) -> &'static str;
+    fn maximize(&self) -> &'static str;
+    fn restore(&self) -> &'static str;
+    fn pin(&self) -> &'static str;
+    fn unpin(&self) -> &'static str;
+    fn open_tabs(&self) -> &'static str;
+    fn show_password(&self) -> &'static str;
+    fn hide_password(&self) -> &'static str;
+    fn clear(&self) -> &'static str;
+    fn auto_commit(&self) -> &'static str;
+    fn manual_commit(&self) -> &'static str;
+    fn back(&self) -> &'static str;
+    fn forward(&self) -> &'static str;
+    fn clear_filter(&self) -> &'static str;
+    fn remove_filter(&self) -> &'static str;
+    fn columns_folder(&self) -> &'static str;
+    fn keys_folder(&self) -> &'static str;
+    fn foreign_keys_folder(&self) -> &'static str;
+    fn indexes_folder(&self) -> &'static str;
+    fn databases_folder(&self) -> &'static str;
+    fn schemas_folder(&self) -> &'static str;
+    fn tables_folder(&self) -> &'static str;
+    fn views_folder(&self) -> &'static str;
+    fn materialized_folder(&self) -> &'static str;
+    fn commit_hint(&self) -> &'static str;
+    fn rollback_hint(&self) -> &'static str;
+    fn copied(&self) -> &'static str;
+    fn copy_as(&self) -> &'static str;
+    fn copy_full_name(&self) -> &'static str;
+    fn definition(&self) -> &'static str;
+    fn duplicate_row(&self) -> &'static str;
+    fn estimated_rows(&self) -> &'static str;
+    fn export_data(&self) -> &'static str;
+    fn filter_history(&self) -> &'static str;
+    fn first_row(&self) -> &'static str;
+    fn next_page(&self) -> &'static str;
+    fn last_row(&self) -> &'static str;
+    fn generate_sql(&self) -> &'static str;
+    fn go_to_referenced(&self) -> &'static str;
+    fn go_to_referenced_new_tab(&self) -> &'static str;
+    fn referencing_tables(&self) -> &'static str;
+    fn name(&self) -> &'static str;
+    fn new_connection_hint(&self) -> &'static str;
+    fn new_sql_hint(&self) -> &'static str;
+    fn open_object(&self) -> &'static str;
+    fn open_script(&self) -> &'static str;
+    fn recent_script(&self) -> &'static str;
+    fn properties(&self) -> &'static str;
+    fn read_only_on(&self) -> &'static str;
+    fn read_only_off(&self) -> &'static str;
+    fn revert_cell(&self) -> &'static str;
+    fn row_count(&self) -> &'static str;
+    fn run_new_tab_hint(&self) -> &'static str;
+    fn schema_placeholder(&self) -> &'static str;
+    fn show_all_databases(&self) -> &'static str;
+    fn sort_ascending(&self) -> &'static str;
+    fn sort_descending(&self) -> &'static str;
+    fn sort_none(&self) -> &'static str;
+    fn sql_editor(&self) -> &'static str;
+    fn table(&self) -> &'static str;
+    fn transaction_failed(&self) -> &'static str;
+    fn transaction_open(&self) -> &'static str;
+    fn transaction_unknown(&self) -> &'static str;
+    fn unique(&self) -> &'static str;
+    fn value(&self) -> &'static str;
+    fn view_object(&self) -> &'static str;
+    fn caret(&self, line: u64, column: u64, statement: u64, total: u64) -> String;
+    fn fetched(&self, rows: u64) -> String;
+    fn fetched_more(&self, rows: u64) -> String;
+    fn total_rows(&self, rows: u64) -> String;
+    fn result_title(&self, index: u64) -> String;
+    fn uncommitted(&self, writes: u64) -> String;
+    fn uncommitted_lost(&self, writes: u64) -> String;
+    fn transaction_lost(&self, writes: u64) -> String;
+    fn save_guarded_title(&self, environment: &str) -> String;
+    fn save_guarded_message(&self, rows: u64, table: &str) -> String;
+    fn save_to(&self, environment: &str) -> String;
+}
+
+pub fn strings(language: Language) -> &'static dyn Strings {
+    match language {
+        Language::English => &english::English,
+        Language::Vietnamese => &vietnamese::Vietnamese,
+    }
+}
+
+struct Active(Language);
+
+impl Global for Active {}
+
+pub fn language(cx: &App) -> Language {
+    cx.try_global::<Active>()
+        .map(|active| active.0)
+        .unwrap_or_default()
+}
+
+pub fn tr(cx: &App) -> &'static dyn Strings {
+    strings(language(cx))
+}
+
+pub fn apply(language: Language, cx: &mut App) {
+    let texts = strings(language);
+    set_labels(
+        Labels {
+            cut: texts.cut().into(),
+            copy: texts.copy().into(),
+            paste: texts.paste().into(),
+            select_all: texts.select_all().into(),
+            undo: texts.undo().into(),
+            redo: texts.redo().into(),
+            close: texts.close().into(),
+            minimize: texts.minimize().into(),
+            maximize: texts.maximize().into(),
+            restore: texts.restore().into(),
+            pin: texts.pin().into(),
+            unpin: texts.unpin().into(),
+            open_tabs: texts.open_tabs().into(),
+            show_password: texts.show_password().into(),
+            hide_password: texts.hide_password().into(),
+            clear: texts.clear().into(),
+        },
+        cx,
+    );
+    cx.set_global(Active(language));
+    cx.refresh_windows();
+}
+
+pub fn follow<T: 'static>(
+    window: &mut Window,
+    cx: &mut Context<T>,
+    on_change: impl FnMut(&mut T, &mut Window, &mut Context<T>) + 'static,
+) -> Subscription {
+    cx.observe_global_in::<Active>(window, on_change)
+}
+
+#[cfg(test)]
+mod tests {
+    use raica_domain::Language;
+
+    use super::strings;
+
+    #[test]
+    fn counts_follow_the_rules_of_each_language() {
+        let english = strings(Language::English);
+        assert_eq!(english.rows(1), "1 row");
+        assert_eq!(english.rows(100_000), "100,000 rows");
+        assert_eq!(english.compact_number(4_200), "4.2k");
+
+        let vietnamese = strings(Language::Vietnamese);
+        assert_eq!(vietnamese.compact_number(4_200), "4,2k");
+        assert!(vietnamese.rows(100_000).starts_with("100.000 "));
+    }
+}

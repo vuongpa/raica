@@ -1,0 +1,447 @@
+use std::{
+    sync::{Mutex as StateMutex, PoisonError},
+    time::Duration,
+};
+
+use raica_domain::{
+    CommitMode, Engine, Error, Outcome, Refusal, Result, TransactionState,
+    sql::{Effect, effect_of, statements},
+};
+use tokio::{
+    sync::{Mutex, MutexGuard},
+    time::timeout,
+};
+
+use crate::{
+    cancellation::{Cancellation, Running},
+    changes::Batch,
+    ledger::Ledger,
+    link::{Connector, Link, LinkTransaction},
+    runtime::runtime,
+};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const PING_TIMEOUT: Duration = Duration::from_secs(5);
+const PROBE_ATTEMPTS: usize = 2;
+
+type Slot = Option<Box<dyn Link>>;
+
+pub(crate) struct Core {
+    pub(crate) engine: Engine,
+    connector: Box<dyn Connector>,
+    pub(crate) ledger: Ledger,
+    schema: StateMutex<Option<String>>,
+    current: StateMutex<Option<String>>,
+    link: Mutex<Slot>,
+    pub(crate) cancellation: Cancellation,
+}
+
+impl Drop for Core {
+    fn drop(&mut self) {
+        let _runtime = runtime().enter();
+        self.link.get_mut().take();
+    }
+}
+
+impl Core {
+    pub fn new(connector: Box<dyn Connector>, ledger: Ledger) -> Self {
+        Self {
+            engine: connector.engine(),
+            connector,
+            ledger,
+            schema: StateMutex::new(None),
+            current: StateMutex::new(None),
+            link: Mutex::new(None),
+            cancellation: Cancellation::default(),
+        }
+    }
+
+    pub async fn lease(&self, ticket: u64) -> Result<Lease<'_>> {
+        let mut slot = self.link.lock().await;
+        let running = self.cancellation.enter(ticket)?;
+        if let Some(link) = slot.as_mut()
+            && !matches!(timeout(PING_TIMEOUT, link.is_alive()).await, Ok(true))
+        {
+            *slot = None;
+            self.ledger.discard();
+        }
+        let link = match slot.take() {
+            Some(link) => link,
+            None => tokio::select! {
+                opened = self.open() => opened?,
+                () = running.cancelled() => return Err(Error::Cancelled),
+            },
+        };
+        *slot = Some(link);
+        Ok(Lease {
+            core: self,
+            slot,
+            running,
+        })
+    }
+
+    async fn open(&self) -> Result<Box<dyn Link>> {
+        let opened = timeout(CONNECT_TIMEOUT, async {
+            let mut opened = self.connector.open().await?;
+            if self.ledger.state().read_only {
+                opened.link.set_read_only(true).await?;
+            }
+            if let Some(schema) = self.schema() {
+                let _ = opened.link.use_schema(&schema).await;
+            }
+            self.set_current(opened.link.current_schema().await?);
+            Ok::<_, Error>(opened)
+        })
+        .await
+        .map_err(|_| Error::Refused(Refusal::ConnectTimeout(CONNECT_TIMEOUT.as_secs())))??;
+        self.cancellation.arm(opened.interrupter);
+        Ok(opened.link)
+    }
+
+    pub fn schema(&self) -> Option<String> {
+        self.schema
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn remember_schema(&self, schema: &str) {
+        *self.schema.lock().unwrap_or_else(PoisonError::into_inner) = Some(schema.to_string());
+    }
+
+    pub fn current(&self) -> Option<String> {
+        self.current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set_current(&self, schema: Option<String>) {
+        *self.current.lock().unwrap_or_else(PoisonError::into_inner) = schema;
+    }
+}
+
+pub(crate) struct Lease<'a> {
+    core: &'a Core,
+    slot: MutexGuard<'a, Slot>,
+    running: Running<'a>,
+}
+
+impl Lease<'_> {
+    pub fn link(&mut self) -> Result<&mut Box<dyn Link>> {
+        self.slot
+            .as_mut()
+            .ok_or(Error::Refused(Refusal::Disconnected))
+    }
+
+    pub async fn use_schema(&mut self, schema: &str) -> Result<()> {
+        self.link()?.use_schema(schema).await?;
+        self.core.set_current(Some(schema.to_string()));
+        Ok(())
+    }
+
+    pub async fn switch_to(&mut self, schema: &str) -> Result<()> {
+        if self.core.current().as_deref() == Some(schema) {
+            return Ok(());
+        }
+        self.use_schema(schema).await
+    }
+
+    pub async fn observe_schema(&mut self) {
+        self.running.pause();
+        if let Some(link) = self.slot.as_mut()
+            && let Ok(schema) = link.current_schema().await
+        {
+            self.core.set_current(schema);
+        }
+        self.running.resume();
+    }
+
+    pub fn drop_link(&mut self) {
+        *self.slot = None;
+        self.core.ledger.discard();
+    }
+
+    async fn alive(&mut self) -> bool {
+        match self.slot.as_mut() {
+            Some(link) => matches!(timeout(PING_TIMEOUT, link.is_alive()).await, Ok(true)),
+            None => false,
+        }
+    }
+
+    async fn run(&mut self, statement: &str) -> Result<u64> {
+        self.link()?.run(statement).await
+    }
+
+    async fn observe(
+        &mut self,
+        expected: LinkTransaction,
+        succeeded: bool,
+    ) -> Option<LinkTransaction> {
+        self.running.pause();
+        let mut status = None;
+        for _ in 0..PROBE_ATTEMPTS {
+            if !succeeded && !self.alive().await {
+                break;
+            }
+            let Some(link) = self.slot.as_mut() else {
+                break;
+            };
+            status = link.transaction_status(expected, !succeeded).await.ok();
+            if status.is_some() {
+                break;
+            }
+        }
+        self.running.resume();
+        status
+    }
+
+    pub async fn roll_back(&mut self) {
+        self.running.pause();
+        if self.run("ROLLBACK").await.is_err() {
+            *self.slot = None;
+        }
+        self.core.ledger.set(TransactionState::Idle);
+        self.running.resume();
+    }
+
+    pub async fn query_script(
+        &mut self,
+        statement: &str,
+        writes: u32,
+        max_rows: usize,
+    ) -> Result<Outcome> {
+        let result = self.link()?.query(statement, max_rows).await;
+        match self.observe(LinkTransaction::Idle, result.is_ok()).await {
+            Some(LinkTransaction::Idle) => self.core.ledger.set(TransactionState::Idle),
+            Some(LinkTransaction::Active) => {
+                self.core.ledger.set(TransactionState::Open { writes })
+            }
+            Some(LinkTransaction::Aborted) => {
+                self.core.ledger.set(TransactionState::Failed { writes })
+            }
+            None => self.drop_link(),
+        }
+        result
+    }
+
+    pub async fn query_each(&mut self, parts: &[Part], max_rows: usize) -> Result<Outcome> {
+        let mut outcome = Outcome::Affected(0);
+        for part in parts {
+            let next = self.query_part(part, max_rows).await?;
+            if matches!(next, Outcome::Rows(_)) || !matches!(outcome, Outcome::Rows(_)) {
+                outcome = next;
+            }
+        }
+        Ok(outcome)
+    }
+
+    async fn query_part(&mut self, part: &Part, max_rows: usize) -> Result<Outcome> {
+        if self.running.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let ledger = &self.core.ledger;
+        ledger.admit(self.core.engine, part.effect)?;
+        let state = ledger.state();
+        let opens = state.commit_mode == CommitMode::Manual
+            && state.transaction == TransactionState::Idle
+            && matches!(part.effect, Effect::Read | Effect::Write);
+        if opens {
+            self.run("BEGIN").await?;
+            ledger.begun();
+        }
+        let expected = ledger.expected_after(part.effect);
+        let result = self.link()?.query(&part.text, max_rows).await;
+        match self.observe(expected, result.is_ok()).await {
+            Some(status) => ledger.record(part.effect, result.is_ok(), status),
+            None => {
+                self.drop_link();
+                if let Some(refusal) = ledger.refusal() {
+                    return Err(refusal);
+                }
+            }
+        }
+        if opens && result.is_err() && ledger.is_open() {
+            self.roll_back().await;
+        }
+        result
+    }
+
+    pub async fn shield(&mut self) -> Result<bool> {
+        let open = matches!(
+            self.core.ledger.transaction(),
+            TransactionState::Open { .. }
+        );
+        if open {
+            self.link()?.shield().await?;
+        }
+        Ok(open)
+    }
+
+    pub async fn conclude<T>(&mut self, shielded: bool, result: Result<T>) -> Result<T> {
+        self.running.pause();
+        if shielded {
+            let restored = match self.slot.as_mut() {
+                Some(link) => link.unshield().await.is_ok(),
+                None => false,
+            };
+            if !restored {
+                self.drop_link();
+            }
+        } else if result.is_err() && !self.alive().await {
+            self.drop_link();
+        }
+        self.settle(result)
+    }
+
+    pub async fn write_alone(&mut self, batch: &Batch) -> Result<u64> {
+        self.run("BEGIN").await?;
+        let link = self
+            .slot
+            .as_mut()
+            .ok_or(Error::Refused(Refusal::Disconnected))?;
+        let written = batch.write(link.as_mut(), &self.running).await;
+        self.running.pause();
+        match written {
+            Ok(total) => match self.run("COMMIT").await {
+                Ok(_) => Ok(total),
+                Err(error) => {
+                    if !self.alive().await || self.run("ROLLBACK").await.is_err() {
+                        *self.slot = None;
+                        return Err(Error::Refused(Refusal::CommitUnknown));
+                    }
+                    Err(error)
+                }
+            },
+            Err(error) => {
+                self.roll_back().await;
+                Err(error)
+            }
+        }
+    }
+
+    pub async fn write_joined(&mut self, batch: &Batch) -> Result<u64> {
+        let opened = !self.core.ledger.is_open();
+        if opened {
+            self.run("BEGIN").await?;
+            self.core.ledger.begun();
+        }
+        let mut written = self.run("SAVEPOINT raica_apply").await.map(|_| 0);
+        if written.is_ok() {
+            let link = self
+                .slot
+                .as_mut()
+                .ok_or(Error::Refused(Refusal::Disconnected))?;
+            written = batch.write(link.as_mut(), &self.running).await;
+        }
+        self.running.pause();
+        if written.is_ok()
+            && let Err(error) = self.run("RELEASE SAVEPOINT raica_apply").await
+        {
+            written = Err(error);
+        }
+        match written {
+            Ok(total) => {
+                self.core.ledger.wrote(batch.len());
+                Ok(total)
+            }
+            Err(error) => {
+                self.undo_batch(opened).await;
+                Err(self.core.ledger.refusal().unwrap_or(error))
+            }
+        }
+    }
+
+    async fn undo_batch(&mut self, opened: bool) {
+        let undone = self.run("ROLLBACK TO SAVEPOINT raica_apply").await.is_ok()
+            && self.run("RELEASE SAVEPOINT raica_apply").await.is_ok();
+        if opened {
+            self.roll_back().await;
+        } else if !undone {
+            match self.observe(LinkTransaction::Active, false).await {
+                Some(LinkTransaction::Idle) => self.core.ledger.discard(),
+                _ => self.drop_link(),
+            }
+        }
+    }
+
+    pub async fn commit(&mut self) -> Result<()> {
+        let ledger = &self.core.ledger;
+        if let Some(refusal) = ledger.refusal() {
+            return Err(refusal);
+        }
+        let writes = match ledger.transaction() {
+            TransactionState::Open { writes } => writes,
+            TransactionState::Failed { .. } => {
+                return Err(Error::Refused(Refusal::FailedTransaction));
+            }
+            _ => return Ok(()),
+        };
+        let Err(error) = self.run("COMMIT").await else {
+            ledger.set(TransactionState::Idle);
+            return Ok(());
+        };
+        match self.observe(LinkTransaction::Active, false).await {
+            Some(LinkTransaction::Idle) => ledger.set(TransactionState::Idle),
+            Some(LinkTransaction::Active) => ledger.set(TransactionState::Open { writes }),
+            Some(LinkTransaction::Aborted) => ledger.set(TransactionState::Failed { writes }),
+            None => {
+                *self.slot = None;
+                ledger.commit_unknown();
+                return Err(Error::Refused(Refusal::CommitUnknown));
+            }
+        }
+        Err(error)
+    }
+
+    pub async fn end_without_pending_work(&mut self) -> Result<()> {
+        if let Some(refusal) = self.core.ledger.refusal() {
+            return Err(refusal);
+        }
+        match self.core.ledger.transaction() {
+            TransactionState::Open { writes: 0 } => self.commit().await,
+            TransactionState::Failed { writes: 0 } => {
+                self.roll_back().await;
+                Ok(())
+            }
+            TransactionState::Idle => Ok(()),
+            _ => Err(Error::Refused(Refusal::OpenTransaction)),
+        }
+    }
+
+    pub fn settle_read<T>(&self, result: Result<T>) -> Result<T> {
+        if self.running.is_cancelled() {
+            Err(Error::Cancelled)
+        } else {
+            result
+        }
+    }
+
+    pub fn settle<T>(&self, result: Result<T>) -> Result<T> {
+        match result {
+            Err(Error::Refused(Refusal::CommitUnknown)) => result,
+            Err(_) if self.running.is_cancelled() => Err(Error::Cancelled),
+            result => result,
+        }
+    }
+}
+
+pub(crate) struct Part {
+    text: String,
+    pub(crate) effect: Effect,
+}
+
+pub(crate) fn parts(script: &str, engine: Engine) -> Vec<Part> {
+    let ranges = statements(script, engine);
+    let whole = ranges.len() == 1;
+    ranges
+        .into_iter()
+        .map(|range| {
+            let single = &script[range];
+            Part {
+                effect: effect_of(single, engine),
+                text: if whole { script } else { single }.to_string(),
+            }
+        })
+        .collect()
+}

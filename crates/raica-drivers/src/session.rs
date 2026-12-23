@@ -1,0 +1,408 @@
+use std::{sync::Arc, time::Instant};
+
+use async_trait::async_trait;
+use raica_domain::{
+    Catalog, CommitMode, ConnectionProfile, Engine, Error, Execution, Outcome, PageRequest,
+    Refusal, Result, ResultSet, RowChange, Session, SessionState, TableRef, TableStructure,
+    TableSummary, TransactionControl, TransactionState,
+    sql::{Effect, Risk, count_query, page_query, risk_of, statements},
+};
+
+use crate::{
+    changes::Batch,
+    lease::{Core, parts},
+    ledger::Ledger,
+    link::Connector,
+    runtime::on_runtime,
+};
+
+pub(crate) struct ManagedSession {
+    core: Arc<Core>,
+    database: Option<String>,
+}
+
+impl ManagedSession {
+    pub async fn connect(
+        connector: impl Connector + 'static,
+        profile: &ConnectionProfile,
+    ) -> Result<Arc<dyn Session>> {
+        let commit_mode = profile.environment.policy().commit_mode;
+        let ledger = Ledger::new(commit_mode, profile.read_only);
+        let core = Arc::new(Core::new(Box::new(connector), ledger));
+        let opening = core.clone();
+        on_runtime(async move { opening.lease(0).await.map(drop) }).await?;
+        let database = Some(profile.database.trim().to_string()).filter(|name| !name.is_empty());
+        Ok(Arc::new(Self { core, database }))
+    }
+
+    fn begin(&self) -> (Arc<Core>, u64) {
+        (self.core.clone(), self.core.cancellation.ticket())
+    }
+}
+
+fn heads(script: &str, engine: Engine) -> impl Iterator<Item = String> {
+    statements(script, engine).into_iter().map(|range| {
+        script[range]
+            .chars()
+            .take_while(char::is_ascii_alphabetic)
+            .collect::<String>()
+            .to_ascii_uppercase()
+    })
+}
+
+fn may_move(engine: Engine, script: &str) -> bool {
+    let movers: &[&str] = match engine {
+        Engine::Mysql => &["USE", "DROP"],
+        Engine::Postgres => &[
+            "SET", "RESET", "DISCARD", "COMMIT", "END", "ROLLBACK", "ABORT",
+        ],
+        Engine::Sqlite => &[],
+    };
+    heads(script, engine).any(|head| movers.contains(&head.as_str()))
+}
+
+fn home_of(engine: Engine, request: &PageRequest) -> Option<String> {
+    (engine == Engine::Mysql && !request.table.schema.is_empty())
+        .then(|| request.table.schema.clone())
+}
+
+fn single_read(engine: Engine, statement: String) -> Result<String> {
+    if statements(&statement, engine).len() != 1 || risk_of(&statement, engine) != Risk::Read {
+        return Err(Error::Refused(Refusal::UnsafeFilter));
+    }
+    Ok(statement)
+}
+
+fn page_statement(engine: Engine, request: &PageRequest) -> Result<String> {
+    let request = PageRequest {
+        limit: request.limit.saturating_add(1),
+        ..request.clone()
+    };
+    single_read(engine, page_query(engine, &request))
+}
+
+fn counted(outcome: Outcome) -> Result<u64> {
+    let count = match &outcome {
+        Outcome::Rows(result) => result
+            .rows
+            .first()
+            .and_then(|row| row.first())
+            .and_then(|cell| cell.as_text())
+            .and_then(|text| text.parse().ok()),
+        Outcome::Affected(_) => None,
+    };
+    count.ok_or_else(|| Error::Query("The server returned no row count".into()))
+}
+
+#[async_trait]
+impl Catalog for ManagedSession {
+    async fn databases(&self) -> Result<Vec<String>> {
+        let (core, ticket) = self.begin();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            let shielded = lease.shield().await?;
+            let result = lease.link()?.databases().await;
+            lease.conclude(shielded, result).await
+        })
+        .await
+    }
+
+    async fn schemas(&self) -> Result<Vec<String>> {
+        let (core, ticket) = self.begin();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            let shielded = lease.shield().await?;
+            let result = lease.link()?.schemas().await;
+            lease.conclude(shielded, result).await
+        })
+        .await
+    }
+
+    async fn tables(&self, schema: &str) -> Result<Vec<TableSummary>> {
+        let (core, ticket) = self.begin();
+        let schema = schema.to_string();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            let shielded = lease.shield().await?;
+            let result = lease.link()?.tables(&schema).await;
+            lease.conclude(shielded, result).await
+        })
+        .await
+    }
+
+    async fn structure(&self, table: &TableRef) -> Result<TableStructure> {
+        let (core, ticket) = self.begin();
+        let table = table.clone();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            let shielded = lease.shield().await?;
+            let result = lease.link()?.structure(&table).await;
+            lease.conclude(shielded, result).await
+        })
+        .await
+    }
+}
+
+#[async_trait]
+impl TransactionControl for ManagedSession {
+    fn state(&self) -> SessionState {
+        self.core.ledger.state()
+    }
+
+    async fn set_auto_commit(&self, auto_commit: bool) -> Result<()> {
+        let (core, ticket) = self.begin();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            if auto_commit {
+                lease.end_without_pending_work().await?;
+                core.ledger.set_mode(CommitMode::Auto);
+            } else {
+                core.ledger.set_mode(CommitMode::Manual);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    async fn set_read_only(&self, read_only: bool) -> Result<()> {
+        let (core, ticket) = self.begin();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            if core.ledger.is_open() {
+                lease.end_without_pending_work().await?;
+            }
+            let switched = lease.link()?.set_read_only(read_only).await;
+            if switched.is_err() {
+                lease.drop_link();
+            } else {
+                core.ledger.set_read_only(read_only);
+            }
+            switched
+        })
+        .await
+    }
+
+    async fn commit(&self) -> Result<()> {
+        if let Some(refusal) = self.core.ledger.refusal() {
+            return Err(refusal);
+        }
+        let (core, ticket) = self.begin();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            let committed = lease.commit().await;
+            lease.observe_schema().await;
+            committed
+        })
+        .await
+    }
+
+    async fn rollback(&self) -> Result<()> {
+        if self.core.ledger.refusal().is_some() {
+            self.core.ledger.set(TransactionState::Idle);
+            return Ok(());
+        }
+        let (core, ticket) = self.begin();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            if core.ledger.is_open() {
+                lease.roll_back().await;
+                if let Some(schema) = core.schema() {
+                    lease.use_schema(&schema).await?;
+                }
+                lease.observe_schema().await;
+            } else {
+                core.ledger.set(TransactionState::Idle);
+            }
+            Ok(())
+        })
+        .await
+    }
+}
+
+#[async_trait]
+impl Session for ManagedSession {
+    fn engine(&self) -> Engine {
+        self.core.engine
+    }
+
+    fn current_schema(&self) -> Option<String> {
+        self.core.current()
+    }
+
+    async fn use_schema(&self, schema: &str) -> Result<()> {
+        let (core, ticket) = self.begin();
+        let schema = schema.to_string();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            if matches!(core.ledger.transaction(), TransactionState::Failed { .. }) {
+                return Err(Error::Refused(Refusal::FailedTransaction));
+            }
+            let switched = lease.use_schema(&schema).await;
+            if switched.is_ok() {
+                core.remember_schema(&schema);
+            }
+            lease.settle(switched)
+        })
+        .await
+    }
+
+    async fn execute(
+        &self,
+        database: Option<&str>,
+        statement: &str,
+        max_rows: usize,
+    ) -> Result<Execution> {
+        let (core, ticket) = self.begin();
+        let statement = statement.to_string();
+        let database = database
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .or_else(|| core.schema())
+            .or_else(|| self.database.clone());
+        on_runtime(async move {
+            let parts = parts(&statement, core.engine);
+            let reads = risk_of(&statement, core.engine) == Risk::Read;
+            let mut lease = core.lease(ticket).await?;
+            let rolls_back = matches!(parts.as_slice(), [only] if only.effect == Effect::Rollback);
+            if let Some(refusal) = core.ledger.refusal()
+                && !rolls_back
+            {
+                return Err(refusal);
+            }
+            let state = core.ledger.state();
+            if state.read_only && !reads {
+                return Err(Error::ReadOnly);
+            }
+            if core.engine == Engine::Mysql {
+                match &database {
+                    Some(database) => lease.switch_to(database).await?,
+                    None if core.current().is_some()
+                        && !heads(&statement, core.engine).all(|head| head == "USE") =>
+                    {
+                        return Err(Error::Refused(Refusal::NoDatabaseChosen));
+                    }
+                    None => {}
+                }
+            }
+            let before = core.current();
+            let tracked = state.commit_mode == CommitMode::Manual
+                || state.transaction != TransactionState::Idle
+                || parts.iter().any(|part| part.effect == Effect::Begin);
+            let started = Instant::now();
+            let result = if tracked {
+                lease.query_each(&parts, max_rows).await
+            } else {
+                let writes = parts
+                    .iter()
+                    .filter(|part| part.effect == Effect::Write)
+                    .count();
+                let writes = u32::try_from(writes).unwrap_or(u32::MAX);
+                lease.query_script(&statement, writes, max_rows).await
+            };
+            let elapsed = started.elapsed();
+            let mut switched = None;
+            if may_move(core.engine, &statement) {
+                lease.observe_schema().await;
+                if core.engine == Engine::Mysql {
+                    switched = core.current().filter(|now| before.as_ref() != Some(now));
+                }
+            }
+            let cancellable = reads && parts.iter().all(|part| part.effect == Effect::Read);
+            let outcome = if cancellable {
+                lease.settle_read(result)?
+            } else {
+                lease.settle(result)?
+            };
+            Ok(Execution {
+                outcome,
+                elapsed,
+                switched,
+            })
+        })
+        .await
+    }
+
+    async fn fetch_page(&self, request: &PageRequest) -> Result<ResultSet> {
+        let (core, ticket) = self.begin();
+        let statement = page_statement(core.engine, request)?;
+        let database = home_of(core.engine, request);
+        let limit = usize::try_from(request.limit).unwrap_or(usize::MAX);
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            if let Some(database) = &database {
+                lease.switch_to(database).await?;
+            }
+            let shielded = lease.shield().await?;
+            let result = lease.link()?.query(&statement, limit).await;
+            let result = lease.conclude(shielded, result).await;
+            match lease.settle_read(result)? {
+                Outcome::Rows(rows) => Ok(rows),
+                Outcome::Affected(_) => Ok(ResultSet::default()),
+            }
+        })
+        .await
+    }
+
+    async fn count_rows(&self, request: &PageRequest) -> Result<u64> {
+        let (core, ticket) = self.begin();
+        let statement = single_read(core.engine, count_query(core.engine, request))?;
+        let database = home_of(core.engine, request);
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            if let Some(database) = &database {
+                lease.switch_to(database).await?;
+            }
+            let shielded = lease.shield().await?;
+            let result = lease.link()?.query(&statement, 1).await;
+            let result = lease.conclude(shielded, result).await;
+            counted(lease.settle_read(result)?)
+        })
+        .await
+    }
+
+    async fn apply(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64> {
+        let (core, ticket) = self.begin();
+        let batch = Batch::plan(core.engine, table, changes)?;
+        let table = table.clone();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            if let Some(refusal) = core.ledger.refusal() {
+                return Err(refusal);
+            }
+            let state = core.ledger.state();
+            if state.read_only {
+                return Err(Error::ReadOnly);
+            }
+            if matches!(state.transaction, TransactionState::Failed { .. }) {
+                return Err(Error::Refused(Refusal::FailedTransaction));
+            }
+            if batch.len() == 0 {
+                return Ok(0);
+            }
+            let shielded = lease.shield().await?;
+            let unwritable = lease.link()?.unwritable_columns(&table).await;
+            let unwritable = lease.conclude(shielded, unwritable).await?;
+            batch.refuse_unwritable(&unwritable)?;
+            if let Some(refusal) = core.ledger.refusal() {
+                return Err(refusal);
+            }
+            let joins = core.ledger.is_open() || state.commit_mode == CommitMode::Manual;
+            let result = if joins {
+                lease.write_joined(&batch).await
+            } else {
+                lease.write_alone(&batch).await
+            };
+            lease.settle(result)
+        })
+        .await
+    }
+
+    async fn cancel(&self) -> Result<()> {
+        let core = self.core.clone();
+        on_runtime(async move {
+            core.cancellation.cancel().await;
+            Ok(())
+        })
+        .await
+    }
+}

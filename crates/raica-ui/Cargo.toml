@@ -1,0 +1,11 @@
+[package]
+name = "raica-ui"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+gpui = "=0.3.0"
+gpui-base = "1.1"
+
+[dev-dependencies]
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11", "runtime_shaders"] }

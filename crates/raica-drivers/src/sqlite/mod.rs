@@ -1,0 +1,265 @@
+mod catalog;
+
+use std::{sync::Arc, time::Duration};
+
+use async_trait::async_trait;
+use raica_domain::{
+    Cell, Column, ColumnKind, ConnectionProfile, Driver, Engine, Error, Outcome, Refusal, Result,
+    ResultSet, Session, TableRef, TableStructure, TableSummary, sql::statements,
+};
+use rusqlite::{Connection, ErrorCode, InterruptHandle, OpenFlags, types::ValueRef};
+use tokio::task::block_in_place;
+
+use crate::{
+    link::{Connector, Interrupter, Link, LinkTransaction, Opened},
+    session::ManagedSession,
+};
+
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+pub(crate) struct SqliteDriver;
+
+#[async_trait]
+impl Driver for SqliteDriver {
+    fn engine(&self) -> Engine {
+        Engine::Sqlite
+    }
+
+    async fn connect(
+        &self,
+        profile: &ConnectionProfile,
+        _password: Option<&str>,
+    ) -> Result<Arc<dyn Session>> {
+        let connector = SqliteConnector {
+            path: expand_home(profile.database.trim()),
+        };
+        ManagedSession::connect(connector, profile).await
+    }
+}
+
+fn expand_home(path: &str) -> String {
+    match (path.strip_prefix("~/"), std::env::var("HOME")) {
+        (Some(rest), Ok(home)) => format!("{home}/{rest}"),
+        _ => path.to_string(),
+    }
+}
+
+struct SqliteConnector {
+    path: String,
+}
+
+impl SqliteConnector {
+    fn open_file(&self) -> rusqlite::Result<Connection> {
+        let connection =
+            Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        connection.busy_timeout(BUSY_TIMEOUT)?;
+        connection.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
+        Ok(connection)
+    }
+}
+
+#[async_trait]
+impl Connector for SqliteConnector {
+    fn engine(&self) -> Engine {
+        Engine::Sqlite
+    }
+
+    async fn open(&self) -> Result<Opened> {
+        if self.path.is_empty() {
+            return Err(Error::Refused(Refusal::MissingSqliteFile));
+        }
+        let connection = block_in_place(|| self.open_file())
+            .map_err(|error| Error::Connection(format!("{}: {}", self.path, message(error))))?;
+        let interrupter = Arc::new(SqliteInterrupter(connection.get_interrupt_handle()));
+        let link = Box::new(SqliteLink {
+            connection,
+            read_only: false,
+        });
+        Ok(Opened { link, interrupter })
+    }
+}
+
+struct SqliteInterrupter(InterruptHandle);
+
+#[async_trait]
+impl Interrupter for SqliteInterrupter {
+    async fn interrupt(&self) {
+        self.0.interrupt();
+    }
+}
+
+fn message(error: rusqlite::Error) -> String {
+    match error {
+        rusqlite::Error::SqliteFailure(_, Some(message)) => message,
+        rusqlite::Error::SqlInputError { msg, .. } => msg,
+        other => other.to_string(),
+    }
+}
+
+struct SqliteLink {
+    connection: Connection,
+    read_only: bool,
+}
+
+impl SqliteLink {
+    fn blocking<T>(&mut self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T> {
+        let read_only = self.read_only;
+        block_in_place(|| work(&self.connection)).map_err(|error| {
+            if read_only && error.sqlite_error_code() == Some(ErrorCode::ReadOnly) {
+                Error::ReadOnly
+            } else {
+                Error::Query(message(error))
+            }
+        })
+    }
+}
+
+#[async_trait]
+impl Link for SqliteLink {
+    async fn is_alive(&mut self) -> bool {
+        true
+    }
+
+    async fn schemas(&mut self) -> Result<Vec<String>> {
+        self.blocking(catalog::schemas)
+    }
+
+    async fn tables(&mut self, schema: &str) -> Result<Vec<TableSummary>> {
+        self.blocking(|connection| catalog::tables(connection, schema))
+    }
+
+    async fn structure(&mut self, table: &TableRef) -> Result<TableStructure> {
+        let structure = self.blocking(|connection| catalog::structure(connection, table))?;
+        if structure.columns.is_empty() {
+            return Err(Error::Query(format!("no such table: {}", table.name)));
+        }
+        Ok(structure)
+    }
+
+    async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
+        let ranges = statements(statement, Engine::Sqlite);
+        self.blocking(|connection| {
+            let mut outcome = Outcome::Affected(0);
+            for range in ranges {
+                outcome = run_one(connection, &statement[range], max_rows)?;
+            }
+            Ok(outcome)
+        })
+    }
+
+    async fn run(&mut self, statement: &str) -> Result<u64> {
+        self.blocking(|connection| {
+            connection
+                .prepare(statement)?
+                .raw_execute()
+                .map(|affected| affected as u64)
+        })
+    }
+
+    async fn transaction_status(
+        &mut self,
+        _expected: LinkTransaction,
+        _failed: bool,
+    ) -> Result<LinkTransaction> {
+        Ok(if self.connection.is_autocommit() {
+            LinkTransaction::Idle
+        } else {
+            LinkTransaction::Active
+        })
+    }
+
+    async fn set_read_only(&mut self, read_only: bool) -> Result<()> {
+        let value = if read_only { "ON" } else { "OFF" };
+        self.blocking(|connection| {
+            connection.execute_batch(&format!("PRAGMA query_only = {value}"))
+        })?;
+        self.read_only = read_only;
+        Ok(())
+    }
+}
+
+fn run_one(connection: &Connection, sql: &str, max_rows: usize) -> rusqlite::Result<Outcome> {
+    let before = connection.total_changes();
+    let mut statement = connection.prepare(sql)?;
+    let width = statement.column_count();
+    if width == 0 {
+        statement.raw_execute()?;
+        let changed = connection.total_changes() != before;
+        return Ok(Outcome::Affected(if changed {
+            connection.changes()
+        } else {
+            0
+        }));
+    }
+    let mut columns: Vec<Column> = statement
+        .columns()
+        .map(|column| {
+            let declared = column.decl_type().unwrap_or_default().to_string();
+            Column {
+                name: column.name().to_string(),
+                kind: declared_kind(&declared),
+                type_name: declared,
+            }
+        })
+        .collect();
+    let mut result = ResultSet::default();
+    let mut rows = statement.raw_query();
+    while let Some(row) = rows.next()? {
+        if result.rows.len() == max_rows {
+            result.truncated = true;
+            break;
+        }
+        let mut cells = Vec::with_capacity(width);
+        for (index, column) in columns.iter_mut().enumerate() {
+            let value = row.get_ref(index)?;
+            if column.type_name.is_empty() && column.kind == ColumnKind::Other {
+                column.kind = stored_kind(value);
+            }
+            cells.push(cell(value));
+        }
+        result.rows.push(cells);
+    }
+    result.columns = columns;
+    Ok(Outcome::Rows(result))
+}
+
+fn declared_kind(declared: &str) -> ColumnKind {
+    let declared = declared.to_ascii_uppercase();
+    let mentions = |words: &[&str]| words.iter().any(|word| declared.contains(word));
+    if declared.is_empty() {
+        ColumnKind::Other
+    } else if mentions(&["BOOL"]) {
+        ColumnKind::Bool
+    } else if mentions(&["JSON"]) {
+        ColumnKind::Json
+    } else if mentions(&["DATE", "TIME"]) {
+        ColumnKind::Temporal
+    } else if mentions(&["INT", "REAL", "FLOA", "DOUB", "NUMERIC", "DECIMAL"]) {
+        ColumnKind::Number
+    } else if mentions(&["CHAR", "CLOB", "TEXT"]) {
+        ColumnKind::Text
+    } else if mentions(&["BLOB"]) {
+        ColumnKind::Binary
+    } else {
+        ColumnKind::Other
+    }
+}
+
+fn stored_kind(value: ValueRef<'_>) -> ColumnKind {
+    match value {
+        ValueRef::Null => ColumnKind::Other,
+        ValueRef::Integer(_) | ValueRef::Real(_) => ColumnKind::Number,
+        ValueRef::Text(_) => ColumnKind::Text,
+        ValueRef::Blob(_) => ColumnKind::Binary,
+    }
+}
+
+fn cell(value: ValueRef<'_>) -> Cell {
+    match value {
+        ValueRef::Null => Cell::Null,
+        ValueRef::Integer(number) => Cell::text(number.to_string()),
+        ValueRef::Real(number) => Cell::text(format!("{number:?}")),
+        ValueRef::Text(text) => Cell::text(String::from_utf8_lossy(text).into_owned()),
+        ValueRef::Blob(bytes) => Cell::Binary(bytes.len()),
+    }
+}

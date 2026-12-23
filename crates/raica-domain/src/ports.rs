@@ -1,0 +1,212 @@
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{
+    ConnectionId, ConnectionProfile, Engine, Error, Execution, Language, PageRequest, Result,
+    ResultSet, RowChange, SessionState, TableKind, TableRef, TableStructure, TableSummary,
+};
+
+#[async_trait]
+pub trait Catalog: Send + Sync {
+    async fn databases(&self) -> Result<Vec<String>>;
+    async fn schemas(&self) -> Result<Vec<String>>;
+    async fn tables(&self, schema: &str) -> Result<Vec<TableSummary>>;
+    async fn structure(&self, table: &TableRef) -> Result<TableStructure>;
+}
+
+#[async_trait]
+pub trait TransactionControl: Send + Sync {
+    fn state(&self) -> SessionState;
+    async fn set_auto_commit(&self, auto_commit: bool) -> Result<()>;
+    async fn set_read_only(&self, read_only: bool) -> Result<()>;
+    async fn commit(&self) -> Result<()>;
+    async fn rollback(&self) -> Result<()>;
+}
+
+#[async_trait]
+pub trait Session: Catalog + TransactionControl {
+    fn engine(&self) -> Engine;
+    fn current_schema(&self) -> Option<String>;
+    async fn use_schema(&self, schema: &str) -> Result<()>;
+    async fn execute(
+        &self,
+        database: Option<&str>,
+        statement: &str,
+        max_rows: usize,
+    ) -> Result<Execution>;
+    async fn fetch_page(&self, request: &PageRequest) -> Result<ResultSet>;
+    async fn count_rows(&self, request: &PageRequest) -> Result<u64>;
+    async fn apply(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64>;
+    async fn cancel(&self) -> Result<()>;
+}
+
+#[async_trait]
+pub trait Driver: Send + Sync {
+    fn engine(&self) -> Engine;
+    async fn connect(
+        &self,
+        profile: &ConnectionProfile,
+        password: Option<&str>,
+    ) -> Result<Arc<dyn Session>>;
+}
+
+#[derive(Clone, Default)]
+pub struct DriverRegistry {
+    drivers: Vec<Arc<dyn Driver>>,
+}
+
+impl DriverRegistry {
+    pub fn with(mut self, driver: Arc<dyn Driver>) -> Self {
+        self.drivers.push(driver);
+        self
+    }
+
+    pub fn driver(&self, engine: Engine) -> Option<Arc<dyn Driver>> {
+        self.drivers
+            .iter()
+            .find(|driver| driver.engine() == engine)
+            .cloned()
+    }
+}
+
+pub trait ProfileStore: Send + Sync {
+    fn profiles(&self) -> Result<Vec<ConnectionProfile>>;
+    fn save(&self, profile: &ConnectionProfile, password: Option<&str>) -> Result<()>;
+    fn delete(&self, id: ConnectionId) -> Result<()>;
+    fn password(&self, id: ConnectionId) -> Result<Option<String>>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryEntry {
+    pub connection: ConnectionId,
+    pub statement: String,
+    pub executed_at: DateTime<Utc>,
+    pub elapsed_ms: u64,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryOutcome {
+    Succeeded,
+    Cancelled,
+    Failed,
+}
+
+impl HistoryEntry {
+    pub fn outcome(&self) -> HistoryOutcome {
+        match &self.error {
+            None => HistoryOutcome::Succeeded,
+            Some(message) if *message == Error::Cancelled.to_string() => HistoryOutcome::Cancelled,
+            Some(_) => HistoryOutcome::Failed,
+        }
+    }
+}
+
+pub trait HistoryStore: Send + Sync {
+    fn append(&self, entry: &HistoryEntry) -> Result<()>;
+    fn recent(&self, limit: usize) -> Result<Vec<HistoryEntry>>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ScriptId(pub Uuid);
+
+impl ScriptId {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Uuid::parse_str(text).ok().map(Self)
+    }
+}
+
+impl Default for ScriptId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScriptInfo {
+    pub id: ScriptId,
+    pub connection: ConnectionId,
+    pub name: String,
+    pub saved_at: DateTime<Utc>,
+}
+
+pub trait ScriptStore: Send + Sync {
+    fn scripts(&self, connection: ConnectionId) -> Result<Vec<ScriptInfo>>;
+    fn recent_script(&self, connection: ConnectionId) -> Result<Option<ScriptInfo>> {
+        Ok(self.scripts(connection)?.into_iter().next())
+    }
+    fn script(&self, id: ScriptId) -> Result<(ScriptInfo, String)>;
+    fn create_script(&self, connection: ConnectionId, content: &str) -> Result<ScriptInfo>;
+    fn save_script(&self, id: ScriptId, content: &str) -> Result<ScriptInfo>;
+    fn rename_script(&self, id: ScriptId, name: &str) -> Result<ScriptInfo>;
+    fn move_script(&self, id: ScriptId, connection: ConnectionId) -> Result<ScriptInfo>;
+    fn delete_script(&self, id: ScriptId) -> Result<()>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tab", rename_all = "lowercase")]
+pub enum SavedTab {
+    Script {
+        connection: ConnectionId,
+        #[serde(default)]
+        database: String,
+        script: ScriptId,
+    },
+    Table {
+        connection: ConnectionId,
+        #[serde(default)]
+        database: String,
+        table: TableRef,
+        #[serde(default)]
+        kind: TableKind,
+        #[serde(default)]
+        filter: String,
+    },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Workspace {
+    pub tabs: Vec<SavedTab>,
+    pub active: usize,
+    pub dark_theme: bool,
+    pub language: Language,
+}
+
+pub trait WorkspaceStore: Send + Sync {
+    fn load(&self) -> Result<Workspace>;
+    fn store(&self, workspace: &Workspace) -> Result<()>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cancelled_statement_is_not_reported_as_a_failure() {
+        let entry = |error: Option<String>| HistoryEntry {
+            connection: ConnectionId::new(),
+            statement: "select 1".into(),
+            executed_at: Utc::now(),
+            elapsed_ms: 0,
+            error,
+        };
+        assert_eq!(entry(None).outcome(), HistoryOutcome::Succeeded);
+        assert_eq!(
+            entry(Some(Error::Cancelled.to_string())).outcome(),
+            HistoryOutcome::Cancelled
+        );
+        assert_eq!(
+            entry(Some("syntax error".into())).outcome(),
+            HistoryOutcome::Failed
+        );
+    }
+}

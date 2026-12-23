@@ -1,0 +1,61 @@
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use raica_domain::{Engine, Outcome, Result, TableRef, TableStructure, TableSummary};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LinkTransaction {
+    Idle,
+    Active,
+    Aborted,
+}
+
+#[async_trait]
+pub(crate) trait Interrupter: Send + Sync {
+    async fn interrupt(&self);
+}
+
+#[async_trait]
+pub(crate) trait Link: Send {
+    async fn is_alive(&mut self) -> bool;
+    async fn databases(&mut self) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    async fn schemas(&mut self) -> Result<Vec<String>>;
+    async fn tables(&mut self, schema: &str) -> Result<Vec<TableSummary>>;
+    async fn structure(&mut self, table: &TableRef) -> Result<TableStructure>;
+    async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome>;
+    async fn run(&mut self, statement: &str) -> Result<u64>;
+    async fn transaction_status(
+        &mut self,
+        expected: LinkTransaction,
+        failed: bool,
+    ) -> Result<LinkTransaction>;
+    async fn set_read_only(&mut self, read_only: bool) -> Result<()>;
+    async fn use_schema(&mut self, _schema: &str) -> Result<()> {
+        Ok(())
+    }
+    async fn current_schema(&mut self) -> Result<Option<String>> {
+        Ok(None)
+    }
+    async fn shield(&mut self) -> Result<()> {
+        Ok(())
+    }
+    async fn unshield(&mut self) -> Result<()> {
+        Ok(())
+    }
+    async fn unwritable_columns(&mut self, _table: &TableRef) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+}
+
+pub(crate) struct Opened {
+    pub link: Box<dyn Link>,
+    pub interrupter: Arc<dyn Interrupter>,
+}
+
+#[async_trait]
+pub(crate) trait Connector: Send + Sync {
+    fn engine(&self) -> Engine;
+    async fn open(&self) -> Result<Opened>;
+}

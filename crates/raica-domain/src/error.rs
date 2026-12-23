@@ -1,0 +1,81 @@
+use thiserror::Error;
+
+use crate::Engine;
+
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
+pub enum Error {
+    #[error("{0}")]
+    Connection(String),
+    #[error("{0}")]
+    Query(String),
+    #[error("Statement cancelled")]
+    Cancelled,
+    #[error("This connection is read-only")]
+    ReadOnly,
+    #[error("{0}")]
+    Conflict(Refusal),
+    #[error("{0}")]
+    Refused(Refusal),
+    #[error("{0}")]
+    Storage(String),
+}
+
+impl Error {
+    pub fn lost_connection(&self) -> bool {
+        matches!(
+            self,
+            Error::Connection(_)
+                | Error::Refused(Refusal::Disconnected | Refusal::ConnectTimeout(_))
+        )
+    }
+}
+
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
+pub enum Refusal {
+    #[error("Choose a SQLite file first")]
+    MissingSqliteFile,
+    #[error("This tab has no database yet, choose one in the toolbar or run USE first")]
+    NoDatabaseChosen,
+    #[error("The connection no longer exists")]
+    UnknownConnection,
+    #[error("{} is not supported yet", .0.label())]
+    UnsupportedEngine(Engine),
+    #[error("Driver failure: {0}")]
+    Driver(String),
+    #[error("Connecting timed out after {0} seconds")]
+    ConnectTimeout(u64),
+    #[error("The connection was lost")]
+    Disconnected,
+    #[error("Column {0} is BIT and cannot be edited from the grid yet, use a SQL statement")]
+    BitColumn(String),
+    #[error("Column {0} holds binary data and cannot be edited from the grid yet")]
+    BinaryColumn(String),
+    #[error("One change hit {0} rows instead of exactly 1, everything was rolled back")]
+    AmbiguousChange(u64),
+    #[error("The WHERE filter must be a single read-only condition")]
+    UnsafeFilter,
+    #[error("COMMIT or ROLLBACK the open transaction first")]
+    OpenTransaction,
+    #[error("The transaction failed, only ROLLBACK is possible")]
+    FailedTransaction,
+    #[error(
+        "The transaction with {0} pending statement(s) is no longer open, check the data and press Rollback"
+    )]
+    TransactionLost(u32),
+    #[error("The connection was lost during COMMIT, check whether the changes were saved")]
+    CommitUnknown,
+    #[error("This statement would commit {0} pending statement(s), COMMIT or ROLLBACK first")]
+    ImplicitCommit(u32),
+    #[error("Column {0} holds binary data and cannot be written as SQL")]
+    BinaryExport(String),
+    #[error("A script named {0} already exists")]
+    DuplicateScriptName(String),
+    #[error("The script name is empty")]
+    EmptyScriptName,
+    #[error("The script no longer exists")]
+    UnknownScript,
+    #[error("COPY over STDIN/STDOUT is not supported, run a SELECT and export CSV")]
+    ClientCopy,
+}
+
+pub type Result<T> = std::result::Result<T, Error>;

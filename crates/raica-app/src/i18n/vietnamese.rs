@@ -1,0 +1,1078 @@
+use raica_domain::{Environment, Error, Refusal, sql::Hazard};
+
+use super::Strings;
+use crate::{connections::DraftError, export::Folder, grid::Lock, safety::Action};
+
+pub struct Vietnamese;
+
+impl Vietnamese {
+    fn counted(&self, count: u64, noun: &str) -> String {
+        format!("{} {noun}", self.number(count))
+    }
+}
+
+impl Strings for Vietnamese {
+    fn language_name(&self) -> &'static str {
+        "Tiếng Việt"
+    }
+
+    fn thousands_separator(&self) -> char {
+        '.'
+    }
+
+    fn decimal_separator(&self) -> char {
+        ','
+    }
+
+    fn date_time_format(&self) -> &'static str {
+        "%d/%m %H:%M:%S"
+    }
+
+    fn app_name(&self) -> &'static str {
+        "Raica"
+    }
+
+    fn error(&self, error: &Error) -> String {
+        match error {
+            Error::Connection(message) | Error::Query(message) | Error::Storage(message) => {
+                message.clone()
+            }
+            Error::Cancelled => "Đã huỷ câu lệnh".into(),
+            Error::ReadOnly => "Kết nối này đang ở chế độ chỉ đọc".into(),
+            Error::Conflict(refusal) | Error::Refused(refusal) => self.refusal(refusal),
+        }
+    }
+
+    fn refusal(&self, refusal: &Refusal) -> String {
+        match refusal {
+            Refusal::MissingSqliteFile => "Chưa chọn file SQLite".into(),
+            Refusal::UnknownConnection => "Kết nối không còn tồn tại".into(),
+            Refusal::NoDatabaseChosen => {
+                "Tab này chưa có database, chọn trên thanh công cụ hoặc chạy USE trước".into()
+            }
+            Refusal::UnsupportedEngine(engine) => format!("Chưa hỗ trợ {}", engine.label()),
+            Refusal::Driver(detail) => format!("Lỗi nội bộ của driver: {detail}"),
+            Refusal::ConnectTimeout(seconds) => {
+                format!("Hết thời gian chờ kết nối ({seconds} giây)")
+            }
+            Refusal::Disconnected => "Mất kết nối".into(),
+            Refusal::BitColumn(column) => {
+                format!("Cột {column} kiểu BIT chưa sửa được từ lưới, hãy dùng câu lệnh SQL")
+            }
+            Refusal::BinaryColumn(column) => {
+                format!("Cột {column} là dữ liệu nhị phân, chưa sửa được từ lưới")
+            }
+            Refusal::AmbiguousChange(rows) => format!(
+                "Một thay đổi đụng {} dòng thay vì đúng 1 dòng, đã hoàn tác toàn bộ",
+                self.number(*rows)
+            ),
+            Refusal::UnsafeFilter => "Bộ lọc WHERE chỉ được là một điều kiện đọc dữ liệu".into(),
+            Refusal::OpenTransaction => {
+                "Phiên này đang mở một transaction, hãy COMMIT hoặc ROLLBACK trước khi lưu".into()
+            }
+            Refusal::FailedTransaction => {
+                "Transaction đã lỗi, hãy ROLLBACK trước khi chạy tiếp".into()
+            }
+            Refusal::TransactionLost(writes) => format!(
+                "Mất kết nối, {} câu ghi chưa commit đã bị rollback. Hãy ROLLBACK để chạy tiếp",
+                self.number(u64::from(*writes))
+            ),
+            Refusal::CommitUnknown => {
+                "Không rõ commit có thành công. Kiểm tra dữ liệu rồi ROLLBACK để chạy tiếp".into()
+            }
+            Refusal::ImplicitCommit(writes) => format!(
+                "Câu này sẽ tự commit {} câu ghi đang chờ, hãy COMMIT hoặc ROLLBACK trước",
+                self.number(u64::from(*writes))
+            ),
+            Refusal::BinaryExport(column) => {
+                format!("Cột {column} là dữ liệu nhị phân, không xuất thành SQL INSERT được")
+            }
+            Refusal::DuplicateScriptName(name) => format!("Đã có script tên {name}"),
+            Refusal::EmptyScriptName => "Tên script không được để trống".into(),
+            Refusal::UnknownScript => "Script không còn tồn tại".into(),
+            Refusal::ClientCopy => {
+                "COPY qua STDIN/STDOUT chưa được hỗ trợ, hãy chạy SELECT rồi xuất CSV".into()
+            }
+        }
+    }
+
+    fn cancel(&self) -> &'static str {
+        "Huỷ"
+    }
+
+    fn close(&self) -> &'static str {
+        "Đóng"
+    }
+
+    fn save(&self) -> &'static str {
+        "Lưu"
+    }
+
+    fn cancelled(&self) -> &'static str {
+        "Đã huỷ"
+    }
+
+    fn loading(&self) -> &'static str {
+        "Đang tải…"
+    }
+
+    fn retry(&self) -> &'static str {
+        "Thử lại"
+    }
+
+    fn connecting(&self) -> &'static str {
+        "Đang nối…"
+    }
+
+    fn read_only_tag(&self) -> &'static str {
+        "chỉ đọc"
+    }
+
+    fn new_connection(&self) -> &'static str {
+        "Kết nối mới"
+    }
+
+    fn new_sql_tab(&self) -> &'static str {
+        "Tab SQL mới"
+    }
+
+    fn cut(&self) -> &'static str {
+        "Cắt"
+    }
+
+    fn copy(&self) -> &'static str {
+        "Chép"
+    }
+
+    fn paste(&self) -> &'static str {
+        "Dán"
+    }
+
+    fn select_all(&self) -> &'static str {
+        "Chọn tất cả"
+    }
+
+    fn toggle_theme(&self) -> &'static str {
+        "Đổi giao diện sáng/tối"
+    }
+
+    fn language(&self) -> &'static str {
+        "Ngôn ngữ"
+    }
+
+    fn restore_failed(&self, error: &Error) -> String {
+        format!("Không mở lại được tab cũ: {}", self.error(error))
+    }
+
+    fn close_dirty_tab_title(&self) -> &'static str {
+        "Đóng tab còn thay đổi chưa lưu?"
+    }
+
+    fn close_dirty_tab_message(&self, rows: u64) -> String {
+        format!("{} thay đổi sẽ bị bỏ.", self.rows(rows))
+    }
+
+    fn close_and_discard(&self) -> &'static str {
+        "Đóng, bỏ thay đổi"
+    }
+
+    fn delete_connection_title(&self) -> &'static str {
+        "Xoá kết nối?"
+    }
+
+    fn delete_connection_message(&self, name: &str) -> String {
+        format!("Hồ sơ \"{name}\" và mật khẩu đã lưu sẽ bị xoá. Database không bị đụng tới.")
+    }
+
+    fn delete(&self) -> &'static str {
+        "Xoá"
+    }
+
+    fn delete_connection_closes(&self, tabs: u64, rows: u64, scripts: u64) -> String {
+        let mut text = format!("Việc này cũng đóng {}", self.counted(tabs, "tab"));
+        let mut lost = Vec::new();
+        if rows > 0 {
+            lost.push(format!("{} chưa lưu", self.counted(rows, "dòng thay đổi")));
+        }
+        if scripts > 0 {
+            lost.push(format!(
+                "nội dung SQL của {}",
+                self.counted(scripts, "tab SQL")
+            ));
+        }
+        if !lost.is_empty() {
+            text = format!("{text}, mất {}", lost.join(" và "));
+        }
+        format!("{text}.")
+    }
+
+    fn quit_title(&self) -> &'static str {
+        "Thoát khi còn thay đổi chưa lưu?"
+    }
+
+    fn quit_message(&self, rows: u64, tabs: u64) -> String {
+        format!(
+            "Còn {} chưa lưu trong {}. Thoát là mất.",
+            self.counted(rows, "dòng thay đổi"),
+            self.counted(tabs, "tab")
+        )
+    }
+
+    fn discard_and_quit(&self) -> &'static str {
+        "Bỏ thay đổi và thoát"
+    }
+
+    fn statement_history(&self) -> &'static str {
+        "Lịch sử câu lệnh"
+    }
+
+    fn no_connection_selected(&self) -> &'static str {
+        "Chưa chọn kết nối"
+    }
+
+    fn connected(&self) -> &'static str {
+        "Đã nối"
+    }
+
+    fn not_connected(&self) -> &'static str {
+        "Chưa nối"
+    }
+
+    fn filter_objects(&self) -> &'static str {
+        "Lọc đối tượng"
+    }
+
+    fn no_connections(&self) -> &'static str {
+        "Chưa có kết nối"
+    }
+
+    fn connect(&self) -> &'static str {
+        "Kết nối"
+    }
+
+    fn disconnect(&self) -> &'static str {
+        "Ngắt kết nối"
+    }
+
+    fn edit_connection_item(&self) -> &'static str {
+        "Sửa kết nối…"
+    }
+
+    fn delete_connection_item(&self) -> &'static str {
+        "Xoá kết nối…"
+    }
+
+    fn copy_name(&self) -> &'static str {
+        "Chép tên"
+    }
+
+    fn open_data(&self) -> &'static str {
+        "Mở dữ liệu"
+    }
+
+    fn run_hint(&self) -> &'static str {
+        "Ctrl+Enter: câu tại con trỏ hoặc đoạn bôi đen"
+    }
+
+    fn run_script_hint(&self) -> &'static str {
+        "Alt+X: chạy tất cả câu lệnh"
+    }
+
+    fn running(&self) -> &'static str {
+        "Đang chạy…"
+    }
+
+    fn previous_still_running(&self) -> &'static str {
+        "Đang chạy câu trước, bấm Esc để huỷ"
+    }
+
+    fn nothing_to_run(&self) -> &'static str {
+        "Không có câu lệnh nào để chạy"
+    }
+
+    fn only_reads_load_more(&self) -> &'static str {
+        "Chỉ tải thêm được cho câu đọc dữ liệu"
+    }
+
+    fn rows_affected(&self, rows: u64) -> String {
+        format!("Xong: {} bị ảnh hưởng", self.rows(rows))
+    }
+
+    fn rows(&self, rows: u64) -> String {
+        self.counted(rows, "dòng")
+    }
+
+    fn export_csv(&self) -> &'static str {
+        "Xuất CSV"
+    }
+
+    fn export_json(&self) -> &'static str {
+        "Xuất JSON"
+    }
+
+    fn result_file_stem(&self) -> &'static str {
+        "ket-qua"
+    }
+
+    fn completion_table(&self) -> &'static str {
+        "bảng"
+    }
+
+    fn where_placeholder(&self) -> &'static str {
+        "Ví dụ: status = 'paid'  (Enter để lọc)"
+    }
+
+    fn data(&self) -> &'static str {
+        "Dữ liệu"
+    }
+
+    fn refresh(&self) -> &'static str {
+        "Làm mới"
+    }
+
+    fn add_row(&self) -> &'static str {
+        "Thêm dòng"
+    }
+
+    fn delete_row(&self) -> &'static str {
+        "Xoá dòng"
+    }
+
+    fn discard_changes(&self) -> &'static str {
+        "Bỏ thay đổi"
+    }
+
+    fn order(&self) -> &'static str {
+        "Sắp xếp"
+    }
+
+    fn value_panel(&self) -> &'static str {
+        "Bảng giá trị"
+    }
+
+    fn script(&self) -> &'static str {
+        "Lệnh SQL"
+    }
+
+    fn view_sql(&self) -> &'static str {
+        "Xem SQL"
+    }
+
+    fn save_count(&self, pending: u64) -> String {
+        format!("Lưu ({})", self.number(pending))
+    }
+
+    fn discard_title(&self) -> &'static str {
+        "Bỏ thay đổi chưa lưu?"
+    }
+
+    fn discard_message(&self, rows: u64) -> String {
+        format!("Bảng đang có {} thay đổi chưa lưu.", self.rows(rows))
+    }
+
+    fn save_connection_lost(&self, detail: &str) -> String {
+        format!("Mất kết nối khi lưu, hãy Làm mới để kiểm tra dữ liệu: {detail}")
+    }
+
+    fn save_rejected(&self, detail: &str) -> String {
+        format!("Không lưu được, chưa có gì được ghi: {detail}")
+    }
+
+    fn no_changes(&self) -> &'static str {
+        "Chưa có thay đổi nào"
+    }
+
+    fn still_saving(&self) -> &'static str {
+        "Đang lưu, chờ lưu xong"
+    }
+
+    fn cut_title(&self) -> &'static str {
+        "Câu lệnh bị cắt ở dòng trống"
+    }
+
+    fn cut_message(&self, word: &str) -> String {
+        format!(
+            "Dòng trống kết thúc câu lệnh. Khối bắt đầu bằng {word} sẽ không nằm trong câu này."
+        )
+    }
+
+    fn run_cut(&self) -> &'static str {
+        "Chạy không có phần đó"
+    }
+
+    fn save_and_disconnect(&self) -> &'static str {
+        "Lưu và ngắt kết nối"
+    }
+
+    fn sql_preview_title(&self) -> &'static str {
+        "SQL sẽ chạy khi lưu"
+    }
+
+    fn rows_saved(&self, rows: u64) -> String {
+        format!("Đã lưu {}", self.rows(rows))
+    }
+
+    fn lock(&self, lock: &Lock) -> String {
+        match lock {
+            Lock::GridResult => "Kết quả chỉ để xem".into(),
+            Lock::QueryResult => "Kết quả truy vấn chỉ để xem, mở bảng để sửa".into(),
+            Lock::ReadOnlyConnection => self.error(&Error::ReadOnly),
+            Lock::View => "View chỉ để xem, không sửa được".into(),
+            Lock::NoPrimaryKey => {
+                "Bảng không có khoá chính nên không sửa hay xoá được, chỉ xem và thêm dòng".into()
+            }
+            Lock::BinaryKey => {
+                "Khoá chính là dữ liệu nhị phân nên không sửa hay xoá được từ lưới".into()
+            }
+            Lock::BinaryColumn(column) => format!(
+                "Cột {column} chứa dữ liệu nhị phân nên không sửa được từ lưới, hãy dùng câu lệnh SQL"
+            ),
+            Lock::BitColumn(column) => format!(
+                "Cột {column} có kiểu BIT nên không sửa được từ lưới, hãy dùng câu lệnh SQL"
+            ),
+            Lock::BinaryValue => "Không sửa được dữ liệu nhị phân".into(),
+            Lock::Busy => "Chờ lưu hoặc tải xong rồi sửa".into(),
+        }
+    }
+
+    fn select_first(&self) -> &'static str {
+        "Chọn một ô hoặc dòng trước"
+    }
+
+    fn default_value(&self) -> &'static str {
+        "mặc định"
+    }
+
+    fn bytes(&self, length: u64) -> String {
+        format!("[{}]", self.counted(length, "byte"))
+    }
+
+    fn copy_row(&self) -> &'static str {
+        "Chép dòng"
+    }
+
+    fn edit_cell(&self) -> &'static str {
+        "Sửa ô"
+    }
+
+    fn set_null(&self) -> &'static str {
+        "Đặt NULL"
+    }
+
+    fn revert_row(&self) -> &'static str {
+        "Bỏ thay đổi của dòng"
+    }
+
+    fn filter_by_value(&self) -> &'static str {
+        "Lọc theo giá trị này"
+    }
+
+    fn view_value(&self) -> &'static str {
+        "Xem giá trị…"
+    }
+
+    fn value_is_null(&self) -> &'static str {
+        "Giá trị đang là NULL, không gõ gì thì vẫn là NULL"
+    }
+
+    fn apply(&self) -> &'static str {
+        "Áp dụng"
+    }
+
+    fn column(&self) -> &'static str {
+        "Cột"
+    }
+
+    fn column_type(&self) -> &'static str {
+        "Kiểu"
+    }
+
+    fn primary_key(&self) -> &'static str {
+        "Khoá chính"
+    }
+
+    fn nullable(&self) -> &'static str {
+        "Cho phép NULL"
+    }
+
+    fn column_default(&self) -> &'static str {
+        "Mặc định"
+    }
+
+    fn yes(&self) -> &'static str {
+        "có"
+    }
+
+    fn references(&self) -> &'static str {
+        "Tham chiếu tới"
+    }
+
+    fn referenced_columns(&self) -> &'static str {
+        "Cột tham chiếu"
+    }
+
+    fn no_ddl(&self) -> &'static str {
+        "Database này không trả về DDL"
+    }
+
+    fn history_filter(&self) -> &'static str {
+        "Lọc theo nội dung SQL"
+    }
+
+    fn no_history(&self) -> &'static str {
+        "Chưa có câu lệnh nào"
+    }
+
+    fn deleted_connection(&self) -> &'static str {
+        "kết nối đã xoá"
+    }
+
+    fn history_cancelled(&self) -> &'static str {
+        "đã huỷ"
+    }
+
+    fn history_failed(&self) -> &'static str {
+        "lỗi"
+    }
+
+    fn copy_sql(&self) -> &'static str {
+        "Chép SQL"
+    }
+
+    fn more_statements(&self, count: u64) -> String {
+        format!("… và {} nữa", self.counted(count, "câu"))
+    }
+
+    fn destructive_title(&self) -> &'static str {
+        "Câu lệnh phá huỷ dữ liệu"
+    }
+
+    fn destructive_prod_title(&self) -> &'static str {
+        "Phá huỷ dữ liệu trên PROD?"
+    }
+
+    fn write_prod_title(&self) -> &'static str {
+        "Chạy câu lệnh ghi trên PROD?"
+    }
+
+    fn writes_to_prod(&self, statements: u64) -> String {
+        format!(
+            "{} sẽ ghi vào database prod.",
+            self.counted(statements, "câu")
+        )
+    }
+
+    fn hazard(&self, hazard: &Hazard) -> String {
+        match hazard {
+            Hazard::DeleteAllRows(table) => {
+                format!("DELETE không có WHERE, xoá toàn bộ dòng của {table}")
+            }
+            Hazard::UpdateAllRows(table) => {
+                format!("UPDATE không có WHERE, sửa toàn bộ dòng của {table}")
+            }
+            Hazard::Truncate(table) => format!("TRUNCATE xoá toàn bộ dòng của {table}"),
+            Hazard::Drop { kind, name } => format!("DROP {kind} xoá hẳn {name}"),
+            Hazard::AlterDrop(table) => {
+                format!("ALTER TABLE có DROP, làm mất dữ liệu của {table}")
+            }
+            Hazard::Other => "Có lệnh xoá hoặc ghi đè dữ liệu không giới hạn".into(),
+        }
+    }
+
+    fn action(&self, action: Action<'_>) -> String {
+        match action {
+            Action::DeleteAll(table) => format!("Xoá toàn bộ {table}"),
+            Action::UpdateAll(table) => format!("Sửa toàn bộ {table}"),
+            Action::Drop(name) => format!("Xoá hẳn {name}"),
+            Action::AlterStructure(table) => format!("Sửa cấu trúc {table}"),
+            Action::Unnamed => "Chạy câu phá huỷ".into(),
+        }
+    }
+
+    fn write_to_prod(&self) -> &'static str {
+        "Ghi lên prod"
+    }
+
+    fn run_destructive(&self, statements: u64) -> String {
+        format!("Chạy {} câu phá huỷ", self.number(statements))
+    }
+
+    fn exported(&self, rows: u64, path: &str) -> String {
+        format!("Đã xuất {} ra {path}", self.rows(rows))
+    }
+
+    fn export_failed(&self, path: &str, reason: &str) -> String {
+        format!("Không ghi được {path}: {reason}")
+    }
+
+    fn folder(&self, folder: Folder) -> &'static str {
+        match folder {
+            Folder::Downloads => "Tải xuống",
+            Folder::Documents => "Tài liệu",
+            Folder::Desktop => "Màn hình nền",
+            Folder::Home => "Thư mục nhà",
+        }
+    }
+
+    fn export_partial(&self, rows: u64) -> String {
+        format!("Chỉ xuất {} đang tải, còn dòng chưa tải", self.rows(rows))
+    }
+
+    fn export_all(&self, rows: u64) -> String {
+        format!("Xuất {}", self.rows(rows))
+    }
+
+    fn export_title(&self, format: &str) -> String {
+        format!("Xuất ra file {format}")
+    }
+
+    fn choose_folder(&self) -> &'static str {
+        "Chọn thư mục…"
+    }
+
+    fn save_file(&self) -> &'static str {
+        "Lưu file"
+    }
+
+    fn overwrite(&self) -> &'static str {
+        "Ghi đè"
+    }
+
+    fn file_exists(&self) -> &'static str {
+        "Tệp này đã tồn tại. Lưu sẽ ghi đè lên nó."
+    }
+
+    fn export_unsaved(&self, count: u64) -> String {
+        format!("Không gồm {} thay đổi chưa lưu", self.number(count))
+    }
+
+    fn no_folder_picker(&self) -> &'static str {
+        "Hệ thống không có hộp chọn thư mục, hãy bấm thư mục bên cạnh hoặc sửa đường dẫn"
+    }
+
+    fn edit_connection_title(&self) -> &'static str {
+        "Sửa kết nối"
+    }
+
+    fn name_placeholder(&self) -> &'static str {
+        "Để trống sẽ lấy host/database"
+    }
+
+    fn default_port_placeholder(&self) -> &'static str {
+        "mặc định"
+    }
+
+    fn database_placeholder(&self) -> &'static str {
+        "tên database"
+    }
+
+    fn sqlite_path_placeholder(&self) -> &'static str {
+        "/đường/dẫn/tới/file.db"
+    }
+
+    fn stored_password_unreadable(&self, detail: &str) -> String {
+        format!("Không đọc được mật khẩu đã lưu: {detail}")
+    }
+
+    fn testing_connection(&self) -> &'static str {
+        "Đang kiểm tra kết nối…"
+    }
+
+    fn connection_succeeded(&self) -> &'static str {
+        "Kết nối thành công"
+    }
+
+    fn saving(&self) -> &'static str {
+        "Đang lưu…"
+    }
+
+    fn no_file_picker(&self) -> &'static str {
+        "Hệ thống không có hộp chọn file, hãy gõ đường dẫn"
+    }
+
+    fn database_kind(&self) -> &'static str {
+        "Loại database"
+    }
+
+    fn connection_name(&self) -> &'static str {
+        "Tên kết nối"
+    }
+
+    fn password(&self) -> &'static str {
+        "Mật khẩu"
+    }
+
+    fn database_file(&self) -> &'static str {
+        "File database"
+    }
+
+    fn choose_file(&self) -> &'static str {
+        "Chọn file…"
+    }
+
+    fn environment(&self) -> &'static str {
+        "Loại kết nối"
+    }
+
+    fn read_only_option(&self) -> &'static str {
+        "Chỉ đọc (chặn mọi câu lệnh ghi ở mức phiên)"
+    }
+
+    fn test_connection(&self) -> &'static str {
+        "Kiểm tra kết nối"
+    }
+
+    fn cancel_test(&self) -> &'static str {
+        "Huỷ kiểm tra"
+    }
+
+    fn finish(&self) -> &'static str {
+        "Hoàn tất"
+    }
+
+    fn main_tab(&self) -> &'static str {
+        "Chính"
+    }
+
+    fn driver_properties(&self) -> &'static str {
+        "Thuộc tính driver"
+    }
+
+    fn environment_name(&self, environment: Environment) -> &'static str {
+        match environment {
+            Environment::Local => "Máy cục bộ",
+            Environment::Dev => "Phát triển",
+            Environment::Staging => "Staging",
+            Environment::Prod => "Production",
+        }
+    }
+
+    fn auto_commit(&self) -> &'static str {
+        "Tự commit"
+    }
+
+    fn manual_commit(&self) -> &'static str {
+        "Commit thủ công"
+    }
+
+    fn back(&self) -> &'static str {
+        "Lùi (Alt+Left)"
+    }
+
+    fn forward(&self) -> &'static str {
+        "Tiến (Alt+Right)"
+    }
+
+    fn clear_filter(&self) -> &'static str {
+        "Bỏ lọc và sắp xếp"
+    }
+
+    fn remove_filter(&self) -> &'static str {
+        "Bỏ lọc"
+    }
+
+    fn columns_folder(&self) -> &'static str {
+        "Cột"
+    }
+
+    fn keys_folder(&self) -> &'static str {
+        "Khoá"
+    }
+
+    fn foreign_keys_folder(&self) -> &'static str {
+        "Khoá ngoại"
+    }
+
+    fn indexes_folder(&self) -> &'static str {
+        "Index"
+    }
+
+    fn databases_folder(&self) -> &'static str {
+        "Database"
+    }
+
+    fn schemas_folder(&self) -> &'static str {
+        "Schema"
+    }
+
+    fn tables_folder(&self) -> &'static str {
+        "Bảng"
+    }
+
+    fn views_folder(&self) -> &'static str {
+        "View"
+    }
+
+    fn materialized_folder(&self) -> &'static str {
+        "Materialized view"
+    }
+
+    fn commit_hint(&self) -> &'static str {
+        "Commit transaction đang mở"
+    }
+
+    fn rollback_hint(&self) -> &'static str {
+        "Rollback transaction đang mở"
+    }
+
+    fn copied(&self) -> &'static str {
+        "Đã chép"
+    }
+
+    fn copy_as(&self) -> &'static str {
+        "Chép dạng"
+    }
+
+    fn copy_full_name(&self) -> &'static str {
+        "Chép tên đầy đủ"
+    }
+
+    fn definition(&self) -> &'static str {
+        "Định nghĩa"
+    }
+
+    fn duplicate_row(&self) -> &'static str {
+        "Nhân bản dòng"
+    }
+
+    fn estimated_rows(&self) -> &'static str {
+        "Số dòng ước tính"
+    }
+
+    fn export_data(&self) -> &'static str {
+        "Xuất"
+    }
+
+    fn filter_history(&self) -> &'static str {
+        "Lịch sử bộ lọc"
+    }
+
+    fn first_row(&self) -> &'static str {
+        "Dòng đầu"
+    }
+
+    fn next_page(&self) -> &'static str {
+        "Nạp trang tiếp"
+    }
+
+    fn last_row(&self) -> &'static str {
+        "Nạp hết và tới dòng cuối"
+    }
+
+    fn generate_sql(&self) -> &'static str {
+        "Tạo SQL"
+    }
+
+    fn go_to_referenced(&self) -> &'static str {
+        "Tới dòng được tham chiếu"
+    }
+
+    fn go_to_referenced_new_tab(&self) -> &'static str {
+        "Mở dòng được tham chiếu ở tab mới"
+    }
+
+    fn referencing_tables(&self) -> &'static str {
+        "Bảng tham chiếu tới"
+    }
+
+    fn name(&self) -> &'static str {
+        "Tên"
+    }
+
+    fn new_connection_hint(&self) -> &'static str {
+        "Kết nối mới (Ctrl+Shift+N)"
+    }
+
+    fn new_sql_hint(&self) -> &'static str {
+        "Trình soạn SQL (script gần nhất)"
+    }
+
+    fn open_object(&self) -> &'static str {
+        "Mở đối tượng"
+    }
+
+    fn open_script(&self) -> &'static str {
+        "Mở script SQL"
+    }
+
+    fn recent_script(&self) -> &'static str {
+        "Script SQL gần nhất"
+    }
+
+    fn properties(&self) -> &'static str {
+        "Thuộc tính"
+    }
+
+    fn read_only_on(&self) -> &'static str {
+        "Đang chỉ đọc, bấm để cho phép ghi"
+    }
+
+    fn read_only_off(&self) -> &'static str {
+        "Đang ghi được, bấm để chỉ đọc"
+    }
+
+    fn revert_cell(&self) -> &'static str {
+        "Trả ô về gốc"
+    }
+
+    fn row_count(&self) -> &'static str {
+        "Đếm dòng"
+    }
+
+    fn run_new_tab_hint(&self) -> &'static str {
+        "Ctrl+\\: chạy ra tab kết quả mới"
+    }
+
+    fn schema_placeholder(&self) -> &'static str {
+        "Schema"
+    }
+
+    fn show_all_databases(&self) -> &'static str {
+        "Hiện tất cả database"
+    }
+
+    fn sort_ascending(&self) -> &'static str {
+        "Sắp xếp tăng dần"
+    }
+
+    fn sort_descending(&self) -> &'static str {
+        "Sắp xếp giảm dần"
+    }
+
+    fn sort_none(&self) -> &'static str {
+        "Bỏ sắp xếp"
+    }
+
+    fn sql_editor(&self) -> &'static str {
+        "Trình soạn SQL"
+    }
+
+    fn table(&self) -> &'static str {
+        "Bảng"
+    }
+
+    fn transaction_failed(&self) -> &'static str {
+        "Transaction bị lỗi, hãy rollback để chạy tiếp"
+    }
+
+    fn transaction_open(&self) -> &'static str {
+        "Đang mở transaction"
+    }
+
+    fn transaction_unknown(&self) -> &'static str {
+        "Không rõ commit có thành công, hãy kiểm tra dữ liệu rồi rollback để chạy tiếp"
+    }
+
+    fn unique(&self) -> &'static str {
+        "Duy nhất"
+    }
+
+    fn value(&self) -> &'static str {
+        "Giá trị"
+    }
+
+    fn view_object(&self) -> &'static str {
+        "Xem đối tượng"
+    }
+
+    fn caret(&self, line: u64, column: u64, statement: u64, total: u64) -> String {
+        format!("Dòng {line}, cột {column} · câu {statement}/{total}")
+    }
+
+    fn fetched(&self, rows: u64) -> String {
+        format!("đã nạp {}", self.rows(rows))
+    }
+
+    fn fetched_more(&self, rows: u64) -> String {
+        format!("đã nạp {}, còn nữa", self.rows(rows))
+    }
+
+    fn total_rows(&self, rows: u64) -> String {
+        format!("Tổng: {}", self.number(rows))
+    }
+
+    fn result_title(&self, index: u64) -> String {
+        format!("Kết quả {index}")
+    }
+
+    fn uncommitted(&self, writes: u64) -> String {
+        format!("{} câu ghi chưa commit", self.number(writes))
+    }
+
+    fn uncommitted_lost(&self, writes: u64) -> String {
+        format!(
+            "Transaction đang mở có {} câu ghi chưa commit, sẽ bị rollback.",
+            self.number(writes)
+        )
+    }
+
+    fn transaction_lost(&self, writes: u64) -> String {
+        format!(
+            "Mất kết nối, {} câu ghi đã bị rollback. Hãy rollback để chạy tiếp.",
+            self.number(writes)
+        )
+    }
+
+    fn save_guarded_title(&self, environment: &str) -> String {
+        format!("Lưu thay đổi lên {environment}?")
+    }
+
+    fn save_guarded_message(&self, rows: u64, table: &str) -> String {
+        format!("Sẽ ghi {} thay đổi dòng vào {table}.", self.number(rows))
+    }
+
+    fn save_to(&self, environment: &str) -> String {
+        format!("Lưu lên {environment}")
+    }
+
+    fn undo(&self) -> &'static str {
+        "Hoàn tác"
+    }
+
+    fn redo(&self) -> &'static str {
+        "Làm lại"
+    }
+
+    fn minimize(&self) -> &'static str {
+        "Thu nhỏ"
+    }
+
+    fn maximize(&self) -> &'static str {
+        "Phóng to"
+    }
+
+    fn restore(&self) -> &'static str {
+        "Khôi phục"
+    }
+
+    fn pin(&self) -> &'static str {
+        "Ghim"
+    }
+
+    fn unpin(&self) -> &'static str {
+        "Bỏ ghim"
+    }
+
+    fn open_tabs(&self) -> &'static str {
+        "Các tab đang mở"
+    }
+
+    fn show_password(&self) -> &'static str {
+        "Hiện mật khẩu"
+    }
+
+    fn hide_password(&self) -> &'static str {
+        "Ẩn mật khẩu"
+    }
+
+    fn clear(&self) -> &'static str {
+        "Xoá"
+    }
+
+    fn draft_error(&self, error: DraftError) -> &'static str {
+        match error {
+            DraftError::MissingSqlitePath => "Chưa nhập đường dẫn file SQLite",
+            DraftError::InvalidPort => "Port phải là số từ 1 đến 65535",
+        }
+    }
+}

@@ -1,0 +1,358 @@
+use gpui::{
+    App, ClickEvent, Context, Entity, IntoElement, ParentElement as _, Pixels, Styled as _, Window,
+    div,
+};
+use raica_domain::{CommitMode, ConnectionId, Engine, Language, TransactionState};
+use raica_ui::{
+    Badge, Button, IconName, MenuItem, Select, Separator, TitleBar,
+    theme::{Surface, size},
+};
+
+use crate::{
+    connections::{LinkState, SessionKey, TransactionOp, open_connection_dialog},
+    i18n::{self, tr},
+    workbench::{Workbench, environment_tone, work_tab::WorkTab},
+};
+
+type Handler = fn(&mut Workbench, &mut Window, &mut Context<Workbench>);
+
+fn tool(
+    shell: &Entity<Workbench>,
+    id: &'static str,
+    icon: IconName,
+    tooltip: &'static str,
+    enabled: bool,
+    run: Handler,
+) -> Button {
+    let shell = shell.clone();
+    Button::new(id)
+        .surface(Surface::Toolbar)
+        .icon(icon)
+        .tooltip(tooltip)
+        .disabled(!enabled)
+        .on_click(move |_: &ClickEvent, window, cx| {
+            shell.update(cx, |shell, cx| run(shell, window, cx))
+        })
+}
+
+impl Workbench {
+    fn schema_picker(
+        &self,
+        key: Option<&SessionKey>,
+        width: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Option<Select> {
+        let key = key?;
+        let hub = self.hub.read(cx);
+        let engine = hub.engine(key.connection);
+        if engine == Engine::Sqlite {
+            return None;
+        }
+        let editing = matches!(self.tabs.get(self.active), Some(WorkTab::Sql(_)));
+        let catalog = hub.catalog(key);
+        let database = self
+            .tabs
+            .get(self.active)
+            .map(|tab| tab.place(engine, cx))
+            .unwrap_or_default();
+        let mut labels: Vec<String> = Vec::new();
+        let mut choices: Vec<(String, Option<String>)> = Vec::new();
+        let selected;
+        if engine == Engine::Postgres {
+            let current = hub.current_schema(key).unwrap_or_else(|| "public".into());
+            let schemas = catalog.map(|c| c.schemas.clone()).unwrap_or_default();
+            for schema in &schemas {
+                labels.push(format!("{} · {schema}", key.database));
+                choices.push((key.database.clone(), Some(schema.clone())));
+            }
+            selected = schemas.iter().position(|schema| *schema == current);
+            let main = hub.key(key.connection, "");
+            let databases = hub
+                .catalog(&main)
+                .map(|c| c.databases.clone())
+                .unwrap_or_default();
+            for other in databases.iter().filter(|other| **other != key.database) {
+                labels.push(other.clone());
+                choices.push((other.clone(), None));
+            }
+        } else {
+            let current = if database.is_empty() {
+                hub.profile(key.connection)
+                    .map(|profile| profile.database.clone())
+                    .unwrap_or_default()
+            } else {
+                database
+            };
+            let schemas = catalog.map(|c| c.schemas.clone()).unwrap_or_default();
+            selected = schemas.iter().position(|schema| *schema == current);
+            for schema in schemas {
+                labels.push(schema.clone());
+                choices.push((schema, None));
+            }
+        }
+        let shell = cx.entity();
+        Some(
+            Select::new("schema-select")
+                .surface(Surface::Toolbar)
+                .icon(IconName::Database)
+                .width(width)
+                .options(labels)
+                .selected(selected)
+                .placeholder(tr(cx).schema_placeholder())
+                .disabled(!editing || choices.is_empty())
+                .on_select(move |index, window, cx| {
+                    let Some((database, schema)) = choices.get(index).cloned() else {
+                        return;
+                    };
+                    shell.update(cx, |shell, cx| {
+                        shell.choose_schema(database, schema, window, cx)
+                    })
+                }),
+        )
+    }
+
+    fn connection_picker(
+        &self,
+        current: Option<ConnectionId>,
+        width: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Select {
+        let hub = self.hub.read(cx);
+        let ids: Vec<ConnectionId> = hub.profiles().iter().map(|profile| profile.id).collect();
+        let names: Vec<String> = hub
+            .profiles()
+            .iter()
+            .map(|profile| match environment_tone(profile.environment) {
+                Some(_) => format!(
+                    "{} · {}",
+                    profile.name,
+                    profile.environment.label().to_uppercase()
+                ),
+                None => profile.name.clone(),
+            })
+            .collect();
+        let selected = current.and_then(|current| ids.iter().position(|id| *id == current));
+        let busy = self
+            .tabs
+            .get(self.active)
+            .is_some_and(|tab| tab.is_busy(cx) || matches!(tab, WorkTab::Table(_)));
+        let shell = cx.entity();
+        Select::new("connection-select")
+            .surface(Surface::Toolbar)
+            .icon(IconName::Database)
+            .width(width)
+            .options(names)
+            .selected(selected)
+            .placeholder(tr(cx).no_connection_selected())
+            .disabled(busy || ids.is_empty())
+            .on_select(move |index, window, cx| {
+                let Some(id) = ids.get(index).copied() else {
+                    return;
+                };
+                shell.update(cx, |shell, cx| shell.choose_connection(id, window, cx))
+            })
+    }
+
+    pub(super) fn title_bar(
+        &self,
+        key: Option<SessionKey>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let compact = window.viewport_size().width < size::COMPACT_WINDOW;
+        let narrow = if compact {
+            size::SELECT_NARROW
+        } else {
+            size::SELECT_WIDE
+        };
+        let strings = tr(cx);
+        let shell = cx.entity();
+        let hub = self.hub.read(cx);
+        let connection = key.as_ref().map(|key| key.connection);
+        let profile = connection.and_then(|id| hub.profile(id));
+        let environment = profile.map(|profile| profile.environment);
+        let fixed_read_only = profile.is_some_and(|profile| profile.read_only);
+        let link = key.as_ref().map(|key| hub.state(key));
+        let session = key.as_ref().and_then(|key| hub.session_state(key));
+        let connected = link == Some(LinkState::Open);
+        let pending = session.is_some_and(|s| s.transaction != TransactionState::Idle);
+        let manual = session.map_or_else(
+            || environment.is_some_and(|env| env.policy().commit_mode == CommitMode::Manual),
+            |s| s.commit_mode == CommitMode::Manual,
+        );
+        let read_only = session.map_or(fixed_read_only, |s| s.read_only);
+        let has_connection = connection.is_some();
+        let tone = environment.and_then(environment_tone);
+
+        let connect = if connected || link == Some(LinkState::Connecting) {
+            tool(
+                &shell,
+                "disconnect",
+                IconName::Unplug,
+                strings.disconnect(),
+                has_connection,
+                |shell, window, cx| shell.disconnect_current(window, cx),
+            )
+        } else {
+            tool(
+                &shell,
+                "connect",
+                IconName::Plug,
+                strings.connect(),
+                has_connection,
+                |shell, _, cx| shell.connect_current(cx),
+            )
+        };
+        let mode_shell = shell.clone();
+        let mode = Select::new("commit-mode")
+            .surface(Surface::Toolbar)
+            .width(narrow)
+            .options([strings.auto_commit(), strings.manual_commit()])
+            .selected(Some(usize::from(manual)))
+            .disabled(!connected)
+            .on_select(move |index, window, cx| {
+                mode_shell.update(cx, |shell, cx| {
+                    shell.transaction(TransactionOp::AutoCommit(index == 0), window, cx)
+                })
+            });
+        let lock = tool(
+            &shell,
+            "read-only",
+            if read_only {
+                IconName::Lock
+            } else {
+                IconName::Unlock
+            },
+            if read_only {
+                strings.read_only_on()
+            } else {
+                strings.read_only_off()
+            },
+            connected && !fixed_read_only,
+            |shell, window, cx| shell.toggle_read_only(window, cx),
+        )
+        .selected(read_only);
+
+        let mut bar = TitleBar::new()
+            .tone(tone)
+            .child(tool(
+                &shell,
+                "new-connection",
+                IconName::Plus,
+                strings.new_connection_hint(),
+                true,
+                |shell, window, cx| open_connection_dialog(shell.hub.clone(), None, window, cx),
+            ))
+            .child(connect)
+            .child(Separator::new().surface(Surface::Toolbar))
+            .child(self.connection_picker(
+                connection,
+                if compact {
+                    size::SELECT_CONNECTION_NARROW
+                } else {
+                    size::SELECT_CONNECTION
+                },
+                cx,
+            ));
+        if let Some(picker) = self.schema_picker(key.as_ref(), narrow, cx) {
+            bar = bar.child(picker);
+        }
+        let language = self.language;
+        let language_shell = shell.clone();
+        let labelled = |button: Button, label: &'static str| {
+            if compact { button } else { button.label(label) }
+        };
+        bar.child(labelled(
+            tool(
+                &shell,
+                "sql-editor",
+                IconName::Terminal,
+                strings.new_sql_hint(),
+                has_connection,
+                |shell, window, cx| shell.recent_script(None, window, cx),
+            ),
+            "SQL",
+        ))
+        .child(Separator::new().surface(Surface::Toolbar))
+        .child(mode)
+        .child(labelled(
+            tool(
+                &shell,
+                "commit",
+                IconName::Commit,
+                strings.commit_hint(),
+                connected && pending,
+                |shell, window, cx| shell.transaction(TransactionOp::Commit, window, cx),
+            ),
+            "Commit",
+        ))
+        .child(labelled(
+            tool(
+                &shell,
+                "rollback",
+                IconName::Rollback,
+                strings.rollback_hint(),
+                connected && pending,
+                |shell, window, cx| shell.transaction(TransactionOp::Rollback, window, cx),
+            ),
+            "Rollback",
+        ))
+        .child(lock)
+        .end(
+            div()
+                .flex()
+                .items_center()
+                .gap(size::BAR_GAP)
+                .children(environment.map(|environment| {
+                    let badge = Badge::new(environment.label().to_uppercase());
+                    match environment_tone(environment) {
+                        Some(tone) => badge.tone(tone).solid(),
+                        None => badge.outline(),
+                    }
+                }))
+                .child(tool(
+                    &shell,
+                    "history",
+                    IconName::History,
+                    strings.statement_history(),
+                    true,
+                    |shell, window, cx| shell.open_history(window, cx),
+                ))
+                .child(
+                    Button::new("language")
+                        .surface(Surface::Toolbar)
+                        .icon(IconName::Language)
+                        .tooltip(strings.language())
+                        .menu(move |menu, _, _: &mut App| {
+                            [Language::English, Language::Vietnamese].into_iter().fold(
+                                menu,
+                                |menu, choice| {
+                                    let shell = language_shell.clone();
+                                    menu.item(
+                                        MenuItem::new(i18n::strings(choice).language_name())
+                                            .checked(choice == language)
+                                            .on_select(move |_, cx| {
+                                                shell.update(cx, |shell, cx| {
+                                                    shell.set_language(choice, cx)
+                                                })
+                                            }),
+                                    )
+                                },
+                            )
+                        }),
+                )
+                .child(tool(
+                    &shell,
+                    "theme",
+                    if self.dark {
+                        IconName::Sun
+                    } else {
+                        IconName::Moon
+                    },
+                    strings.toggle_theme(),
+                    true,
+                    |shell, _, cx| shell.toggle_theme(cx),
+                )),
+        )
+    }
+}

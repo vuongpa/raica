@@ -1,0 +1,1051 @@
+use raica_domain::{Environment, Error, Refusal, sql::Hazard};
+
+use super::Strings;
+use crate::{connections::DraftError, export::Folder, grid::Lock, safety::Action};
+
+pub struct English;
+
+impl English {
+    fn counted(&self, count: u64, one: &str, many: &str) -> String {
+        let noun = if count == 1 { one } else { many };
+        format!("{} {noun}", self.number(count))
+    }
+}
+
+impl Strings for English {
+    fn language_name(&self) -> &'static str {
+        "English"
+    }
+
+    fn thousands_separator(&self) -> char {
+        ','
+    }
+
+    fn decimal_separator(&self) -> char {
+        '.'
+    }
+
+    fn date_time_format(&self) -> &'static str {
+        "%d %b %H:%M:%S"
+    }
+
+    fn app_name(&self) -> &'static str {
+        "Raica"
+    }
+
+    fn error(&self, error: &Error) -> String {
+        error.to_string()
+    }
+
+    fn refusal(&self, refusal: &Refusal) -> String {
+        refusal.to_string()
+    }
+
+    fn cancel(&self) -> &'static str {
+        "Cancel"
+    }
+
+    fn close(&self) -> &'static str {
+        "Close"
+    }
+
+    fn save(&self) -> &'static str {
+        "Save"
+    }
+
+    fn cancelled(&self) -> &'static str {
+        "Cancelled"
+    }
+
+    fn loading(&self) -> &'static str {
+        "Loading…"
+    }
+
+    fn retry(&self) -> &'static str {
+        "Retry"
+    }
+
+    fn connecting(&self) -> &'static str {
+        "Connecting…"
+    }
+
+    fn read_only_tag(&self) -> &'static str {
+        "read-only"
+    }
+
+    fn new_connection(&self) -> &'static str {
+        "New connection"
+    }
+
+    fn new_sql_tab(&self) -> &'static str {
+        "New SQL tab"
+    }
+
+    fn cut(&self) -> &'static str {
+        "Cut"
+    }
+
+    fn copy(&self) -> &'static str {
+        "Copy"
+    }
+
+    fn paste(&self) -> &'static str {
+        "Paste"
+    }
+
+    fn select_all(&self) -> &'static str {
+        "Select all"
+    }
+
+    fn toggle_theme(&self) -> &'static str {
+        "Switch light/dark theme"
+    }
+
+    fn language(&self) -> &'static str {
+        "Language"
+    }
+
+    fn restore_failed(&self, error: &Error) -> String {
+        format!("Could not reopen your tabs: {}", self.error(error))
+    }
+
+    fn close_dirty_tab_title(&self) -> &'static str {
+        "Close tab with unsaved changes?"
+    }
+
+    fn close_dirty_tab_message(&self, rows: u64) -> String {
+        format!(
+            "{} will be discarded.",
+            self.counted(rows, "changed row", "changed rows")
+        )
+    }
+
+    fn close_and_discard(&self) -> &'static str {
+        "Close and discard"
+    }
+
+    fn delete_connection_title(&self) -> &'static str {
+        "Delete connection?"
+    }
+
+    fn delete_connection_message(&self, name: &str) -> String {
+        format!(
+            "The profile \"{name}\" and its saved password will be deleted. The database is not touched."
+        )
+    }
+
+    fn delete(&self) -> &'static str {
+        "Delete"
+    }
+
+    fn delete_connection_closes(&self, tabs: u64, rows: u64, scripts: u64) -> String {
+        let mut text = format!("This also closes {}", self.counted(tabs, "tab", "tabs"));
+        let mut lost = Vec::new();
+        if rows > 0 {
+            lost.push(self.counted(rows, "unsaved row change", "unsaved row changes"));
+        }
+        if scripts > 0 {
+            lost.push(format!(
+                "the SQL text of {}",
+                self.counted(scripts, "SQL tab", "SQL tabs")
+            ));
+        }
+        if !lost.is_empty() {
+            text = format!("{text}, losing {}", lost.join(" and "));
+        }
+        format!("{text}.")
+    }
+
+    fn quit_title(&self) -> &'static str {
+        "Quit with unsaved changes?"
+    }
+
+    fn quit_message(&self, rows: u64, tabs: u64) -> String {
+        format!(
+            "Unsaved: {} in {}. Quitting loses them.",
+            self.counted(rows, "changed row", "changed rows"),
+            self.counted(tabs, "tab", "tabs")
+        )
+    }
+
+    fn discard_and_quit(&self) -> &'static str {
+        "Discard and quit"
+    }
+
+    fn statement_history(&self) -> &'static str {
+        "Statement history"
+    }
+
+    fn no_connection_selected(&self) -> &'static str {
+        "No connection selected"
+    }
+
+    fn connected(&self) -> &'static str {
+        "Connected"
+    }
+
+    fn not_connected(&self) -> &'static str {
+        "Not connected"
+    }
+
+    fn filter_objects(&self) -> &'static str {
+        "Filter objects"
+    }
+
+    fn no_connections(&self) -> &'static str {
+        "No connections"
+    }
+
+    fn connect(&self) -> &'static str {
+        "Connect"
+    }
+
+    fn disconnect(&self) -> &'static str {
+        "Disconnect"
+    }
+
+    fn edit_connection_item(&self) -> &'static str {
+        "Edit connection…"
+    }
+
+    fn delete_connection_item(&self) -> &'static str {
+        "Delete connection…"
+    }
+
+    fn copy_name(&self) -> &'static str {
+        "Copy name"
+    }
+
+    fn open_data(&self) -> &'static str {
+        "Open data"
+    }
+
+    fn run_hint(&self) -> &'static str {
+        "Ctrl+Enter: statement at the cursor, or the selection"
+    }
+
+    fn run_script_hint(&self) -> &'static str {
+        "Alt+X: run every statement"
+    }
+
+    fn running(&self) -> &'static str {
+        "Running…"
+    }
+
+    fn previous_still_running(&self) -> &'static str {
+        "The previous run is still going, press Esc to cancel it"
+    }
+
+    fn nothing_to_run(&self) -> &'static str {
+        "There is no statement to run"
+    }
+
+    fn only_reads_load_more(&self) -> &'static str {
+        "Only read statements can load more rows"
+    }
+
+    fn rows_affected(&self, rows: u64) -> String {
+        format!("Done: {} affected", self.counted(rows, "row", "rows"))
+    }
+
+    fn rows(&self, rows: u64) -> String {
+        self.counted(rows, "row", "rows")
+    }
+
+    fn export_csv(&self) -> &'static str {
+        "Export CSV"
+    }
+
+    fn export_json(&self) -> &'static str {
+        "Export JSON"
+    }
+
+    fn result_file_stem(&self) -> &'static str {
+        "results"
+    }
+
+    fn completion_table(&self) -> &'static str {
+        "table"
+    }
+
+    fn where_placeholder(&self) -> &'static str {
+        "e.g. status = 'paid'  (Enter to filter)"
+    }
+
+    fn data(&self) -> &'static str {
+        "Data"
+    }
+
+    fn refresh(&self) -> &'static str {
+        "Refresh"
+    }
+
+    fn add_row(&self) -> &'static str {
+        "Add row"
+    }
+
+    fn delete_row(&self) -> &'static str {
+        "Delete row"
+    }
+
+    fn discard_changes(&self) -> &'static str {
+        "Discard changes"
+    }
+
+    fn order(&self) -> &'static str {
+        "Order"
+    }
+
+    fn value_panel(&self) -> &'static str {
+        "Panels"
+    }
+
+    fn script(&self) -> &'static str {
+        "Script"
+    }
+
+    fn view_sql(&self) -> &'static str {
+        "View SQL"
+    }
+
+    fn save_count(&self, pending: u64) -> String {
+        format!("Save ({})", self.number(pending))
+    }
+
+    fn discard_title(&self) -> &'static str {
+        "Discard unsaved changes?"
+    }
+
+    fn discard_message(&self, rows: u64) -> String {
+        let verb = if rows == 1 { "has" } else { "have" };
+        format!(
+            "{} in this table {verb} not been saved.",
+            self.counted(rows, "changed row", "changed rows")
+        )
+    }
+
+    fn save_connection_lost(&self, detail: &str) -> String {
+        format!("The connection dropped while saving, refresh to check the data: {detail}")
+    }
+
+    fn save_rejected(&self, detail: &str) -> String {
+        format!("Not saved, nothing was written: {detail}")
+    }
+
+    fn no_changes(&self) -> &'static str {
+        "There are no changes yet"
+    }
+
+    fn still_saving(&self) -> &'static str {
+        "Still saving, wait until it finishes"
+    }
+
+    fn cut_title(&self) -> &'static str {
+        "Statement cut at a blank line"
+    }
+
+    fn cut_message(&self, word: &str) -> String {
+        format!(
+            "The blank line ends the statement. The block starting with {word} will not be part of it."
+        )
+    }
+
+    fn run_cut(&self) -> &'static str {
+        "Run without it"
+    }
+
+    fn save_and_disconnect(&self) -> &'static str {
+        "Save and disconnect"
+    }
+
+    fn sql_preview_title(&self) -> &'static str {
+        "SQL that will run on save"
+    }
+
+    fn rows_saved(&self, rows: u64) -> String {
+        format!("Saved {}", self.rows(rows))
+    }
+
+    fn lock(&self, lock: &Lock) -> String {
+        match lock {
+            Lock::GridResult => "This result is view-only".into(),
+            Lock::QueryResult => "Query results are view-only, open the table to edit".into(),
+            Lock::ReadOnlyConnection => self.error(&Error::ReadOnly),
+            Lock::View => "Views are view-only and cannot be edited".into(),
+            Lock::NoPrimaryKey => {
+                "This table has no primary key: rows cannot be edited or deleted, only viewed and added"
+                    .into()
+            }
+            Lock::BinaryKey => {
+                "The primary key is binary data, so rows cannot be edited or deleted from the grid"
+                    .into()
+            }
+            Lock::BinaryColumn(column) => {
+                self.refusal(&Refusal::BinaryColumn(column.clone()))
+            }
+            Lock::BitColumn(column) => self.refusal(&Refusal::BitColumn(column.clone())),
+            Lock::BinaryValue => "Binary data cannot be edited".into(),
+            Lock::Busy => "Wait until saving or loading finishes".into(),
+        }
+    }
+
+    fn select_first(&self) -> &'static str {
+        "Select a cell or a row first"
+    }
+
+    fn default_value(&self) -> &'static str {
+        "default"
+    }
+
+    fn bytes(&self, length: u64) -> String {
+        format!("[{}]", self.counted(length, "byte", "bytes"))
+    }
+
+    fn copy_row(&self) -> &'static str {
+        "Copy row"
+    }
+
+    fn edit_cell(&self) -> &'static str {
+        "Edit cell"
+    }
+
+    fn set_null(&self) -> &'static str {
+        "Set NULL"
+    }
+
+    fn revert_row(&self) -> &'static str {
+        "Revert row changes"
+    }
+
+    fn filter_by_value(&self) -> &'static str {
+        "Filter by this value"
+    }
+
+    fn view_value(&self) -> &'static str {
+        "View value…"
+    }
+
+    fn value_is_null(&self) -> &'static str {
+        "The value is NULL, it stays NULL unless you type something"
+    }
+
+    fn apply(&self) -> &'static str {
+        "Apply"
+    }
+
+    fn column(&self) -> &'static str {
+        "Column"
+    }
+
+    fn column_type(&self) -> &'static str {
+        "Type"
+    }
+
+    fn primary_key(&self) -> &'static str {
+        "Primary key"
+    }
+
+    fn nullable(&self) -> &'static str {
+        "Nullable"
+    }
+
+    fn column_default(&self) -> &'static str {
+        "Default"
+    }
+
+    fn yes(&self) -> &'static str {
+        "yes"
+    }
+
+    fn references(&self) -> &'static str {
+        "References"
+    }
+
+    fn referenced_columns(&self) -> &'static str {
+        "Referenced columns"
+    }
+
+    fn no_ddl(&self) -> &'static str {
+        "This database returns no DDL"
+    }
+
+    fn history_filter(&self) -> &'static str {
+        "Filter by SQL text"
+    }
+
+    fn no_history(&self) -> &'static str {
+        "No statements yet"
+    }
+
+    fn deleted_connection(&self) -> &'static str {
+        "deleted connection"
+    }
+
+    fn history_cancelled(&self) -> &'static str {
+        "cancelled"
+    }
+
+    fn history_failed(&self) -> &'static str {
+        "failed"
+    }
+
+    fn copy_sql(&self) -> &'static str {
+        "Copy SQL"
+    }
+
+    fn more_statements(&self, count: u64) -> String {
+        format!(
+            "… and {}",
+            self.counted(count, "more statement", "more statements")
+        )
+    }
+
+    fn destructive_title(&self) -> &'static str {
+        "Destructive statement"
+    }
+
+    fn destructive_prod_title(&self) -> &'static str {
+        "Destroy data on PROD?"
+    }
+
+    fn write_prod_title(&self) -> &'static str {
+        "Run a write on PROD?"
+    }
+
+    fn writes_to_prod(&self, statements: u64) -> String {
+        format!(
+            "{} will write to the production database.",
+            self.counted(statements, "statement", "statements")
+        )
+    }
+
+    fn hazard(&self, hazard: &Hazard) -> String {
+        match hazard {
+            Hazard::DeleteAllRows(table) => {
+                format!("DELETE without WHERE removes every row of {table}")
+            }
+            Hazard::UpdateAllRows(table) => {
+                format!("UPDATE without WHERE changes every row of {table}")
+            }
+            Hazard::Truncate(table) => format!("TRUNCATE removes every row of {table}"),
+            Hazard::Drop { kind, name } => format!("DROP {kind} removes {name} permanently"),
+            Hazard::AlterDrop(table) => {
+                format!("ALTER TABLE with DROP loses data of {table}")
+            }
+            Hazard::Other => "A statement deletes or overwrites data without a limit".into(),
+        }
+    }
+
+    fn action(&self, action: Action<'_>) -> String {
+        match action {
+            Action::DeleteAll(table) => format!("Delete all of {table}"),
+            Action::UpdateAll(table) => format!("Update all of {table}"),
+            Action::Drop(name) => format!("Drop {name}"),
+            Action::AlterStructure(table) => format!("Alter {table}"),
+            Action::Unnamed => "Run destructive statement".into(),
+        }
+    }
+
+    fn write_to_prod(&self) -> &'static str {
+        "Write to prod"
+    }
+
+    fn run_destructive(&self, statements: u64) -> String {
+        format!(
+            "Run {}",
+            self.counted(
+                statements,
+                "destructive statement",
+                "destructive statements"
+            )
+        )
+    }
+
+    fn exported(&self, rows: u64, path: &str) -> String {
+        format!("Exported {} to {path}", self.rows(rows))
+    }
+
+    fn export_failed(&self, path: &str, reason: &str) -> String {
+        format!("Could not write {path}: {reason}")
+    }
+
+    fn folder(&self, folder: Folder) -> &'static str {
+        match folder {
+            Folder::Downloads => "Downloads",
+            Folder::Documents => "Documents",
+            Folder::Desktop => "Desktop",
+            Folder::Home => "Home",
+        }
+    }
+
+    fn export_partial(&self, rows: u64) -> String {
+        format!(
+            "Exports only the {} loaded so far, more rows are not loaded",
+            self.rows(rows)
+        )
+    }
+
+    fn export_all(&self, rows: u64) -> String {
+        format!("Exports {}", self.rows(rows))
+    }
+
+    fn export_title(&self, format: &str) -> String {
+        format!("Export to {format} file")
+    }
+
+    fn choose_folder(&self) -> &'static str {
+        "Choose folder…"
+    }
+
+    fn save_file(&self) -> &'static str {
+        "Save file"
+    }
+
+    fn overwrite(&self) -> &'static str {
+        "Overwrite"
+    }
+
+    fn file_exists(&self) -> &'static str {
+        "This file already exists. Saving replaces it."
+    }
+
+    fn export_unsaved(&self, count: u64) -> String {
+        format!(
+            "Not included because they are not saved: {}",
+            self.counted(count, "change", "changes")
+        )
+    }
+
+    fn no_folder_picker(&self) -> &'static str {
+        "No system folder picker here, pick a folder button or edit the path"
+    }
+
+    fn edit_connection_title(&self) -> &'static str {
+        "Edit connection"
+    }
+
+    fn name_placeholder(&self) -> &'static str {
+        "Leave empty to use host/database"
+    }
+
+    fn default_port_placeholder(&self) -> &'static str {
+        "default"
+    }
+
+    fn database_placeholder(&self) -> &'static str {
+        "database name"
+    }
+
+    fn sqlite_path_placeholder(&self) -> &'static str {
+        "/path/to/file.db"
+    }
+
+    fn stored_password_unreadable(&self, detail: &str) -> String {
+        format!("Could not read the saved password: {detail}")
+    }
+
+    fn testing_connection(&self) -> &'static str {
+        "Testing connection…"
+    }
+
+    fn connection_succeeded(&self) -> &'static str {
+        "Connection succeeded"
+    }
+
+    fn saving(&self) -> &'static str {
+        "Saving…"
+    }
+
+    fn no_file_picker(&self) -> &'static str {
+        "No system file picker here, type the path"
+    }
+
+    fn database_kind(&self) -> &'static str {
+        "Database type"
+    }
+
+    fn connection_name(&self) -> &'static str {
+        "Connection name"
+    }
+
+    fn password(&self) -> &'static str {
+        "Password"
+    }
+
+    fn database_file(&self) -> &'static str {
+        "Database file"
+    }
+
+    fn choose_file(&self) -> &'static str {
+        "Choose file…"
+    }
+
+    fn environment(&self) -> &'static str {
+        "Connection type"
+    }
+
+    fn read_only_option(&self) -> &'static str {
+        "Read-only (blocks every write at session level)"
+    }
+
+    fn test_connection(&self) -> &'static str {
+        "Test connection"
+    }
+
+    fn cancel_test(&self) -> &'static str {
+        "Cancel test"
+    }
+
+    fn finish(&self) -> &'static str {
+        "Finish"
+    }
+
+    fn main_tab(&self) -> &'static str {
+        "Main"
+    }
+
+    fn driver_properties(&self) -> &'static str {
+        "Driver properties"
+    }
+
+    fn environment_name(&self, environment: Environment) -> &'static str {
+        match environment {
+            Environment::Local => "Local",
+            Environment::Dev => "Development",
+            Environment::Staging => "Staging",
+            Environment::Prod => "Production",
+        }
+    }
+
+    fn auto_commit(&self) -> &'static str {
+        "Auto-commit"
+    }
+
+    fn manual_commit(&self) -> &'static str {
+        "Manual commit"
+    }
+
+    fn back(&self) -> &'static str {
+        "Back (Alt+Left)"
+    }
+
+    fn forward(&self) -> &'static str {
+        "Forward (Alt+Right)"
+    }
+
+    fn clear_filter(&self) -> &'static str {
+        "Remove filter and sorting"
+    }
+
+    fn remove_filter(&self) -> &'static str {
+        "Remove filter"
+    }
+
+    fn columns_folder(&self) -> &'static str {
+        "Columns"
+    }
+
+    fn keys_folder(&self) -> &'static str {
+        "Keys"
+    }
+
+    fn foreign_keys_folder(&self) -> &'static str {
+        "Foreign keys"
+    }
+
+    fn indexes_folder(&self) -> &'static str {
+        "Indexes"
+    }
+
+    fn databases_folder(&self) -> &'static str {
+        "Databases"
+    }
+
+    fn schemas_folder(&self) -> &'static str {
+        "Schemas"
+    }
+
+    fn tables_folder(&self) -> &'static str {
+        "Tables"
+    }
+
+    fn views_folder(&self) -> &'static str {
+        "Views"
+    }
+
+    fn materialized_folder(&self) -> &'static str {
+        "Materialized views"
+    }
+
+    fn commit_hint(&self) -> &'static str {
+        "Commit the open transaction"
+    }
+
+    fn rollback_hint(&self) -> &'static str {
+        "Roll back the open transaction"
+    }
+
+    fn copied(&self) -> &'static str {
+        "Copied"
+    }
+
+    fn copy_as(&self) -> &'static str {
+        "Copy as"
+    }
+
+    fn copy_full_name(&self) -> &'static str {
+        "Copy full name"
+    }
+
+    fn definition(&self) -> &'static str {
+        "Definition"
+    }
+
+    fn duplicate_row(&self) -> &'static str {
+        "Duplicate row"
+    }
+
+    fn estimated_rows(&self) -> &'static str {
+        "Estimated rows"
+    }
+
+    fn export_data(&self) -> &'static str {
+        "Export"
+    }
+
+    fn filter_history(&self) -> &'static str {
+        "Filter history"
+    }
+
+    fn first_row(&self) -> &'static str {
+        "First row"
+    }
+
+    fn next_page(&self) -> &'static str {
+        "Fetch next page"
+    }
+
+    fn last_row(&self) -> &'static str {
+        "Fetch all and go to the last row"
+    }
+
+    fn generate_sql(&self) -> &'static str {
+        "Generate SQL"
+    }
+
+    fn go_to_referenced(&self) -> &'static str {
+        "Go to referenced row"
+    }
+
+    fn go_to_referenced_new_tab(&self) -> &'static str {
+        "Open referenced row in a new tab"
+    }
+
+    fn referencing_tables(&self) -> &'static str {
+        "Referencing tables"
+    }
+
+    fn name(&self) -> &'static str {
+        "Name"
+    }
+
+    fn new_connection_hint(&self) -> &'static str {
+        "New connection (Ctrl+Shift+N)"
+    }
+
+    fn new_sql_hint(&self) -> &'static str {
+        "SQL editor (recent script)"
+    }
+
+    fn open_object(&self) -> &'static str {
+        "Open database object"
+    }
+
+    fn open_script(&self) -> &'static str {
+        "Open SQL script"
+    }
+
+    fn recent_script(&self) -> &'static str {
+        "Recent SQL script"
+    }
+
+    fn properties(&self) -> &'static str {
+        "Properties"
+    }
+
+    fn read_only_on(&self) -> &'static str {
+        "Read-only, click to allow writes"
+    }
+
+    fn read_only_off(&self) -> &'static str {
+        "Writable, click to make read-only"
+    }
+
+    fn revert_cell(&self) -> &'static str {
+        "Revert cell"
+    }
+
+    fn row_count(&self) -> &'static str {
+        "Row count"
+    }
+
+    fn run_new_tab_hint(&self) -> &'static str {
+        "Ctrl+\\: run in a new result tab"
+    }
+
+    fn schema_placeholder(&self) -> &'static str {
+        "Schema"
+    }
+
+    fn show_all_databases(&self) -> &'static str {
+        "Show all databases"
+    }
+
+    fn sort_ascending(&self) -> &'static str {
+        "Sort ascending"
+    }
+
+    fn sort_descending(&self) -> &'static str {
+        "Sort descending"
+    }
+
+    fn sort_none(&self) -> &'static str {
+        "Remove sorting"
+    }
+
+    fn sql_editor(&self) -> &'static str {
+        "SQL editor"
+    }
+
+    fn table(&self) -> &'static str {
+        "Table"
+    }
+
+    fn transaction_failed(&self) -> &'static str {
+        "Transaction failed, roll back to continue"
+    }
+
+    fn transaction_open(&self) -> &'static str {
+        "Transaction open"
+    }
+
+    fn transaction_unknown(&self) -> &'static str {
+        "Commit result unknown, check the data, then roll back to continue"
+    }
+
+    fn unique(&self) -> &'static str {
+        "Unique"
+    }
+
+    fn value(&self) -> &'static str {
+        "Value"
+    }
+
+    fn view_object(&self) -> &'static str {
+        "View object"
+    }
+
+    fn caret(&self, line: u64, column: u64, statement: u64, total: u64) -> String {
+        format!("Ln {line}, Col {column} · statement {statement} of {total}")
+    }
+
+    fn fetched(&self, rows: u64) -> String {
+        format!("{} fetched", self.rows(rows))
+    }
+
+    fn fetched_more(&self, rows: u64) -> String {
+        format!("{} fetched, more available", self.rows(rows))
+    }
+
+    fn total_rows(&self, rows: u64) -> String {
+        format!("Total: {}", self.number(rows))
+    }
+
+    fn result_title(&self, index: u64) -> String {
+        format!("Result {index}")
+    }
+
+    fn uncommitted(&self, writes: u64) -> String {
+        format!("{} not committed", self.counted(writes, "write", "writes"))
+    }
+
+    fn uncommitted_lost(&self, writes: u64) -> String {
+        format!(
+            "The open transaction has {} not committed. They will be rolled back.",
+            self.counted(writes, "write", "writes")
+        )
+    }
+
+    fn transaction_lost(&self, writes: u64) -> String {
+        format!(
+            "Connection lost, {} rolled back. Roll back to continue.",
+            self.counted(writes, "write was", "writes were")
+        )
+    }
+
+    fn save_guarded_title(&self, environment: &str) -> String {
+        format!("Save changes to {environment}?")
+    }
+
+    fn save_guarded_message(&self, rows: u64, table: &str) -> String {
+        format!(
+            "{} in {table} will be written.",
+            self.counted(rows, "row change", "row changes")
+        )
+    }
+
+    fn save_to(&self, environment: &str) -> String {
+        format!("Save to {environment}")
+    }
+
+    fn undo(&self) -> &'static str {
+        "Undo"
+    }
+
+    fn redo(&self) -> &'static str {
+        "Redo"
+    }
+
+    fn minimize(&self) -> &'static str {
+        "Minimize"
+    }
+
+    fn maximize(&self) -> &'static str {
+        "Maximize"
+    }
+
+    fn restore(&self) -> &'static str {
+        "Restore"
+    }
+
+    fn pin(&self) -> &'static str {
+        "Pin"
+    }
+
+    fn unpin(&self) -> &'static str {
+        "Unpin"
+    }
+
+    fn open_tabs(&self) -> &'static str {
+        "Open tabs"
+    }
+
+    fn show_password(&self) -> &'static str {
+        "Show password"
+    }
+
+    fn hide_password(&self) -> &'static str {
+        "Hide password"
+    }
+
+    fn clear(&self) -> &'static str {
+        "Clear"
+    }
+
+    fn draft_error(&self, error: DraftError) -> &'static str {
+        match error {
+            DraftError::MissingSqlitePath => "Enter the SQLite file path",
+            DraftError::InvalidPort => "Port must be a number from 1 to 65535",
+        }
+    }
+}

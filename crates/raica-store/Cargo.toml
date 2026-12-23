@@ -1,0 +1,10 @@
+[package]
+name = "raica-store"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+raica-domain.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true

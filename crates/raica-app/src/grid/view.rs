@@ -1,0 +1,1352 @@
+use std::collections::HashSet;
+
+use gpui::{
+    App, AppContext as _, ClipboardItem, Context, Entity, EventEmitter, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Subscription, WeakEntity, Window, div,
+};
+use raica_domain::{
+    Cell, Column, Engine, ResultSet, RowChange, Sort, TableRef,
+    sql::{FilterOperator, TemplateKind},
+    to_csv, to_json, to_markdown, to_sql_insert,
+};
+use raica_ui::{
+    Button, CellPosition, DataTable, DataTableEvent, IconName, InputEvent, Menu, MenuItem, Pane,
+    SidePanel, Split, TextArea, TextareaState,
+    theme::{Theme, size},
+};
+
+use crate::{
+    export::Format,
+    grid::{
+        EditAccess, Lock,
+        source::{GridSource, RecordSource},
+    },
+    i18n::{Message, Strings, tr},
+    keymap,
+};
+
+const INLINE_LIMIT: usize = 120;
+
+fn needs_panel(value: &str) -> bool {
+    value.contains(['\n', '\r', '\t']) || value.chars().nth(INLINE_LIMIT).is_some()
+}
+
+fn next_sort(active: &[Sort], column: &str) -> Option<Sort> {
+    let current = active.iter().find(|sort| sort.column == column);
+    if current.is_some_and(|sort| sort.descending) {
+        return None;
+    }
+    Some(Sort {
+        column: column.to_string(),
+        descending: current.is_some(),
+    })
+}
+
+pub enum GridEvent {
+    SortRequested(Option<Sort>),
+    FilterRequested {
+        column: Column,
+        cell: Cell,
+        operator: FilterOperator,
+    },
+    Follow {
+        row: usize,
+        column: String,
+        new_tab: bool,
+    },
+    Referencing {
+        row: usize,
+        index: usize,
+    },
+    Changed,
+    Selected,
+    ReachedEnd,
+    Notice(Message),
+    Export(Format),
+    Generate(Option<TemplateKind>),
+    Refresh,
+}
+
+#[derive(Clone, Copy)]
+pub enum CopyFormat {
+    Csv,
+    Json,
+    Markdown,
+    SqlInsert,
+}
+
+#[derive(Clone, Copy)]
+enum Command {
+    Edit,
+    OpenValue,
+    SetNull,
+    RevertCell,
+    RevertRow,
+    AddRow,
+    DuplicateRow,
+    DeleteRow,
+    CopyRow,
+    CopyAs(CopyFormat),
+    Paste,
+    TogglePanel,
+    Filter(FilterOperator),
+    Follow(bool),
+    Referencing(usize),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Loaded {
+    cell: Option<CellPosition>,
+    text: String,
+    lock: Option<Lock>,
+}
+
+pub struct Shown {
+    pub result: ResultSet,
+    pub sort: Vec<Sort>,
+    pub access: EditAccess,
+    pub keys: HashSet<String>,
+    pub links: HashSet<String>,
+}
+
+impl Shown {
+    pub fn locked(result: ResultSet, lock: Lock) -> Self {
+        Self {
+            result,
+            sort: Vec::new(),
+            access: EditAccess::locked(lock),
+            keys: HashSet::new(),
+            links: HashSet::new(),
+        }
+    }
+}
+
+pub struct DataGrid {
+    table: Entity<DataTable<GridSource>>,
+    record: Entity<DataTable<RecordSource>>,
+    record_mode: bool,
+    panel_open: bool,
+    value: Entity<TextareaState>,
+    loaded: Option<Loaded>,
+    pub insert_target: Option<(Engine, TableRef)>,
+    pub filterable: bool,
+    pub referencing: Vec<SharedString>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<GridEvent> for DataGrid {}
+
+impl DataGrid {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let owner = cx.entity().downgrade();
+        let strings = tr(cx);
+        let table = cx.new(|cx| DataTable::new(GridSource::new(strings), cx));
+        table.update(cx, |table, _| {
+            let cells = owner.clone();
+            table.set_cell_menu(move |at, menu, _, cx| cell_menu(&cells, at, menu, cx));
+            let headers = owner.clone();
+            table.set_header_menu(move |column, menu, _, cx| {
+                header_menu(&headers, column, menu, cx)
+            });
+        });
+        let record = cx.new(|cx| {
+            DataTable::new(
+                RecordSource {
+                    rows: Vec::new(),
+                    column_title: strings.column().into(),
+                    value_title: strings.value().into(),
+                },
+                cx,
+            )
+        });
+        let value = cx.new(|cx| TextareaState::new(window, cx));
+        let subscriptions = vec![
+            cx.subscribe_in(&table, window, |grid, _, event, window, cx| {
+                grid.on_table(event, window, cx)
+            }),
+            cx.subscribe_in(&record, window, |grid, _, event, window, cx| {
+                grid.on_record(event, window, cx)
+            }),
+            cx.subscribe(&value, |_, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            }),
+        ];
+        Self {
+            table,
+            record,
+            record_mode: false,
+            panel_open: false,
+            value,
+            loaded: None,
+            insert_target: None,
+            filterable: false,
+            referencing: Vec::new(),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    fn source<'a>(&self, cx: &'a App) -> &'a GridSource {
+        self.table.read(cx).source()
+    }
+
+    fn update_source(&mut self, change: impl FnOnce(&mut GridSource), cx: &mut Context<Self>) {
+        self.table
+            .update(cx, |table, cx| table.update_source(change, cx));
+        self.sync_record(cx);
+        cx.notify();
+    }
+
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        cx.emit(GridEvent::Changed);
+        cx.notify();
+    }
+
+    pub fn show(&mut self, shown: Shown, cx: &mut Context<Self>) {
+        let strings = tr(cx);
+        let frozen = self.source(cx).frozen;
+        self.loaded = None;
+        self.table.update(cx, |table, cx| {
+            let mut source = GridSource::new(strings);
+            source.result = shown.result;
+            source.sort = shown.sort;
+            source.access = shown.access;
+            source.frozen = frozen;
+            source.keys = shown.keys;
+            source.links = shown.links;
+            table.set_source(source, cx);
+        });
+        self.sync_record(cx);
+        self.changed(cx);
+    }
+
+    pub fn refresh(&mut self, shown: Shown, cx: &mut Context<Self>) {
+        let at = self.table.read(cx).cursor();
+        let identity = at.and_then(|at| self.identity(at.row, cx));
+        self.show(shown, cx);
+        let Some(mut at) = at else {
+            return;
+        };
+        if let Some(identity) = identity {
+            let rows = self.row_count(cx);
+            at.row = (0..rows)
+                .find(|&row| self.identity(row, cx).as_ref() == Some(&identity))
+                .unwrap_or(at.row);
+        }
+        self.table.update(cx, |table, cx| table.select(at, cx));
+    }
+
+    fn identity(&self, row: usize, cx: &App) -> Option<Vec<Cell>> {
+        let source = self.source(cx);
+        let cells = source.result.rows.get(row)?;
+        if source.keys.is_empty() {
+            return None;
+        }
+        Some(
+            source
+                .result
+                .columns
+                .iter()
+                .zip(cells)
+                .filter(|(column, _)| source.keys.contains(&column.name))
+                .map(|(_, cell)| cell.clone())
+                .collect(),
+        )
+    }
+
+    pub fn append(&mut self, rows: Vec<Vec<Cell>>, truncated: bool, cx: &mut Context<Self>) {
+        let at = self.row_count(cx);
+        let count = rows.len();
+        self.table.update(cx, |table, cx| {
+            table.update_source(
+                |source| {
+                    source.result.rows.extend(rows);
+                    source.result.truncated = truncated;
+                },
+                cx,
+            );
+            table.rows_inserted(at, count, cx);
+        });
+        if let Some(cell) = self.loaded.as_mut().and_then(|loaded| loaded.cell.as_mut())
+            && cell.row >= at
+        {
+            cell.row += count;
+        }
+        self.sync_record(cx);
+        cx.notify();
+    }
+
+    pub fn has_inserts(&self, cx: &App) -> bool {
+        self.source(cx).changes.inserted_len() > 0
+    }
+
+    pub fn row_lock(&self, is_new: bool, cx: &App) -> Option<Lock> {
+        self.source(cx).row_lock(is_new)
+    }
+
+    pub fn freeze(&mut self, frozen: bool, cx: &mut Context<Self>) {
+        if self.source(cx).frozen == frozen {
+            return;
+        }
+        if frozen {
+            self.commit_edit(cx);
+        }
+        self.loaded = None;
+        self.update_source(|source| source.frozen = frozen, cx);
+    }
+
+    pub fn clear_rows(&mut self, cx: &mut Context<Self>) {
+        self.update_source(
+            |source| {
+                source.result.rows.clear();
+                source.result.truncated = false;
+                source.changes.clear();
+            },
+            cx,
+        );
+        self.changed(cx);
+    }
+
+    pub fn discard(&mut self, cx: &mut Context<Self>) {
+        self.table.update(cx, |table, cx| table.commit_edit(cx));
+        self.loaded = None;
+        self.update_source(|source| source.changes.clear(), cx);
+        self.changed(cx);
+    }
+
+    pub fn set_access(&mut self, access: EditAccess, cx: &mut Context<Self>) {
+        self.commit_edit(cx);
+        self.loaded = None;
+        self.update_source(|source| source.access = access, cx);
+    }
+
+    pub fn row_count(&self, cx: &App) -> usize {
+        self.source(cx).result.rows.len()
+    }
+
+    pub fn pending(&self, cx: &App) -> usize {
+        self.source(cx).changes.count()
+    }
+
+    pub fn snapshot(&self, cx: &App) -> ResultSet {
+        self.source(cx).result.clone()
+    }
+
+    pub fn access(&self, cx: &App) -> EditAccess {
+        self.source(cx).access.clone()
+    }
+
+    pub fn cursor(&self, cx: &App) -> Option<CellPosition> {
+        self.table.read(cx).cursor()
+    }
+
+    pub fn row_values(&self, row: usize, cx: &App) -> Vec<(String, Cell)> {
+        let source = self.source(cx);
+        source
+            .result
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(index, column)| {
+                let cell = source.value(row, index).cloned().unwrap_or(Cell::Null);
+                (column.name.clone(), cell)
+            })
+            .collect()
+    }
+
+    pub fn row_changes(&self, key_columns: &[String], cx: &App) -> Vec<RowChange> {
+        let source = self.source(cx);
+        source
+            .changes
+            .row_changes(&source.result.columns, &source.result.rows, key_columns)
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        if self.record_mode {
+            self.record.focus_handle(cx).focus(window, cx);
+        } else {
+            self.table.focus_handle(cx).focus(window, cx);
+        }
+    }
+
+    pub fn select_first(&mut self, cx: &mut Context<Self>) {
+        self.table.update(cx, |table, cx| {
+            if table.cursor().is_some() {
+                table.select(CellPosition::default(), cx);
+            }
+        });
+        self.sync_record(cx);
+    }
+
+    pub fn select_last(&mut self, cx: &mut Context<Self>) {
+        self.table.update(cx, |table, cx| {
+            if let Some(at) = table.cursor() {
+                let row = table.source().total_rows().saturating_sub(1);
+                table.select(CellPosition { row, ..at }, cx);
+            }
+        });
+        self.sync_record(cx);
+    }
+
+    fn on_table(&mut self, event: &DataTableEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            DataTableEvent::Activated(at) => self.begin_edit(*at, window, cx),
+            DataTableEvent::EditCommitted { cell, value } => {
+                self.apply_text(*cell, value.to_string(), cx)
+            }
+            DataTableEvent::HeaderClicked(column) => self.toggle_sort(*column, cx),
+            DataTableEvent::SelectionChanged => {
+                self.apply_draft(cx);
+                self.sync_record(cx);
+                cx.emit(GridEvent::Selected);
+                cx.notify();
+            }
+            DataTableEvent::LinkClicked(at) => {
+                self.follow(*at, window.modifiers().secondary(cx), cx)
+            }
+            DataTableEvent::ReachedEnd => cx.emit(GridEvent::ReachedEnd),
+            DataTableEvent::ColumnResized { .. } | DataTableEvent::EditCancelled(_) => {}
+        }
+    }
+
+    fn on_record(&mut self, event: &DataTableEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.table.read(cx).cursor().map(|at| at.row) else {
+            return;
+        };
+        match event {
+            DataTableEvent::Activated(at) => {
+                let cell = CellPosition {
+                    row,
+                    column: at.row,
+                };
+                if self.refuses(cell, window, cx) {
+                    return;
+                }
+                let text = self.text_of(cell, cx);
+                let line = at.row;
+                self.record.update(cx, |record, cx| {
+                    record.select(
+                        CellPosition {
+                            row: line,
+                            column: 1,
+                        },
+                        cx,
+                    );
+                    record.begin_edit(Some(text.into()), window, cx);
+                });
+            }
+            DataTableEvent::EditCommitted { cell, value } => self.apply_text(
+                CellPosition {
+                    row,
+                    column: cell.row,
+                },
+                value.to_string(),
+                cx,
+            ),
+            DataTableEvent::SelectionChanged => {
+                if let Some(line) = self.record.read(cx).cursor().map(|at| at.row) {
+                    self.table.update(cx, |table, cx| {
+                        table.select(CellPosition { row, column: line }, cx)
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn sync_record(&mut self, cx: &mut Context<Self>) {
+        if !self.record_mode {
+            return;
+        }
+        let row = self.table.read(cx).cursor().map(|at| at.row);
+        let source = self.source(cx);
+        let strings = source.strings;
+        let rows = row
+            .map(|row| {
+                source
+                    .result
+                    .columns
+                    .iter()
+                    .enumerate()
+                    .map(|(index, column)| (column.name.clone().into(), source.display(row, index)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.record.update(cx, |record, cx| {
+            record.update_source(
+                |source| {
+                    source.rows = rows;
+                    source.column_title = strings.column().into();
+                    source.value_title = strings.value().into();
+                },
+                cx,
+            )
+        });
+    }
+
+    fn toggle_record(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_edit(cx);
+        let Some(at) = self.table.read(cx).cursor() else {
+            return;
+        };
+        self.record_mode = !self.record_mode;
+        self.sync_record(cx);
+        if self.record_mode {
+            self.record.update(cx, |record, cx| {
+                record.select(
+                    CellPosition {
+                        row: at.column,
+                        column: 1,
+                    },
+                    cx,
+                )
+            });
+        } else {
+            self.table.update(cx, |table, _| table.reveal(at));
+        }
+        self.focus(window, cx);
+        cx.notify();
+    }
+
+    pub fn toggle_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_draft(cx);
+        self.panel_open = !self.panel_open;
+        self.loaded = None;
+        if !self.panel_open {
+            self.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn toggle_sort(&mut self, column: usize, cx: &mut Context<Self>) {
+        if !self.filterable {
+            return;
+        }
+        let source = self.source(cx);
+        let Some(header) = source.result.columns.get(column) else {
+            return;
+        };
+        let requested = next_sort(&source.sort, &header.name);
+        cx.emit(GridEvent::SortRequested(requested));
+    }
+
+    fn text_of(&self, at: CellPosition, cx: &App) -> String {
+        self.source(cx)
+            .value(at.row, at.column)
+            .and_then(Cell::as_text)
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    fn lock_of(&self, at: CellPosition, cx: &App) -> Option<Lock> {
+        let source = self.source(cx);
+        match source.value(at.row, at.column) {
+            Some(Cell::Binary(_)) => Some(Lock::BinaryValue),
+            _ => source.cell_lock(at.row, at.column),
+        }
+    }
+
+    fn refuse(&mut self, lock: Lock, cx: &mut Context<Self>) {
+        let message = tr(cx).lock(&lock);
+        let table = if self.record_mode {
+            self.record
+                .update(cx, |record, cx| record.show_refusal(message.clone(), cx));
+            None
+        } else {
+            Some(self.table.clone())
+        };
+        match table {
+            Some(table) if table.read(cx).cursor().is_some() => {
+                table.update(cx, |table, cx| table.show_refusal(message, cx))
+            }
+            Some(_) => cx.emit(GridEvent::Notice(Message::new(move |strings| {
+                strings.lock(&lock)
+            }))),
+            None => {}
+        }
+    }
+
+    fn refuses(&mut self, at: CellPosition, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        match self.lock_of(at, cx) {
+            Some(lock) => {
+                self.refuse(lock, cx);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn begin_edit(&mut self, at: CellPosition, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.text_of(at, cx);
+        if needs_panel(&text) {
+            return self.open_value(window, cx);
+        }
+        if self.refuses(at, window, cx) {
+            return;
+        }
+        self.table.update(cx, |table, cx| {
+            table.begin_edit(Some(text.into()), window, cx)
+        });
+    }
+
+    fn open_value(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.table.read(cx).cursor().is_none() {
+            return;
+        }
+        self.panel_open = true;
+        self.loaded = None;
+        self.sync_panel(window, cx);
+        self.value.focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
+    fn apply_text(&mut self, at: CellPosition, text: String, cx: &mut Context<Self>) {
+        let unchanged = match self.source(cx).value(at.row, at.column) {
+            Some(Cell::Text(value)) => value.as_ref() == text,
+            Some(Cell::Null) | None => text.is_empty(),
+            Some(Cell::Binary(_)) => true,
+        };
+        if !unchanged {
+            self.write(at, Cell::text(text), cx);
+        }
+    }
+
+    fn write(&mut self, at: CellPosition, value: Cell, cx: &mut Context<Self>) {
+        if let Some(lock) = self.lock_of(at, cx) {
+            return self.refuse(lock, cx);
+        }
+        self.update_source(
+            |source| {
+                source
+                    .changes
+                    .set(&source.result.rows, at.row, at.column, value)
+            },
+            cx,
+        );
+        self.table.update(cx, |table, cx| table.fit_cell(at, cx));
+        self.changed(cx);
+    }
+
+    fn draft(&self, cx: &App) -> Option<(CellPosition, String)> {
+        let loaded = self.loaded.as_ref()?;
+        let at = loaded.cell?;
+        let text = self.value.read(cx).value().to_string();
+        (loaded.lock.is_none() && text != loaded.text).then_some((at, text))
+    }
+
+    fn apply_draft(&mut self, cx: &mut Context<Self>) {
+        if let Some((at, text)) = self.draft(cx) {
+            if let Some(loaded) = &mut self.loaded {
+                loaded.text = text.clone();
+            }
+            self.apply_text(at, text, cx);
+        }
+    }
+
+    pub fn commit_edit(&mut self, cx: &mut Context<Self>) {
+        if let Some((at, value)) = self.table.update(cx, |table, cx| table.commit_edit(cx)) {
+            self.apply_text(at, value.to_string(), cx);
+        }
+        if let Some((line, value)) = self.record.update(cx, |record, cx| record.commit_edit(cx))
+            && let Some(row) = self.table.read(cx).cursor().map(|at| at.row)
+        {
+            let at = CellPosition {
+                row,
+                column: line.row,
+            };
+            self.apply_text(at, value.to_string(), cx);
+        }
+        self.apply_draft(cx);
+    }
+
+    fn sync_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cell = self.table.read(cx).cursor();
+        let wanted = Loaded {
+            cell,
+            text: cell.map(|at| self.text_of(at, cx)).unwrap_or_default(),
+            lock: cell.and_then(|at| self.lock_of(at, cx)),
+        };
+        if self.loaded.as_ref() == Some(&wanted) {
+            return;
+        }
+        let text = wanted.text.clone();
+        self.value
+            .update(cx, |value, cx| value.set_value(text, window, cx));
+        let text = self.value.read(cx).value().to_string();
+        self.loaded = Some(Loaded { text, ..wanted });
+    }
+
+    fn selected_result(&self, cx: &App) -> Option<ResultSet> {
+        let table = self.table.read(cx);
+        let rows = table.selected_rows()?;
+        let columns = table.selected_columns()?;
+        let source = table.source();
+        Some(ResultSet {
+            columns: columns
+                .clone()
+                .map(|column| source.result.columns[column].clone())
+                .collect(),
+            rows: rows
+                .map(|row| {
+                    columns
+                        .clone()
+                        .map(|column| source.value(row, column).cloned().unwrap_or(Cell::Null))
+                        .collect()
+                })
+                .collect(),
+            truncated: false,
+        })
+    }
+
+    fn put(&mut self, text: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        cx.emit(GridEvent::Notice(Message::text(|strings| strings.copied())));
+    }
+
+    fn copy_as(&mut self, format: CopyFormat, cx: &mut Context<Self>) {
+        let Some(selected) = self.selected_result(cx) else {
+            return;
+        };
+        let text = match format {
+            CopyFormat::Csv => to_csv(&selected),
+            CopyFormat::Json => to_json(&selected),
+            CopyFormat::Markdown => to_markdown(&selected),
+            CopyFormat::SqlInsert => {
+                let Some((engine, table)) = &self.insert_target else {
+                    return;
+                };
+                match to_sql_insert(*engine, table, &selected) {
+                    Ok(text) => text,
+                    Err(error) => {
+                        return cx.emit(GridEvent::Notice(Message::error(error)));
+                    }
+                }
+            }
+        };
+        self.put(text, cx);
+    }
+
+    fn copy_row(&mut self, cx: &mut Context<Self>) {
+        let Some(rows) = self.table.read(cx).selected_rows() else {
+            return;
+        };
+        let source = self.source(cx);
+        let text = rows
+            .map(|row| {
+                (0..source.result.columns.len())
+                    .map(|column| {
+                        source
+                            .value(row, column)
+                            .and_then(Cell::as_text)
+                            .unwrap_or_default()
+                            .to_string()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\t")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.put(text, cx);
+    }
+
+    fn paste(&mut self, cursor: CellPosition, cx: &mut Context<Self>) {
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            return;
+        };
+        self.commit_edit(cx);
+        let cells = if self.record_mode {
+            let column = self.record.read(cx).cursor().map(|at| at.row);
+            vec![CellPosition {
+                row: cursor.row,
+                column: column.unwrap_or(cursor.column),
+            }]
+        } else {
+            let table = self.table.read(cx);
+            match (table.selected_rows(), table.selected_columns()) {
+                (Some(rows), Some(columns)) => rows
+                    .flat_map(|row| {
+                        columns
+                            .clone()
+                            .map(move |column| CellPosition { row, column })
+                    })
+                    .collect(),
+                _ => vec![cursor],
+            }
+        };
+        self.loaded = None;
+        for at in cells {
+            if let Some(lock) = self.lock_of(at, cx) {
+                return self.refuse(lock, cx);
+            }
+            self.apply_text(at, text.clone(), cx);
+        }
+    }
+
+    pub fn add_row(&mut self, duplicate: bool, cx: &mut Context<Self>) {
+        if let Some(lock) = self.source(cx).row_lock(true) {
+            return self.refuse(lock, cx);
+        }
+        self.commit_edit(cx);
+        let copied = self
+            .table
+            .read(cx)
+            .cursor()
+            .filter(|_| duplicate)
+            .map(|at| at.row);
+        self.update_source(
+            |source| {
+                let width = source.result.columns.len();
+                source.changes.insert_row(width);
+                let added = source.total_rows() - 1;
+                let Some(from) = copied else {
+                    return;
+                };
+                for column in 0..width {
+                    if source.keys.contains(&source.result.columns[column].name) {
+                        continue;
+                    }
+                    match source.value(from, column).cloned() {
+                        Some(Cell::Binary(_)) | None => {}
+                        Some(value) => {
+                            source
+                                .changes
+                                .set(&source.result.rows, added, column, value)
+                        }
+                    }
+                }
+            },
+            cx,
+        );
+        self.table.update(cx, |table, cx| {
+            let row = table.source().total_rows() - 1;
+            let column = table.cursor().map(|at| at.column).unwrap_or_default();
+            table.select(CellPosition { row, column }, cx);
+        });
+        self.changed(cx);
+    }
+
+    pub fn delete_rows(&mut self, cx: &mut Context<Self>) {
+        self.commit_edit(cx);
+        let Some(rows) = self.table.read(cx).selected_rows() else {
+            return cx.emit(GridEvent::Notice(Message::text(|strings| {
+                strings.select_first()
+            })));
+        };
+        let source = self.source(cx);
+        if let Some(lock) = rows
+            .clone()
+            .find_map(|row| source.row_lock(source.is_new(row)))
+        {
+            return self.refuse(lock, cx);
+        }
+        self.update_source(
+            |source| {
+                let original = source.result.rows.len();
+                for row in rows.rev() {
+                    source.changes.delete(original, row);
+                }
+            },
+            cx,
+        );
+        self.changed(cx);
+    }
+
+    fn follow(&mut self, at: CellPosition, new_tab: bool, cx: &mut Context<Self>) {
+        let source = self.source(cx);
+        let Some(column) = source.result.columns.get(at.column) else {
+            return;
+        };
+        if source.links.contains(&column.name) && !source.is_new(at.row) {
+            cx.emit(GridEvent::Follow {
+                row: at.row,
+                column: column.name.clone(),
+                new_tab,
+            });
+        }
+    }
+
+    fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.table.read(cx).cursor();
+        match (command, at) {
+            (Command::AddRow, _) => self.add_row(false, cx),
+            (Command::DuplicateRow, _) => self.add_row(true, cx),
+            (Command::DeleteRow, _) => self.delete_rows(cx),
+            (_, None) => cx.emit(GridEvent::Notice(Message::text(|strings| {
+                strings.select_first()
+            }))),
+            (Command::Edit, Some(at)) => self.begin_edit(at, window, cx),
+            (Command::OpenValue, Some(_)) => self.open_value(window, cx),
+            (Command::SetNull, Some(at)) => self.write(at, Cell::Null, cx),
+            (Command::RevertCell | Command::RevertRow, Some(_)) if self.source(cx).frozen => {
+                self.refuse(Lock::Busy, cx)
+            }
+            (Command::RevertCell, Some(at)) => {
+                self.loaded = None;
+                self.update_source(
+                    |source| {
+                        if let Some(original) = source
+                            .result
+                            .rows
+                            .get(at.row)
+                            .and_then(|row| row.get(at.column))
+                            .cloned()
+                        {
+                            source
+                                .changes
+                                .set(&source.result.rows, at.row, at.column, original);
+                        }
+                    },
+                    cx,
+                );
+                self.changed(cx);
+            }
+            (Command::RevertRow, Some(at)) => {
+                self.loaded = None;
+                self.update_source(
+                    |source| {
+                        let original = source.result.rows.len();
+                        source.changes.revert_row(original, at.row);
+                    },
+                    cx,
+                );
+                self.changed(cx);
+            }
+            (Command::CopyRow, Some(_)) => self.copy_row(cx),
+            (Command::Paste, Some(at)) => self.paste(at, cx),
+            (Command::TogglePanel, Some(_)) => self.toggle_panel(window, cx),
+            (Command::CopyAs(format), Some(_)) => self.copy_as(format, cx),
+            (Command::Filter(operator), Some(at)) => {
+                let source = self.source(cx);
+                if let (Some(column), Some(cell)) = (
+                    source.result.columns.get(at.column).cloned(),
+                    source.value(at.row, at.column).cloned(),
+                ) {
+                    cx.emit(GridEvent::FilterRequested {
+                        column,
+                        cell,
+                        operator,
+                    });
+                }
+            }
+            (Command::Follow(new_tab), Some(at)) => self.follow(at, new_tab, cx),
+            (Command::Referencing(index), Some(at)) => {
+                cx.emit(GridEvent::Referencing { row: at.row, index })
+            }
+        }
+    }
+
+    fn value_panel(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let strings = tr(cx);
+        let loaded = self.loaded.clone();
+        let at = loaded.as_ref().and_then(|loaded| loaded.cell);
+        let lock = loaded.as_ref().and_then(|loaded| loaded.lock.clone());
+        let title: SharedString = at
+            .map(|at| {
+                let column = &self.source(cx).result.columns[at.column];
+                format!("{} · {}", column.name, column.type_name).into()
+            })
+            .unwrap_or_default();
+        let note: Option<String> =
+            at.and_then(|at| match self.source(cx).value(at.row, at.column) {
+                _ if lock.is_some() => lock.as_ref().map(|lock| strings.lock(lock)),
+                Some(Cell::Null) => Some(strings.value_is_null().to_string()),
+                _ => None,
+            });
+        let locked = at.is_none() || lock.is_some();
+        let theme = Theme::of(cx);
+        let hint = theme.palette.hint;
+        let owner = cx.entity().downgrade();
+        let apply = owner.clone();
+        let null = owner.clone();
+        let copy = owner.clone();
+        SidePanel::new("value-panel")
+            .segment(strings.value())
+            .selected(0)
+            .on_close(move |window, cx| {
+                owner
+                    .update(cx, |grid, cx| grid.toggle_panel(window, cx))
+                    .ok();
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .size_full()
+                    .gap(size::GAP)
+                    .p(size::PADDING)
+                    .child(div().truncate().child(title))
+                    .child(
+                        TextArea::new(&self.value)
+                            .height(size::VALUE_HEIGHT)
+                            .code()
+                            .readonly(locked),
+                    )
+                    .children(note.map(|note| div().text_color(hint).child(note)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(size::BAR_GAP)
+                            .child(
+                                Button::new("value-apply")
+                                    .primary()
+                                    .label(strings.apply())
+                                    .disabled(locked || self.draft(cx).is_none())
+                                    .on_click(move |_, window, cx| {
+                                        apply
+                                            .update(cx, |grid, cx| {
+                                                grid.apply_draft(cx);
+                                                grid.focus(window, cx);
+                                            })
+                                            .ok();
+                                    }),
+                            )
+                            .child(
+                                Button::new("value-null")
+                                    .label(strings.set_null())
+                                    .disabled(locked)
+                                    .on_click(move |_, window, cx| {
+                                        null.update(cx, |grid, cx| {
+                                            grid.loaded = None;
+                                            grid.run(Command::SetNull, window, cx)
+                                        })
+                                        .ok();
+                                    }),
+                            )
+                            .child(
+                                Button::new("value-copy")
+                                    .label(strings.copy())
+                                    .disabled(at.is_none())
+                                    .on_click(move |_, _, cx| {
+                                        copy.update(cx, |grid, cx| {
+                                            let text = grid.value.read(cx).value().to_string();
+                                            grid.put(text, cx);
+                                        })
+                                        .ok();
+                                    }),
+                            ),
+                    ),
+            )
+    }
+}
+
+impl Render for DataGrid {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.panel_open {
+            self.sync_panel(window, cx);
+        }
+        macro_rules! forward {
+            ($action:ty, $command:expr) => {
+                cx.listener(|grid, _: &$action, window, cx| grid.run($command, window, cx))
+            };
+        }
+        let body = if self.record_mode {
+            self.record.clone().into_any_element()
+        } else {
+            self.table.clone().into_any_element()
+        };
+        let content = if self.panel_open {
+            Split::horizontal(("grid-split", cx.entity_id()))
+                .pane(Pane::new().child(body))
+                .pane(
+                    Pane::new()
+                        .size(size::PANEL_WIDTH)
+                        .child(self.value_panel(cx)),
+                )
+                .into_any_element()
+        } else {
+            body
+        };
+        div()
+            .size_full()
+            .on_action(forward!(keymap::AddRow, Command::AddRow))
+            .on_action(forward!(keymap::DuplicateRow, Command::DuplicateRow))
+            .on_action(forward!(keymap::DeleteRow, Command::DeleteRow))
+            .on_action(forward!(keymap::SetNull, Command::SetNull))
+            .on_action(forward!(keymap::OpenValue, Command::OpenValue))
+            .on_action(forward!(keymap::CopyRow, Command::CopyRow))
+            .on_action(forward!(keymap::PasteCells, Command::Paste))
+            .on_action(forward!(keymap::FollowLink, Command::Follow(false)))
+            .on_action(cx.listener(|grid, _: &keymap::ToggleRecord, window, cx| {
+                grid.toggle_record(window, cx)
+            }))
+            .on_action(cx.listener(|grid, _: &keymap::TogglePanel, window, cx| {
+                grid.toggle_panel(window, cx)
+            }))
+            .on_action(cx.listener(|grid, _: &keymap::RevertCell, window, cx| {
+                let edited = grid.cursor(cx).is_some_and(|at| {
+                    let source = grid.source(cx);
+                    source.changes.is_edited(at.row, at.column)
+                        || source.changes.mark(source.result.rows.len(), at.row)
+                            == super::changes::RowMark::Deleted
+                });
+                if !edited {
+                    return cx.propagate();
+                }
+                let command = if grid
+                    .cursor(cx)
+                    .is_some_and(|at| grid.source(cx).changes.is_edited(at.row, at.column))
+                {
+                    Command::RevertCell
+                } else {
+                    Command::RevertRow
+                };
+                grid.run(command, window, cx)
+            }))
+            .child(content)
+    }
+}
+
+fn item(
+    owner: &WeakEntity<DataGrid>,
+    label: impl Into<SharedString>,
+    command: Command,
+) -> MenuItem {
+    let owner = owner.clone();
+    MenuItem::new(label).on_select(move |window, cx| {
+        owner
+            .update(cx, |grid, cx| grid.run(command, window, cx))
+            .ok();
+    })
+}
+
+fn cell_menu(owner: &WeakEntity<DataGrid>, at: CellPosition, menu: Menu, cx: &mut App) -> Menu {
+    let Some(grid) = owner.upgrade() else {
+        return menu;
+    };
+    let grid = grid.read(cx);
+    let strings = tr(cx);
+    let source = grid.source(cx);
+    let locked = grid.lock_of(at, cx).is_some();
+    let read_only = source.access.read_only();
+    let linked = source
+        .result
+        .columns
+        .get(at.column)
+        .is_some_and(|column| source.links.contains(&column.name))
+        && !source.is_new(at.row);
+    let copy_as = [
+        ("CSV", CopyFormat::Csv),
+        ("JSON", CopyFormat::Json),
+        ("Markdown", CopyFormat::Markdown),
+        ("SQL INSERT", CopyFormat::SqlInsert),
+    ]
+    .into_iter()
+    .fold(Menu::new(), |menu, (label, format)| {
+        let unavailable = matches!(format, CopyFormat::SqlInsert) && grid.insert_target.is_none();
+        menu.item(item(owner, label, Command::CopyAs(format)).disabled(unavailable))
+    });
+    let mut menu = menu
+        .item(
+            MenuItem::new(strings.copy())
+                .icon(IconName::Copy)
+                .shortcut("Ctrl+C")
+                .dispatch(Box::new(raica_ui::Copy)),
+        )
+        .item(item(owner, strings.copy_row(), Command::CopyRow).shortcut("Ctrl+Shift+C"))
+        .submenu(strings.copy_as(), copy_as);
+    if !read_only {
+        menu = menu.item(
+            item(owner, strings.paste(), Command::Paste)
+                .icon(IconName::Paste)
+                .shortcut("Ctrl+V")
+                .disabled(locked),
+        );
+    }
+    menu = menu
+        .separator()
+        .item(item(owner, strings.view_value(), Command::OpenValue).shortcut("Shift+Enter"));
+    if !read_only {
+        menu = menu
+            .item(
+                item(owner, strings.edit_cell(), Command::Edit)
+                    .icon(IconName::Edit)
+                    .shortcut("Enter")
+                    .disabled(locked),
+            )
+            .item(
+                item(owner, strings.set_null(), Command::SetNull)
+                    .shortcut("Ctrl+Backspace")
+                    .disabled(locked),
+            )
+            .item(
+                item(owner, strings.revert_cell(), Command::RevertCell)
+                    .shortcut("Esc")
+                    .disabled(!source.changes.is_edited(at.row, at.column)),
+            )
+            .item(
+                item(owner, strings.revert_row(), Command::RevertRow)
+                    .disabled(!source.changes.touches(source.result.rows.len(), at.row)),
+            )
+            .separator()
+            .item(
+                item(owner, strings.add_row(), Command::AddRow)
+                    .icon(IconName::Plus)
+                    .shortcut("Alt+Insert"),
+            )
+            .item(
+                item(owner, strings.duplicate_row(), Command::DuplicateRow)
+                    .shortcut("Ctrl+Alt+Insert"),
+            )
+            .item(
+                item(owner, strings.delete_row(), Command::DeleteRow)
+                    .icon(IconName::Trash)
+                    .shortcut("Alt+Delete"),
+            );
+    }
+    if grid.filterable {
+        let filters = FilterOperator::ALL
+            .into_iter()
+            .fold(Menu::new(), |menu, operator| {
+                let label = match operator {
+                    FilterOperator::Equals => "=",
+                    FilterOperator::NotEquals => "<>",
+                    FilterOperator::Greater => ">",
+                    FilterOperator::Less => "<",
+                    FilterOperator::IsNull => "IS NULL",
+                    FilterOperator::IsNotNull => "IS NOT NULL",
+                };
+                menu.item(item(owner, label, Command::Filter(operator)))
+            });
+        menu = menu.separator().submenu(strings.filter_by_value(), filters);
+        if let Some(column) = source.result.columns.get(at.column) {
+            let order = sort_items(owner, &column.name, Menu::new(), strings);
+            menu = menu.submenu(strings.order(), order);
+        }
+    }
+    if linked || !grid.referencing.is_empty() {
+        menu = menu.separator();
+    }
+    if linked {
+        menu = menu
+            .item(
+                item(owner, strings.go_to_referenced(), Command::Follow(false))
+                    .icon(IconName::Link)
+                    .shortcut("Alt+Space"),
+            )
+            .item(item(
+                owner,
+                strings.go_to_referenced_new_tab(),
+                Command::Follow(true),
+            ));
+    }
+    if !grid.referencing.is_empty() {
+        let referencing =
+            grid.referencing
+                .iter()
+                .enumerate()
+                .fold(Menu::new(), |menu, (index, label)| {
+                    menu.item(item(owner, label.clone(), Command::Referencing(index)))
+                });
+        menu = menu.submenu(strings.referencing_tables(), referencing);
+    }
+    let export = [
+        (strings.export_csv(), Format::Csv),
+        (strings.export_json(), Format::Json),
+    ]
+    .into_iter()
+    .fold(Menu::new(), |menu, (label, format)| {
+        menu.item(announce(owner, label, move || GridEvent::Export(format)))
+    });
+    menu = menu
+        .separator()
+        .item(
+            item(owner, strings.value_panel(), Command::TogglePanel)
+                .shortcut("F7")
+                .checked(grid.panel_open),
+        )
+        .submenu(strings.export_data(), export);
+    if grid.filterable {
+        let templates = [
+            ("SELECT", Some(TemplateKind::Select)),
+            ("INSERT", Some(TemplateKind::Insert)),
+            ("UPDATE", Some(TemplateKind::Update)),
+            ("DELETE", Some(TemplateKind::Delete)),
+            ("DDL", None),
+        ]
+        .into_iter()
+        .fold(Menu::new(), |menu, (label, template)| {
+            menu.item(announce(owner, label, move || {
+                GridEvent::Generate(template)
+            }))
+        });
+        menu = menu.submenu(strings.generate_sql(), templates).item(
+            announce(owner, strings.refresh(), || GridEvent::Refresh)
+                .icon(IconName::Refresh)
+                .shortcut("F5"),
+        );
+    }
+    menu
+}
+
+fn announce(
+    owner: &WeakEntity<DataGrid>,
+    label: impl Into<SharedString>,
+    event: impl Fn() -> GridEvent + 'static,
+) -> MenuItem {
+    let owner = owner.clone();
+    MenuItem::new(label).on_select(move |_, cx| {
+        owner.update(cx, |_, cx| cx.emit(event())).ok();
+    })
+}
+
+fn sort_items(
+    owner: &WeakEntity<DataGrid>,
+    column: &str,
+    menu: Menu,
+    strings: &'static dyn Strings,
+) -> Menu {
+    let sorted = |label: &'static str, descending: Option<bool>| {
+        let name = column.to_string();
+        announce(owner, label, move || {
+            GridEvent::SortRequested(descending.map(|descending| Sort {
+                column: name.clone(),
+                descending,
+            }))
+        })
+    };
+    menu.item(sorted(strings.sort_ascending(), Some(false)).icon(IconName::ArrowUp))
+        .item(sorted(strings.sort_descending(), Some(true)).icon(IconName::ArrowDown))
+        .item(sorted(strings.sort_none(), None))
+}
+
+fn header_menu(owner: &WeakEntity<DataGrid>, column: usize, menu: Menu, cx: &mut App) -> Menu {
+    let Some(grid) = owner.upgrade() else {
+        return menu;
+    };
+    let strings = tr(cx);
+    let grid = grid.read(cx);
+    if !grid.filterable {
+        return menu;
+    }
+    match grid.source(cx).result.columns.get(column) {
+        Some(column) => sort_items(owner, &column.name, menu, strings),
+        None => menu,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{needs_panel, next_sort};
+
+    #[test]
+    fn values_a_single_line_editor_would_damage_open_in_the_panel() {
+        assert!(!needs_panel("Le Van Chi"));
+        assert!(needs_panel("first\nsecond"));
+        assert!(needs_panel("a\tb"));
+        assert!(needs_panel("a\r"));
+        assert!(needs_panel(&"x".repeat(121)));
+    }
+
+    #[test]
+    fn a_header_click_cycles_ascending_descending_off() {
+        let ascending = next_sort(&[], "id").unwrap();
+        assert!(!ascending.descending);
+        let descending = next_sort(std::slice::from_ref(&ascending), "id").unwrap();
+        assert!(descending.descending);
+        assert_eq!(next_sort(std::slice::from_ref(&descending), "id"), None);
+        assert!(!next_sort(&[descending], "name").unwrap().descending);
+    }
+}

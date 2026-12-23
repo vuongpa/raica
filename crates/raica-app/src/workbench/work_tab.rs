@@ -1,0 +1,167 @@
+use gpui::{App, Context, Entity, Window};
+use raica_domain::{ConnectionId, Engine, SavedTab, ScriptId, TableKind, TableRef};
+use raica_ui::{IconName, Tab};
+
+use crate::{
+    connections::{ConnectionHub, SessionKey},
+    sql::SqlTab,
+    table::TableTab,
+    workbench::environment_tone,
+};
+
+pub enum WorkTab {
+    Sql(Entity<SqlTab>),
+    Table(Entity<TableTab>),
+}
+
+impl WorkTab {
+    pub fn connection(&self, cx: &App) -> ConnectionId {
+        match self {
+            WorkTab::Sql(tab) => tab.read(cx).connection,
+            WorkTab::Table(tab) => tab.read(cx).connection,
+        }
+    }
+
+    pub fn database(&self, cx: &App) -> String {
+        match self {
+            WorkTab::Sql(tab) => tab.read(cx).database.clone(),
+            WorkTab::Table(tab) => tab.read(cx).database.clone(),
+        }
+    }
+
+    pub fn place(&self, engine: Engine, cx: &App) -> String {
+        match self {
+            WorkTab::Table(tab) if engine == Engine::Mysql => tab.read(cx).table.schema.clone(),
+            _ => self.database(cx),
+        }
+    }
+
+    pub fn key(&self, cx: &App) -> SessionKey {
+        match self {
+            WorkTab::Sql(tab) => tab.read(cx).key(cx),
+            WorkTab::Table(tab) => tab.read(cx).key(cx),
+        }
+    }
+
+    pub fn shows(&self, key: &SessionKey, table: &TableRef, cx: &App) -> bool {
+        match self {
+            WorkTab::Sql(_) => false,
+            WorkTab::Table(tab) => tab.read(cx).key(cx) == *key && tab.read(cx).table == *table,
+        }
+    }
+
+    pub fn script(&self, cx: &App) -> Option<ScriptId> {
+        match self {
+            WorkTab::Sql(tab) => Some(tab.read(cx).script),
+            WorkTab::Table(_) => None,
+        }
+    }
+
+    pub fn table(&self, cx: &App) -> Option<(ConnectionId, String, TableRef, TableKind)> {
+        match self {
+            WorkTab::Sql(_) => None,
+            WorkTab::Table(tab) => {
+                let tab = tab.read(cx);
+                Some((
+                    tab.connection,
+                    tab.database.clone(),
+                    tab.table.clone(),
+                    tab.kind,
+                ))
+            }
+        }
+    }
+
+    pub fn pending(&self, cx: &App) -> usize {
+        match self {
+            WorkTab::Sql(_) => 0,
+            WorkTab::Table(tab) => tab.read(cx).pending(cx),
+        }
+    }
+
+    pub fn commit_edit<T>(&self, cx: &mut Context<T>) {
+        match self {
+            WorkTab::Sql(tab) => tab.update(cx, |tab, cx| tab.save_script(cx)),
+            WorkTab::Table(tab) => tab.update(cx, |tab, cx| tab.commit_edit(cx)),
+        }
+    }
+
+    pub fn activate<T>(&self, window: &mut Window, cx: &mut Context<T>) {
+        match self {
+            WorkTab::Sql(tab) => tab.update(cx, |tab, cx| tab.activate(window, cx)),
+            WorkTab::Table(tab) => tab.update(cx, |tab, cx| tab.activate(window, cx)),
+        }
+    }
+
+    pub fn cancel<T>(&self, cx: &mut Context<T>) {
+        match self {
+            WorkTab::Sql(tab) => tab.update(cx, |tab, cx| {
+                if tab.is_busy() {
+                    tab.cancel(cx)
+                }
+            }),
+            WorkTab::Table(tab) => tab.update(cx, |tab, cx| {
+                if tab.is_busy() {
+                    tab.cancel(cx)
+                }
+            }),
+        }
+    }
+
+    pub fn is_busy(&self, cx: &App) -> bool {
+        match self {
+            WorkTab::Sql(tab) => tab.read(cx).is_busy(),
+            WorkTab::Table(tab) => tab.read(cx).is_busy(),
+        }
+    }
+
+    pub fn snapshot(&self, cx: &App) -> SavedTab {
+        match self {
+            WorkTab::Sql(tab) => {
+                let tab = tab.read(cx);
+                SavedTab::Script {
+                    connection: tab.connection,
+                    database: tab.database.clone(),
+                    script: tab.script,
+                }
+            }
+            WorkTab::Table(tab) => {
+                let tab = tab.read(cx);
+                SavedTab::Table {
+                    connection: tab.connection,
+                    database: tab.database.clone(),
+                    table: tab.table.clone(),
+                    kind: tab.kind,
+                    filter: tab.filter_text(cx),
+                }
+            }
+        }
+    }
+
+    pub fn header(&self, hub: &ConnectionHub, cx: &App) -> Tab {
+        let connection = self.connection(cx);
+        let profile = hub.profile(connection);
+        let name = profile
+            .map(|profile| profile.name.clone())
+            .unwrap_or_default();
+        let tone = profile.and_then(|profile| environment_tone(profile.environment));
+        let tab = match self {
+            WorkTab::Sql(tab) => {
+                Tab::new(format!("<{name}> {}", tab.read(cx).name)).icon(IconName::Terminal)
+            }
+            WorkTab::Table(tab) => {
+                let tab = tab.read(cx);
+                let icon = if tab.kind == TableKind::Table {
+                    IconName::Table
+                } else {
+                    IconName::View
+                };
+                Tab::new(tab.table.name.clone())
+                    .icon(icon)
+                    .tooltip(format!("{name} · {}.{}", tab.table.schema, tab.table.name))
+                    .dirty(tab.pending(cx) > 0)
+            }
+        };
+        tab.tone(tone)
+    }
+}
