@@ -1,6 +1,21 @@
-use crate::{Cell, Column, ColumnKind, Engine, Error, Refusal, Result};
+use crate::{Cell, Column, ColumnKind, Engine, Error, Refusal, Result, Sort};
 
-use super::{Risk, condition, first_word, quote_identifier, risk_of, statements, text_literal};
+use super::{
+    Risk, condition, first_word, order_clause, quote_identifier, risk_of, statements, text_literal,
+};
+
+pub fn repeated_column(engine: Engine, columns: &[Column]) -> Option<&str> {
+    let same = |a: &str, b: &str| match engine {
+        Engine::Postgres => a == b,
+        Engine::Mysql | Engine::Sqlite => a.eq_ignore_ascii_case(b),
+    };
+    columns.iter().enumerate().find_map(|(index, column)| {
+        columns[..index]
+            .iter()
+            .any(|earlier| same(&earlier.name, &column.name))
+            .then_some(column.name.as_str())
+    })
+}
 
 pub fn can_filter(engine: Engine, statement: &str) -> bool {
     risk_of(statement, engine) == Risk::Read
@@ -26,11 +41,21 @@ pub fn can_rerun(engine: Engine, statement: &str) -> bool {
         })
 }
 
-pub fn filtered_query(engine: Engine, statement: &str, filter: &str) -> Result<String> {
-    let Some(filter) = condition(filter) else {
+pub fn result_query(
+    engine: Engine,
+    statement: &str,
+    filter: &str,
+    sort: &[Sort],
+) -> Result<String> {
+    let filter = condition(filter);
+    if filter.is_none() && sort.is_empty() {
         return Ok(statement.to_string());
-    };
-    let query = format!("SELECT * FROM (\n{statement}\n) AS raica_filter\nWHERE ({filter}\n)");
+    }
+    let mut query = format!("SELECT * FROM (\n{statement}\n) AS raica_filter");
+    if let Some(filter) = filter {
+        query.push_str(&format!("\nWHERE ({filter}\n)"));
+    }
+    query.push_str(&order_clause(engine, sort));
     if statements(&query, engine).len() != 1 || risk_of(&query, engine) != Risk::Read {
         return Err(Error::Refused(Refusal::UnsafeFilter));
     }
@@ -258,6 +283,40 @@ mod tests {
     }
 
     #[test]
+    fn sorting_a_result_wraps_it_and_keeps_the_filter() {
+        let sort = [Sort {
+            column: "na\"me".into(),
+            descending: true,
+        }];
+        assert_eq!(
+            result_query(
+                Engine::Postgres,
+                "select * from t order by id",
+                "id > 1",
+                &sort
+            )
+            .unwrap(),
+            "SELECT * FROM (\nselect * from t order by id\n) AS raica_filter\nWHERE (id > 1\n)\nORDER BY \"na\"\"me\" DESC"
+        );
+        assert_eq!(
+            result_query(Engine::Mysql, "select 1 as a", "", &sort).unwrap(),
+            "SELECT * FROM (\nselect 1 as a\n) AS raica_filter\nORDER BY `na\"me` DESC"
+        );
+    }
+
+    #[test]
+    fn finds_the_column_name_that_repeats() {
+        let columns = [
+            column("id", ColumnKind::Number),
+            column("Name", ColumnKind::Text),
+            column("name", ColumnKind::Text),
+        ];
+        assert_eq!(repeated_column(Engine::Postgres, &columns), None);
+        assert_eq!(repeated_column(Engine::Mysql, &columns), Some("name"));
+        assert_eq!(repeated_column(Engine::Sqlite, &columns[..2]), None);
+    }
+
+    #[test]
     fn only_a_single_read_that_returns_rows_can_be_run_again() {
         for statement in [
             "select * from t",
@@ -289,13 +348,15 @@ mod tests {
         assert!(!can_filter(Engine::Postgres, "delete from t"));
         assert!(!can_filter(Engine::Postgres, "show tables"));
         assert_eq!(
-            filtered_query(Engine::Postgres, statement, "where id > 1").unwrap(),
+            result_query(Engine::Postgres, statement, "where id > 1", &[]).unwrap(),
             "SELECT * FROM (\nselect id from t order by id -- newest\n) AS raica_filter\nWHERE (id > 1\n)"
         );
         assert_eq!(
-            filtered_query(Engine::Postgres, statement, "  ").unwrap(),
+            result_query(Engine::Postgres, statement, "  ", &[]).unwrap(),
             statement
         );
-        assert!(filtered_query(Engine::Postgres, statement, "true); delete from t; --").is_err());
+        assert!(
+            result_query(Engine::Postgres, statement, "true); delete from t; --", &[]).is_err()
+        );
     }
 }

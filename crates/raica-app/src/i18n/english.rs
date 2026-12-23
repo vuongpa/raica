@@ -1542,4 +1542,12 @@ impl Strings for English {
     fn export_cancelled(&self) -> &'static str {
         "Export cancelled, no file was written"
     }
+
+    fn repeated_column(&self, name: &str) -> String {
+        format!("Sorting and filtering are off: two columns are named {name}, give each an alias")
+    }
+
+    fn repeated_column_short(&self, name: &str) -> String {
+        format!("Sort off: two columns named {name}")
+    }
 }

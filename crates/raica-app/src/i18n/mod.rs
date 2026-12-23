@@ -385,6 +385,10 @@ pub trait Strings: Sync {
     fn exporting_title(&self) -> &'static str;
     fn rows_written(&self, rows: u64) -> String;
     fn export_cancelled(&self) -> &'static str;
+
+    fn repeated_column(&self, name: &str) -> String;
+
+    fn repeated_column_short(&self, name: &str) -> String;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {

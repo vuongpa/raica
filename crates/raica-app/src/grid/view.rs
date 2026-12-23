@@ -43,6 +43,21 @@ fn next_sort(active: &[Sort], column: &str) -> Option<Sort> {
     })
 }
 
+#[derive(Clone, Default)]
+pub enum Narrowing {
+    #[default]
+    Off,
+    Table,
+    Result,
+    Repeated(String),
+}
+
+impl Narrowing {
+    fn available(&self) -> bool {
+        matches!(self, Narrowing::Table | Narrowing::Result)
+    }
+}
+
 pub enum GridEvent {
     SortRequested(Option<Sort>),
     FilterRequested {
@@ -130,7 +145,7 @@ pub struct DataGrid {
     value: Entity<TextareaState>,
     loaded: Option<Loaded>,
     pub insert_target: Option<(Engine, TableRef)>,
-    pub filterable: bool,
+    pub narrowing: Narrowing,
     pub referencing: Vec<SharedString>,
     _subscriptions: Vec<Subscription>,
 }
@@ -182,7 +197,7 @@ impl DataGrid {
             value,
             loaded: None,
             insert_target: None,
-            filterable: false,
+            narrowing: Narrowing::Off,
             referencing: Vec::new(),
             _subscriptions: subscriptions,
         }
@@ -521,7 +536,13 @@ impl DataGrid {
     }
 
     fn toggle_sort(&mut self, column: usize, cx: &mut Context<Self>) {
-        if !self.filterable {
+        if let Narrowing::Repeated(name) = &self.narrowing {
+            let name = name.clone();
+            return cx.emit(GridEvent::Notice(Message::new(move |strings| {
+                strings.repeated_column(&name)
+            })));
+        }
+        if !self.narrowing.available() {
             return;
         }
         let source = self.source(cx);
@@ -1196,7 +1217,12 @@ fn cell_menu(owner: &WeakEntity<DataGrid>, at: CellPosition, menu: Menu, cx: &mu
                     .shortcut("Alt+Delete"),
             );
     }
-    if grid.filterable {
+    if let Narrowing::Repeated(name) = &grid.narrowing {
+        menu = menu
+            .separator()
+            .item(MenuItem::new(strings.repeated_column_short(name)).disabled(true));
+    }
+    if grid.narrowing.available() {
         let filters = FilterOperator::ALL
             .into_iter()
             .fold(Menu::new(), |menu, operator| {
@@ -1258,7 +1284,7 @@ fn cell_menu(owner: &WeakEntity<DataGrid>, at: CellPosition, menu: Menu, cx: &mu
                 .checked(grid.panel_open),
         )
         .submenu(strings.export_data(), export);
-    if grid.filterable {
+    if matches!(grid.narrowing, Narrowing::Table) {
         let templates = [
             ("SELECT", Some(TemplateKind::Select)),
             ("INSERT", Some(TemplateKind::Insert)),
@@ -1318,7 +1344,10 @@ fn header_menu(owner: &WeakEntity<DataGrid>, column: usize, menu: Menu, cx: &mut
     };
     let strings = tr(cx);
     let grid = grid.read(cx);
-    if !grid.filterable {
+    if let Narrowing::Repeated(name) = &grid.narrowing {
+        return menu.item(MenuItem::new(strings.repeated_column_short(name)).disabled(true));
+    }
+    if !grid.narrowing.available() {
         return menu;
     }
     match grid.source(cx).result.columns.get(column) {

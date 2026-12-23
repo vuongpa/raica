@@ -23,7 +23,7 @@ use crate::{
     connections::{ConnectionHub, SessionKey, Target},
     dialogs::{self, Confirmation},
     export::{self, Format},
-    grid::{DataGrid, EditAccess, GridEvent, Lock, Shown},
+    grid::{DataGrid, EditAccess, GridEvent, Lock, Narrowing, Shown},
     i18n::{self, Message, Strings, tr},
     keymap, safe_run,
     table::properties::{Properties, general},
@@ -130,7 +130,7 @@ impl TableTab {
         let fetch_size =
             cx.new(|cx| InputState::new(window, cx).default_value(DEFAULT_FETCH.to_string()));
         let grid = cx.new(|cx| DataGrid::new(window, cx));
-        grid.update(cx, |grid, _| grid.filterable = true);
+        grid.update(cx, |grid, _| grid.narrowing = Narrowing::Table);
         let properties = cx.new(|cx| Properties::new(window, cx));
         let subscriptions = vec![
             i18n::follow(window, cx, |tab: &mut Self, window, cx| {

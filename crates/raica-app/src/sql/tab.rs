@@ -14,10 +14,10 @@ use gpui::{
 };
 use raica_domain::{
     CommitMode, ConnectionId, Engine, Error, Execution, Outcome, Refusal, Result, SAFE_RUN_HOLD,
-    ScriptId, ScriptInfo, Session, UndoId, Verdict, Work,
+    ScriptId, ScriptInfo, Session, Sort, UndoId, Verdict, Work,
     sql::{
-        Risk, Route, Safety, can_filter, can_rerun, filtered_query, risk_of, route, safety_of,
-        script_statements,
+        Risk, Route, Safety, can_filter, can_rerun, narrow_filter, repeated_column, result_query,
+        risk_of, route, safety_of, script_statements, value_filter,
     },
 };
 use raica_ui::{
@@ -30,7 +30,7 @@ use crate::{
     connections::{ConnectionHub, SessionKey, Target},
     dialogs::{self, Confirmation},
     export::{self, Format},
-    grid::{DataGrid, GridEvent, Lock, Shown},
+    grid::{DataGrid, GridEvent, Lock, Narrowing, Shown},
     i18n::{self, Message, tr},
     keymap, safe_run,
     safety::{self, How, Warning},
@@ -630,8 +630,17 @@ impl SqlTab {
             let references = crate::sql::suggest::references(statement, catalog);
             (references.len() == 1).then(|| references[0].table.clone())
         });
+        let narrowing = if !can_filter(engine, statement) {
+            Narrowing::Off
+        } else {
+            match repeated_column(engine, &rows.columns) {
+                Some(name) => Narrowing::Repeated(name.to_string()),
+                None => Narrowing::Result,
+            }
+        };
         let grid = cx.new(|cx| DataGrid::new(window, cx));
         grid.update(cx, |grid, cx| {
+            grid.narrowing = narrowing;
             grid.insert_target = table.map(|table| (engine, table));
             grid.show(Shown::locked(rows, Lock::QueryResult), cx);
             grid.select_first(cx);
@@ -644,6 +653,19 @@ impl SqlTab {
             GridEvent::ReachedEnd => tab.load_more(grid, cx),
             GridEvent::Selected => cx.notify(),
             GridEvent::Export(format) => tab.export(*format, window, cx),
+            GridEvent::SortRequested(sort) => {
+                tab.sort_result(grid, sort.clone().into_iter().collect(), cx)
+            }
+            GridEvent::FilterRequested {
+                column,
+                cell,
+                operator,
+            } => {
+                let Some(clause) = value_filter(tab.engine(cx), column, cell, *operator) else {
+                    return;
+                };
+                tab.filter_by_value(grid, &clause, window, cx);
+            }
             _ => {}
         });
         (Some(grid), vec![events])
@@ -670,11 +692,7 @@ impl SqlTab {
     }
 
     fn filter_result(&mut self, grid: &Entity<DataGrid>, filter: String, cx: &mut Context<Self>) {
-        let Some(index) = self
-            .results
-            .iter()
-            .position(|result| result.grid.as_ref() == Some(grid))
-        else {
+        let Some(index) = self.result_at(grid) else {
             return;
         };
         let result = &self.results[index];
@@ -684,12 +702,45 @@ impl SqlTab {
         if !self.ran_here(result) || self.running.is_some() {
             return;
         }
-        if let Err(error) = filtered_query(self.engine(cx), &result.statement, &filter) {
-            self.notice = Some(Message::error(error));
-            return cx.notify();
-        }
+        let sort = result.sort.clone();
         self.notice = None;
-        self.refetch(index, DEFAULT_FETCH as usize, filter, cx);
+        self.refetch(index, DEFAULT_FETCH as usize, filter, sort, cx);
+    }
+
+    fn result_at(&self, grid: &Entity<DataGrid>) -> Option<usize> {
+        self.results
+            .iter()
+            .position(|result| result.grid.as_ref() == Some(grid))
+    }
+
+    fn filter_by_value(
+        &mut self,
+        grid: &Entity<DataGrid>,
+        clause: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(input) = self
+            .result_at(grid)
+            .and_then(|index| self.results[index].filter.clone())
+        else {
+            return;
+        };
+        let filter = narrow_filter(&input.read(cx).value(), clause);
+        input.update(cx, |input, cx| input.set_value(filter.clone(), window, cx));
+        self.filter_result(grid, filter, cx);
+    }
+
+    fn sort_result(&mut self, grid: &Entity<DataGrid>, sort: Vec<Sort>, cx: &mut Context<Self>) {
+        let Some(index) = self.result_at(grid) else {
+            return;
+        };
+        let result = &self.results[index];
+        if !self.ran_here(result) || self.running.is_some() {
+            return;
+        }
+        let filter = result.applied.clone();
+        self.refetch(index, DEFAULT_FETCH as usize, filter, sort, cx);
     }
 
     fn finish(
@@ -755,9 +806,18 @@ impl SqlTab {
         }
         let title = title_of(&segment.text, self.hub.read(cx).catalog(&key));
         let (grid, mut events) = self.make_grid(&segment.text, &result, window, cx);
+        let repeated = match &result {
+            Ok(Execution {
+                outcome: Outcome::Rows(rows),
+                ..
+            }) if can_filter(engine, &segment.text) => {
+                repeated_column(engine, &rows.columns).map(str::to_string)
+            }
+            _ => None,
+        };
         let filter = grid
             .as_ref()
-            .filter(|_| can_filter(engine, &segment.text))
+            .filter(|_| can_filter(engine, &segment.text) && repeated.is_none())
             .map(|grid| {
                 let (input, subscription) = self.make_filter(grid, window, cx);
                 events.push(subscription);
@@ -775,6 +835,8 @@ impl SqlTab {
             grid,
             filter,
             applied: String::new(),
+            sort: Vec::new(),
+            repeated,
             _events: events,
         };
         let tabs = self.results.iter().map(|tab| (tab.id, tab.pinned));
@@ -846,11 +908,7 @@ impl SqlTab {
     }
 
     fn load_more(&mut self, grid: &Entity<DataGrid>, cx: &mut Context<Self>) {
-        let Some(index) = self
-            .results
-            .iter()
-            .position(|result| result.grid.as_ref() == Some(grid))
-        else {
+        let Some(index) = self.result_at(grid) else {
             return;
         };
         let result = &self.results[index];
@@ -870,11 +928,18 @@ impl SqlTab {
             return cx.notify();
         }
         let limit = result.limit + DEFAULT_FETCH as usize;
-        let applied = result.applied.clone();
-        self.refetch(index, limit, applied, cx);
+        let (applied, sort) = (result.applied.clone(), result.sort.clone());
+        self.refetch(index, limit, applied, sort, cx);
     }
 
-    fn refetch(&mut self, index: usize, limit: usize, filter: String, cx: &mut Context<Self>) {
+    fn refetch(
+        &mut self,
+        index: usize,
+        limit: usize,
+        filter: String,
+        sort: Vec<Sort>,
+        cx: &mut Context<Self>,
+    ) {
         if self.running.is_some() {
             return;
         }
@@ -885,7 +950,7 @@ impl SqlTab {
         else {
             return;
         };
-        let query = match filtered_query(self.engine(cx), &statement, &filter) {
+        let query = match result_query(self.engine(cx), &statement, &filter, &sort) {
             Ok(query) => query,
             Err(error) => {
                 self.notice = Some(Message::error(error));
@@ -912,7 +977,7 @@ impl SqlTab {
             .await;
             this.update(cx, |tab, cx| {
                 tab.running = None;
-                tab.replace_rows(&grid, limit, filter, result, cx);
+                tab.replace_rows(&grid, limit, filter, sort, result, cx);
                 tab.hub.update(cx, |_, cx| cx.notify());
                 cx.notify();
             })
@@ -933,6 +998,7 @@ impl SqlTab {
         grid: &Entity<DataGrid>,
         limit: usize,
         filter: String,
+        sort: Vec<Sort>,
         result: Result<Execution>,
         cx: &mut Context<Self>,
     ) {
@@ -949,10 +1015,12 @@ impl SqlTab {
                 elapsed,
                 switched,
             }) => {
-                let shown = Shown::locked(rows.clone(), Lock::QueryResult);
+                let mut shown = Shown::locked(rows.clone(), Lock::QueryResult);
+                shown.sort = sort.clone();
                 grid.update(cx, |grid, cx| grid.refresh(shown, cx));
                 tab.limit = limit;
                 tab.applied = filter;
+                tab.sort = sort;
                 tab.execution = Ok(Execution {
                     outcome: Outcome::Rows(rows),
                     elapsed,
@@ -1048,7 +1116,8 @@ impl SqlTab {
             hub: self.hub.clone(),
             key: self.key(cx),
             database: self.database.clone(),
-            statement: filtered_query(engine, &result.statement, &result.applied).ok()?,
+            statement: result_query(engine, &result.statement, &result.applied, &result.sort)
+                .ok()?,
             target: self
                 .hub
                 .read(cx)
@@ -1181,6 +1250,18 @@ impl SqlTab {
 
     fn filter_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let result = self.results.get(self.shown)?;
+        if let Some(name) = &result.repeated {
+            let theme = Theme::of(cx);
+            return Some(
+                Toolbar::new(Surface::SubBar).child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(theme.palette.hint)
+                        .child(tr(cx).repeated_column(name)),
+                ),
+            );
+        }
         let input = result.filter.clone()?;
         let cleared = input.clone();
         let grid = result.grid.clone()?;
@@ -1269,7 +1350,8 @@ impl SqlTab {
                         again.update(cx, |tab, cx| {
                             if let Some(result) = tab.results.get(index) {
                                 let (limit, applied) = (result.limit, result.applied.clone());
-                                tab.refetch(index, limit, applied, cx);
+                                let sort = result.sort.clone();
+                                tab.refetch(index, limit, applied, sort, cx);
                             }
                         })
                     }),

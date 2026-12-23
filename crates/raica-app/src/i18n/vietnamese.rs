@@ -1678,4 +1678,14 @@ impl Strings for Vietnamese {
     fn export_cancelled(&self) -> &'static str {
         "Đã huỷ xuất, không ghi file nào"
     }
+
+    fn repeated_column(&self, name: &str) -> String {
+        format!(
+            "Không sắp xếp và lọc được vì có hai cột cùng tên {name}, hãy đặt bí danh cho từng cột"
+        )
+    }
+
+    fn repeated_column_short(&self, name: &str) -> String {
+        format!("Không sắp xếp: trùng cột {name}")
+    }
 }

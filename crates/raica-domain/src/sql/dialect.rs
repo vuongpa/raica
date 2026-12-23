@@ -44,19 +44,23 @@ pub fn count_query(engine: Engine, request: &PageRequest) -> String {
     selection(engine, "COUNT(*)", request)
 }
 
+pub(super) fn order_clause(engine: Engine, sort: &[Sort]) -> String {
+    if sort.is_empty() {
+        return String::new();
+    }
+    let order: Vec<String> = sort
+        .iter()
+        .map(|sort| {
+            let direction = if sort.descending { "DESC" } else { "ASC" };
+            format!("{} {direction}", quote_identifier(engine, &sort.column))
+        })
+        .collect();
+    format!("\nORDER BY {}", order.join(", "))
+}
+
 pub fn full_query(engine: Engine, request: &PageRequest) -> String {
     let mut query = selection(engine, "*", request);
-    if !request.sort.is_empty() {
-        let order: Vec<String> = request
-            .sort
-            .iter()
-            .map(|sort| {
-                let direction = if sort.descending { "DESC" } else { "ASC" };
-                format!("{} {direction}", quote_identifier(engine, &sort.column))
-            })
-            .collect();
-        query.push_str(&format!("\nORDER BY {}", order.join(", ")));
-    }
+    query.push_str(&order_clause(engine, &request.sort));
     query
 }
 
