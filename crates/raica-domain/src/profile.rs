@@ -150,6 +150,7 @@ pub struct ConnectionProfile {
     pub database: String,
     pub ssl: SslMode,
     pub ssl_root_cert: String,
+    pub ask_password: bool,
     pub environment: Environment,
     pub read_only: bool,
     pub show_all_databases: bool,

@@ -6,7 +6,8 @@ pub use message::Message;
 
 use gpui::{App, Context, Global, Subscription, Window};
 use raica_domain::{
-    CertificateFault, Environment, Error, Language, Refusal, SslMode, Transport, sql::Hazard,
+    CertificateFault, Environment, Error, Language, PasswordHome, Refusal, SslMode, Transport,
+    sql::Hazard,
 };
 use raica_ui::{Labels, set_labels};
 
@@ -196,6 +197,10 @@ pub trait Strings: Sync {
     fn database_kind(&self) -> &'static str;
     fn connection_name(&self) -> &'static str;
     fn password(&self) -> &'static str;
+    fn ask_every_time(&self) -> &'static str;
+    fn password_not_saved(&self) -> &'static str;
+    fn password_home(&self, home: PasswordHome) -> &'static str;
+    fn password_asked_every_time(&self) -> &'static str;
     fn database_file(&self) -> &'static str;
     fn choose_file(&self) -> &'static str;
     fn environment(&self) -> &'static str;

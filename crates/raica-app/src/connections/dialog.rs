@@ -2,7 +2,9 @@ use gpui::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, PathPromptOptions,
     Render, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
 };
-use raica_domain::{ConnectionProfile, Engine, Environment, Result, SslMode};
+use raica_domain::{
+    ConnectionProfile, Engine, Environment, PasswordHome, PasswordUpdate, Result, SslMode,
+};
 use raica_ui::{
     Badge, Button, Checkbox, Dialog, Form, InputState, PasswordField, Segmented, Select, TextField,
     UnderlineTabs, WindowExt as _,
@@ -12,7 +14,7 @@ use raica_ui::{
 use crate::{
     connections::{
         ConnectionHub, LinkState,
-        draft::{DEFAULT_HOST, ProfileDraft},
+        draft::{DEFAULT_HOST, ProfileDraft, password_update},
         reconnects, unverified_risk,
     },
     dialogs::{self, Confirmation},
@@ -42,6 +44,7 @@ struct ConnectionForm {
     task: Option<Task<()>>,
     awaiting_password: bool,
     stored_password: Option<Option<String>>,
+    password_home: Option<PasswordHome>,
 }
 
 pub fn open_connection_dialog(
@@ -148,6 +151,7 @@ impl ConnectionForm {
                 engine: profile.engine,
                 ssl: Some(profile.ssl),
                 ssl_root_cert: profile.ssl_root_cert.clone(),
+                ask_password: profile.ask_password,
                 environment: profile.environment,
                 read_only: profile.read_only,
                 show_all_databases: profile.show_all_databases,
@@ -163,7 +167,20 @@ impl ConnectionForm {
             None => ProfileDraft::default(),
         };
         let password = cx.new(|cx| InputState::new(window, cx).masked(true));
-        if let Some(profile) = &existing {
+        let asks = existing
+            .as_ref()
+            .is_some_and(|profile| profile.ask_password);
+        let probe = hub.read(cx).password_home(cx);
+        cx.spawn(async move |this, cx| {
+            let home = probe.await.ok();
+            this.update(cx, |form, cx| {
+                form.password_home = home;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        if let Some(profile) = existing.as_ref().filter(|_| !asks) {
             let load = hub.read(cx).password(profile.id, cx);
             cx.spawn_in(window, async move |this, cx| {
                 let loaded = load.await;
@@ -176,7 +193,7 @@ impl ConnectionForm {
         let host = field(window, cx, &draft.host, DEFAULT_HOST);
         cx.observe(&host, |_, _, cx| cx.notify()).detach();
         Self {
-            awaiting_password: existing.is_some(),
+            awaiting_password: existing.is_some() && !asks,
             name: field(window, cx, &draft.name, strings.name_placeholder()),
             host,
             root_cert: field(window, cx, &draft.ssl_root_cert, ""),
@@ -190,6 +207,7 @@ impl ConnectionForm {
             status: Status::Idle,
             task: None,
             stored_password: None,
+            password_home: None,
         }
     }
 
@@ -215,7 +233,7 @@ impl ConnectionForm {
         cx.notify();
     }
 
-    fn collect(&mut self, cx: &mut Context<Self>) -> Option<(ConnectionProfile, Option<String>)> {
+    fn collect(&mut self, cx: &mut Context<Self>) -> Option<(ConnectionProfile, String)> {
         let read = |input: &Entity<InputState>, cx: &App| input.read(cx).value().to_string();
         self.draft.name = read(&self.name, cx);
         self.draft.host = read(&self.host, cx);
@@ -223,7 +241,7 @@ impl ConnectionForm {
         self.draft.user = read(&self.user, cx);
         self.draft.database = read(&self.database, cx);
         self.draft.ssl_root_cert = read(&self.root_cert, cx);
-        let password = Some(read(&self.password, cx)).filter(|password| !password.is_empty());
+        let password = read(&self.password, cx);
         match self.draft.build() {
             Ok(profile) => Some((profile, password)),
             Err(problem) => {
@@ -240,6 +258,7 @@ impl ConnectionForm {
         let Some((profile, password)) = self.collect(cx) else {
             return;
         };
+        let password = Some(password).filter(|password| !password.is_empty());
         let check = self.hub.read(cx).test(profile, password, cx);
         self.status = Status::Working(Message::text(|strings| strings.testing_connection()));
         self.task = Some(cx.spawn(async move |this, cx| {
@@ -282,10 +301,15 @@ impl ConnectionForm {
         let Some((profile, password)) = self.collect(cx) else {
             return;
         };
+        let password = password_update(
+            profile.ask_password,
+            self.stored_password.as_ref(),
+            &password,
+        );
         let hub = self.hub.read(cx);
-        let reconnect = hub.profile(profile.id).is_some_and(|saved| {
-            reconnects(saved, &profile) || self.stored_password.as_ref() != Some(&password)
-        });
+        let reconnect = hub
+            .profile(profile.id)
+            .is_some_and(|saved| reconnects(saved, &profile) || password != PasswordUpdate::Keep);
         let connect = hub.profile(profile.id).is_none()
             || (reconnect && hub.state(&hub.key(profile.id, "")) != LinkState::Closed);
         let writes = if reconnect {
@@ -321,7 +345,7 @@ impl ConnectionForm {
     fn write(
         &mut self,
         profile: ConnectionProfile,
-        password: Option<String>,
+        password: PasswordUpdate,
         reconnect: bool,
         connect: bool,
         window: &mut Window,
@@ -482,6 +506,39 @@ impl Render for ConnectionForm {
                 .row("Database", TextField::new(&self.database))
                 .row("Username", TextField::new(&self.user))
                 .row(strings.password(), PasswordField::new(&self.password));
+            let note = if self.draft.ask_password {
+                Some((Tone::Neutral, strings.password_not_saved()))
+            } else {
+                self.password_home.map(|home| {
+                    let tone = if home == PasswordHome::Keyring {
+                        Tone::Neutral
+                    } else {
+                        Tone::Warning
+                    };
+                    (tone, strings.password_home(home))
+                })
+            };
+            let picked = form.clone();
+            fields = fields.unlabeled(
+                Checkbox::new("ask-password")
+                    .label(strings.ask_every_time())
+                    .checked(self.draft.ask_password)
+                    .on_change(move |checked, _, cx| {
+                        picked.update(cx, |form, cx| {
+                            form.draft.ask_password = checked;
+                            cx.notify();
+                        });
+                    }),
+            );
+            if let Some((tone, note)) = note {
+                let color = (tone == Tone::Warning).then(|| palette.ink(tone));
+                fields = fields.unlabeled(
+                    div()
+                        .w_full()
+                        .when_some(color, |this, color| this.text_color(color))
+                        .child(note),
+                );
+            }
         } else {
             let picked = form.clone();
             fields = fields.row(

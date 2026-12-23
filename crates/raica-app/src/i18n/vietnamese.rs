@@ -1,5 +1,5 @@
 use raica_domain::{
-    CertificateFault, Environment, Error, Refusal, SslMode, Transport, sql::Hazard,
+    CertificateFault, Environment, Error, PasswordHome, Refusal, SslMode, Transport, sql::Hazard,
 };
 
 use super::Strings;
@@ -100,6 +100,9 @@ impl Strings for Vietnamese {
                 format!("Không dùng được file chứng chỉ {path}: {reason}")
             }
             Refusal::MissingRootCertificate => "verify-ca cần file chứng chỉ CA".into(),
+            Refusal::KeyringUnreachable(reason) => {
+                format!("Không truy cập được keyring của hệ điều hành: {reason}")
+            }
             Refusal::NewerFile(path) => {
                 format!("{path} do bản Raica mới hơn ghi, được giữ nguyên")
             }
@@ -681,6 +684,26 @@ impl Strings for Vietnamese {
 
     fn sqlite_path_placeholder(&self) -> &'static str {
         "/đường/dẫn/tới/file.db"
+    }
+
+    fn ask_every_time(&self) -> &'static str {
+        "Hỏi mỗi lần nối"
+    }
+
+    fn password_not_saved(&self) -> &'static str {
+        "Không lưu, sẽ hỏi khi nối"
+    }
+
+    fn password_home(&self, home: PasswordHome) -> &'static str {
+        match home {
+            PasswordHome::Keyring => "Lưu trong keyring của hệ điều hành",
+            PasswordHome::File => "Không có keyring, lưu trong file riêng",
+            PasswordHome::Unreachable => "Keyring không truy cập được, chưa lưu được",
+        }
+    }
+
+    fn password_asked_every_time(&self) -> &'static str {
+        "Kết nối này không lưu mật khẩu"
     }
 
     fn stored_password_unreadable(&self, detail: &str) -> String {

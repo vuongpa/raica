@@ -1,34 +1,32 @@
 mod files;
+mod keyring;
 mod scripts;
+mod vault;
 mod workspace;
 
 use std::{
-    collections::BTreeMap,
     fs,
     path::PathBuf,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-use files::{
-    append_line, failure, find_versioned, newest_lines, read_json, write_json, write_versioned,
-};
+use files::{append_line, failure, find_versioned, newest_lines, write_versioned};
+pub use keyring::{Keyring, KeyringError, system_keyring};
 use raica_domain::{
-    ConnectionId, ConnectionProfile, HistoryEntry, HistoryStore, ProfileStore, Result, ScriptId,
-    ScriptInfo, ScriptStore, Workspace, WorkspaceStore,
+    ConnectionId, ConnectionProfile, HistoryEntry, HistoryStore, PasswordHome, PasswordUpdate,
+    ProfileStore, Result, ScriptId, ScriptInfo, ScriptStore, Workspace, WorkspaceStore,
 };
 use scripts::ScriptFolder;
 use serde::{Deserialize, Serialize};
+use vault::Vault;
 use workspace::{CurrentWorkspace, StoredWorkspace, WORKSPACE_VERSION};
 
 const CONNECTIONS: &str = "connections.json";
-const SECRETS: &str = "secrets.json";
 const HISTORY: &str = "history.jsonl";
 const WORKSPACE: &str = "workspace.json";
 const SCRIPTS: &str = "scripts";
 
 const CONNECTIONS_VERSION: u64 = 2;
-
-type Secrets = BTreeMap<String, String>;
 
 #[derive(Serialize)]
 struct CurrentConnections<'a> {
@@ -44,15 +42,21 @@ struct StoredConnections {
 pub struct FileStore {
     root: PathBuf,
     writing: Mutex<()>,
+    vault: Vault,
 }
 
 impl FileStore {
-    pub fn open(root: PathBuf) -> Result<Self> {
+    pub fn open(root: PathBuf, keyring: Arc<dyn Keyring>) -> Result<Self> {
         fs::create_dir_all(&root).map_err(|error| failure(&root, error))?;
         Ok(Self {
+            vault: Vault::new(&root, keyring),
             root,
             writing: Mutex::new(()),
         })
+    }
+
+    pub fn settle_passwords(&self) -> Result<()> {
+        self.vault.settle()
     }
 
     pub fn default_root() -> PathBuf {
@@ -96,22 +100,6 @@ impl FileStore {
     fn lock(&self) -> MutexGuard<'_, ()> {
         self.writing.lock().unwrap_or_else(PoisonError::into_inner)
     }
-
-    fn set_password(&self, id: ConnectionId, password: Option<&str>) -> Result<()> {
-        let path = self.path(SECRETS);
-        let mut secrets: Secrets = read_json(&path)?;
-        let changed = match password {
-            Some(password) if !password.is_empty() => {
-                secrets.insert(id.0.to_string(), password.to_string());
-                true
-            }
-            _ => secrets.remove(&id.0.to_string()).is_some(),
-        };
-        if changed {
-            write_json(&path, &secrets)?;
-        }
-        Ok(())
-    }
 }
 
 impl ProfileStore for FileStore {
@@ -129,14 +117,14 @@ impl ProfileStore for FileStore {
         parsed.map_err(|error| failure(&path, error))
     }
 
-    fn save(&self, profile: &ConnectionProfile, password: Option<&str>) -> Result<()> {
+    fn save(&self, profile: &ConnectionProfile, password: &PasswordUpdate) -> Result<()> {
         let _writing = self.lock();
         let mut profiles = self.profiles()?;
         match profiles.iter_mut().find(|saved| saved.id == profile.id) {
             Some(saved) => *saved = profile.clone(),
             None => profiles.push(profile.clone()),
         }
-        self.set_password(profile.id, password)?;
+        self.vault.update(profile.id, password)?;
         self.write_profiles(&profiles)
     }
 
@@ -145,12 +133,15 @@ impl ProfileStore for FileStore {
         let mut profiles = self.profiles()?;
         profiles.retain(|profile| profile.id != id);
         self.write_profiles(&profiles)?;
-        self.set_password(id, None)
+        self.vault.update(id, &PasswordUpdate::Clear)
     }
 
     fn password(&self, id: ConnectionId) -> Result<Option<String>> {
-        let mut secrets: Secrets = read_json(&self.path(SECRETS))?;
-        Ok(secrets.remove(&id.0.to_string()))
+        self.vault.read(id)
+    }
+
+    fn password_home(&self) -> Result<PasswordHome> {
+        self.vault.home()
     }
 }
 

@@ -1,10 +1,35 @@
-use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
+use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, sync::Arc};
 
 use raica_domain::{
-    ConnectionId, ConnectionProfile, Error, HistoryEntry, HistoryStore, Language, ProfileStore,
-    Refusal, SavedTab, ScriptId, ScriptStore, TableKind, TableRef, Workspace, WorkspaceStore,
+    ConnectionId, ConnectionProfile, Error, HistoryEntry, HistoryStore, Language, PasswordUpdate,
+    ProfileStore, Refusal, SavedTab, ScriptId, ScriptStore, TableKind, TableRef, Workspace,
+    WorkspaceStore,
 };
-use raica_store::FileStore;
+use raica_store::{FileStore, Keyring, KeyringError};
+
+struct NoKeyring;
+
+impl Keyring for NoKeyring {
+    fn check(&self) -> Result<(), KeyringError> {
+        Err(KeyringError::Absent)
+    }
+
+    fn read(&self, _: &str) -> Result<Option<String>, KeyringError> {
+        Err(KeyringError::Absent)
+    }
+
+    fn write(&self, _: &str, _: &str) -> Result<(), KeyringError> {
+        Err(KeyringError::Absent)
+    }
+
+    fn remove(&self, _: &str) -> Result<(), KeyringError> {
+        Err(KeyringError::Absent)
+    }
+}
+
+fn set(password: &str) -> PasswordUpdate {
+    PasswordUpdate::Set(password.into())
+}
 
 struct Scratch(PathBuf);
 
@@ -14,7 +39,7 @@ impl Scratch {
     }
 
     fn open(&self) -> FileStore {
-        FileStore::open(self.0.join("nested")).unwrap()
+        FileStore::open(self.0.join("nested"), Arc::new(NoKeyring)).unwrap()
     }
 }
 
@@ -43,14 +68,14 @@ fn saves_updates_and_deletes_profiles_with_private_secrets() {
         name: "một".into(),
         ..Default::default()
     };
-    store.save(&profile, Some("s3cret")).unwrap();
+    store.save(&profile, &set("s3cret")).unwrap();
     let secrets = scratch.0.join("nested/secrets.json");
     assert_eq!(
         fs::metadata(&secrets).unwrap().permissions().mode() & 0o777,
         0o600
     );
     profile.name = "hai".into();
-    store.save(&profile, Some("s3cret")).unwrap();
+    store.save(&profile, &PasswordUpdate::Keep).unwrap();
     assert_eq!(scratch.open().profiles().unwrap(), [profile.clone()]);
     assert_eq!(
         store.password(profile.id).unwrap().as_deref(),
@@ -61,16 +86,14 @@ fn saves_updates_and_deletes_profiles_with_private_secrets() {
             .unwrap()
             .contains("s3cret")
     );
-    for cleared in [Some(""), None] {
-        store.save(&profile, Some("again")).unwrap();
-        store.save(&profile, cleared).unwrap();
-        assert_eq!(store.password(profile.id).unwrap(), None);
-    }
-    store.save(&profile, Some("again")).unwrap();
+    store.save(&profile, &set("again")).unwrap();
+    store.save(&profile, &PasswordUpdate::Clear).unwrap();
+    assert_eq!(store.password(profile.id).unwrap(), None);
+    store.save(&profile, &set("again")).unwrap();
     store.delete(profile.id).unwrap();
     assert!(store.profiles().unwrap().is_empty());
     assert_eq!(store.password(profile.id).unwrap(), None);
-    assert_eq!(fs::read_dir(scratch.0.join("nested")).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(scratch.0.join("nested")).unwrap().count(), 1);
 }
 
 #[test]
@@ -137,7 +160,11 @@ fn round_trips_the_workspace_and_reports_corruption() {
     assert_eq!(store.load().unwrap().language, Language::English);
     fs::write(scratch.0.join("nested/connections.json"), "not json").unwrap();
     assert!(store.profiles().is_err());
-    assert!(store.save(&ConnectionProfile::default(), None).is_err());
+    assert!(
+        store
+            .save(&ConnectionProfile::default(), &PasswordUpdate::Keep)
+            .is_err()
+    );
 }
 
 fn json(path: &std::path::Path) -> serde_json::Value {
@@ -164,9 +191,9 @@ fn backs_up_files_of_an_older_version_before_upgrading_them() {
     assert!(loaded.dark_theme);
     assert_eq!(fs::read_to_string(&connections).unwrap(), old_connections);
 
-    store.save(&profiles[0], None).unwrap();
+    store.save(&profiles[0], &PasswordUpdate::Keep).unwrap();
     store.store(&loaded).unwrap();
-    store.save(&profiles[0], None).unwrap();
+    store.save(&profiles[0], &PasswordUpdate::Keep).unwrap();
     store.store(&loaded).unwrap();
     assert_eq!(json(&connections)["version"], 2);
     assert_eq!(json(&workspace)["version"], 2);
@@ -186,7 +213,7 @@ fn backs_up_files_of_an_older_version_before_upgrading_them() {
     assert!(!scratch.0.join("nested/connections.json.v1-2.bak").exists());
 
     fs::write(&connections, "[]").unwrap();
-    store.save(&profiles[0], None).unwrap();
+    store.save(&profiles[0], &PasswordUpdate::Keep).unwrap();
     assert_eq!(
         fs::read_to_string(scratch.0.join("nested/connections.json.v1.bak")).unwrap(),
         old_connections
@@ -212,7 +239,7 @@ fn refuses_to_touch_files_written_by_a_newer_version() {
 
     assert_eq!(store.profiles(), Err(newer(&connections)));
     assert_eq!(
-        store.save(&ConnectionProfile::default(), Some("secret")),
+        store.save(&ConnectionProfile::default(), &set("secret")),
         Err(newer(&connections))
     );
     assert_eq!(store.delete(ConnectionId::new()), Err(newer(&connections)));

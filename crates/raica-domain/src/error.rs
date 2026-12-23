@@ -91,6 +91,8 @@ pub enum Refusal {
     CertificateFile { path: String, reason: String },
     #[error("verify-ca needs a CA certificate file")]
     MissingRootCertificate,
+    #[error("The system keyring is not available: {0}")]
+    KeyringUnreachable(String),
     #[error("COPY over STDIN/STDOUT is not supported, run a SELECT and export CSV")]
     ClientCopy,
 }

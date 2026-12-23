@@ -1,5 +1,5 @@
 use raica_domain::{
-    CertificateFault, Environment, Error, Refusal, SslMode, Transport, sql::Hazard,
+    CertificateFault, Environment, Error, PasswordHome, Refusal, SslMode, Transport, sql::Hazard,
 };
 
 use super::Strings;
@@ -640,6 +640,26 @@ impl Strings for English {
 
     fn sqlite_path_placeholder(&self) -> &'static str {
         "/path/to/file.db"
+    }
+
+    fn ask_every_time(&self) -> &'static str {
+        "Ask every time"
+    }
+
+    fn password_not_saved(&self) -> &'static str {
+        "Not saved, you are asked when connecting"
+    }
+
+    fn password_home(&self, home: PasswordHome) -> &'static str {
+        match home {
+            PasswordHome::Keyring => "Saved in the system keyring",
+            PasswordHome::File => "No keyring here, saved in a private file",
+            PasswordHome::Unreachable => "Keyring not available, cannot save now",
+        }
+    }
+
+    fn password_asked_every_time(&self) -> &'static str {
+        "The password of this connection is not saved"
     }
 
     fn stored_password_unreadable(&self, detail: &str) -> String {

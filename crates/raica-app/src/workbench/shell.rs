@@ -14,7 +14,10 @@ use raica_ui::{
 };
 
 use crate::{
-    connections::{ConnectionHub, SessionKey, TransactionOp, open_connection_dialog},
+    connections::{
+        ConnectionHub, HubEvent, SessionKey, TransactionOp, open_connection_dialog,
+        open_password_prompt,
+    },
     dialogs::{self, Confirmation},
     export::Format,
     history::{HistoryEvent, HistoryPanel},
@@ -57,6 +60,11 @@ impl Workbench {
                 cx.notify();
             }),
             cx.observe(&hub, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&hub, window, |_, hub, event, window, cx| {
+                if let HubEvent::PasswordNeeded(connection) = event {
+                    open_password_prompt(hub.clone(), *connection, window, cx);
+                }
+            }),
             cx.subscribe_in(&navigator, window, |shell, _, event, window, cx| {
                 shell.on_navigator(event, window, cx)
             }),

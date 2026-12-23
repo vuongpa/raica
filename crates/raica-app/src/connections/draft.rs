@@ -1,4 +1,4 @@
-use raica_domain::{ConnectionId, ConnectionProfile, Engine, Environment, SslMode};
+use raica_domain::{ConnectionId, ConnectionProfile, Engine, Environment, PasswordUpdate, SslMode};
 
 pub const DEFAULT_HOST: &str = "localhost";
 
@@ -15,6 +15,7 @@ pub struct ProfileDraft {
     pub engine: Engine,
     pub ssl: Option<SslMode>,
     pub ssl_root_cert: String,
+    pub ask_password: bool,
     pub environment: Environment,
     pub read_only: bool,
     pub show_all_databases: bool,
@@ -72,6 +73,7 @@ impl ProfileDraft {
             } else {
                 String::new()
             },
+            ask_password: networked && self.ask_password,
             environment: self.environment,
             read_only: self.read_only,
             show_all_databases: self.show_all_databases && self.engine == Engine::Postgres,
@@ -79,11 +81,32 @@ impl ProfileDraft {
     }
 }
 
+pub fn password_update(
+    ask_every_time: bool,
+    stored: Option<&Option<String>>,
+    typed: &str,
+) -> PasswordUpdate {
+    if ask_every_time {
+        return PasswordUpdate::Clear;
+    }
+    let unchanged = match stored {
+        Some(stored) => stored.as_deref().unwrap_or_default() == typed,
+        None => typed.is_empty(),
+    };
+    if unchanged {
+        PasswordUpdate::Keep
+    } else if typed.is_empty() {
+        PasswordUpdate::Clear
+    } else {
+        PasswordUpdate::Set(typed.into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use raica_domain::{Engine, SslMode};
+    use raica_domain::{Engine, PasswordUpdate, SslMode};
 
-    use super::{DraftError, ProfileDraft};
+    use super::{DraftError, ProfileDraft, password_update};
 
     fn networked(host: &str) -> ProfileDraft {
         ProfileDraft {
@@ -132,5 +155,36 @@ mod tests {
         let profile = draft.build().unwrap();
         assert_eq!(profile.host, "localhost");
         assert_eq!(profile.name, "localhost/app");
+    }
+
+    #[test]
+    fn a_password_the_user_did_not_touch_is_never_removed() {
+        let stored = Some("kept".to_string());
+        let none = None;
+        assert_eq!(password_update(false, None, ""), PasswordUpdate::Keep);
+        assert_eq!(
+            password_update(false, Some(&stored), "kept"),
+            PasswordUpdate::Keep
+        );
+        assert_eq!(
+            password_update(false, Some(&none), ""),
+            PasswordUpdate::Keep
+        );
+        assert_eq!(
+            password_update(false, Some(&stored), ""),
+            PasswordUpdate::Clear
+        );
+        assert_eq!(
+            password_update(false, None, "typed"),
+            PasswordUpdate::Set("typed".into())
+        );
+        assert_eq!(
+            password_update(false, Some(&stored), "typed"),
+            PasswordUpdate::Set("typed".into())
+        );
+        assert_eq!(
+            password_update(true, Some(&stored), "kept"),
+            PasswordUpdate::Clear
+        );
     }
 }

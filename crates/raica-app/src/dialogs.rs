@@ -55,7 +55,7 @@ fn preview(statements: &[String], cx: &App) -> impl IntoElement + use<> {
         })
 }
 
-fn target_line(target: &Target) -> impl IntoElement + use<> {
+pub fn target_line(target: &Target) -> impl IntoElement + use<> {
     div()
         .flex()
         .items_center()

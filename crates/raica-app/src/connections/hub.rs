@@ -8,8 +8,8 @@ use futures::{
 };
 use gpui::{App, Context, EventEmitter, Task};
 use raica_domain::{
-    ConnectionId, ConnectionProfile, Engine, Error, HistoryEntry, Refusal, Result, Session,
-    SessionState, TableRef, TableStructure, Transport,
+    ConnectionId, ConnectionProfile, Engine, Error, HistoryEntry, PasswordHome, PasswordUpdate,
+    Refusal, Result, Session, SessionState, TableRef, TableStructure, Transport,
 };
 
 use crate::{connections::Catalog, services::Services};
@@ -31,6 +31,18 @@ pub enum LinkState {
 pub enum HubEvent {
     Connected(SessionKey),
     Failed(SessionKey),
+    PasswordNeeded(ConnectionId),
+}
+
+#[derive(Clone, Debug)]
+pub enum PasswordNeed {
+    EveryTime,
+    Unreachable(Error),
+}
+
+struct Asking {
+    need: PasswordNeed,
+    waiting: Vec<oneshot::Sender<Option<String>>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -58,6 +70,8 @@ pub struct ConnectionHub {
     profiles: Vec<ConnectionProfile>,
     links: HashMap<SessionKey, Link>,
     catalogs: HashMap<SessionKey, Catalog>,
+    asking: HashMap<ConnectionId, Asking>,
+    given: HashMap<ConnectionId, String>,
     attempts: u64,
     pub load_error: Option<Error>,
 }
@@ -71,6 +85,8 @@ impl ConnectionHub {
             profiles: Vec::new(),
             links: HashMap::new(),
             catalogs: HashMap::new(),
+            asking: HashMap::new(),
+            given: HashMap::new(),
             attempts: 0,
             load_error: None,
         }
@@ -217,9 +233,41 @@ impl ConnectionHub {
         self.attempts += 1;
         let attempt = self.attempts;
 
-        let attempt_connect = cx.background_executor().spawn(async move {
-            let password = store.password(profile.id)?;
-            driver.connect(&profile, password.as_deref()).await
+        let id = profile.id;
+        let given = self.given.get(&id).cloned();
+        let attempt_connect = cx.spawn(async move |this, cx| {
+            let password = match given {
+                Some(password) => Some(password),
+                None => {
+                    let stored = if profile.ask_password {
+                        Err(PasswordNeed::EveryTime)
+                    } else {
+                        let loaded = cx
+                            .background_executor()
+                            .spawn(async move { store.password(id) })
+                            .await;
+                        match loaded {
+                            Ok(password) => Ok(password),
+                            Err(error @ Error::Refused(Refusal::KeyringUnreachable(_))) => {
+                                Err(PasswordNeed::Unreachable(error))
+                            }
+                            Err(error) => return Err(error),
+                        }
+                    };
+                    match stored {
+                        Ok(password) => password,
+                        Err(need) => {
+                            let answer = this
+                                .update(cx, |hub, cx| hub.ask_password(id, need, cx))
+                                .map_err(|_| Error::Cancelled)?;
+                            Some(answer.await.ok().flatten().ok_or(Error::Cancelled)?)
+                        }
+                    }
+                }
+            };
+            cx.background_executor()
+                .spawn(async move { driver.connect(&profile, password.as_deref()).await })
+                .await
         });
         let settled = key.clone();
         let task = cx
@@ -262,12 +310,63 @@ impl ConnectionHub {
                 self.load_catalog(key.clone(), session.clone(), cx);
                 cx.emit(HubEvent::Connected(key));
             }
-            Err(error) => {
-                self.links.insert(key.clone(), Link::Failed(error.clone()));
-                if *error != Error::Cancelled {
-                    cx.emit(HubEvent::Failed(key));
-                }
+            Err(Error::Cancelled) => {
+                self.links.remove(&key);
             }
+            Err(error) => {
+                self.given.remove(&key.connection);
+                self.links.insert(key.clone(), Link::Failed(error.clone()));
+                cx.emit(HubEvent::Failed(key));
+            }
+        }
+        cx.notify();
+    }
+
+    fn ask_password(
+        &mut self,
+        connection: ConnectionId,
+        need: PasswordNeed,
+        cx: &mut Context<Self>,
+    ) -> oneshot::Receiver<Option<String>> {
+        let (sender, receiver) = oneshot::channel();
+        let first = !self.asking.contains_key(&connection);
+        self.asking
+            .entry(connection)
+            .or_insert_with(|| Asking {
+                need,
+                waiting: Vec::new(),
+            })
+            .waiting
+            .push(sender);
+        if first {
+            cx.emit(HubEvent::PasswordNeeded(connection));
+        }
+        receiver
+    }
+
+    pub fn password_need(&self, connection: ConnectionId) -> Option<&PasswordNeed> {
+        self.asking.get(&connection).map(|asking| &asking.need)
+    }
+
+    pub fn answer_password(
+        &mut self,
+        connection: ConnectionId,
+        password: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(asking) = self.asking.remove(&connection) else {
+            return;
+        };
+        match &password {
+            Some(password) => {
+                self.given.insert(connection, password.clone());
+            }
+            None => {
+                self.given.remove(&connection);
+            }
+        }
+        for waiting in asking.waiting {
+            waiting.send(password.clone()).ok();
         }
         cx.notify();
     }
@@ -295,6 +394,7 @@ impl ConnectionHub {
             }
         }
         self.catalogs.retain(|key, _| key.connection != id);
+        self.given.remove(&id);
         cx.notify();
     }
 
@@ -455,7 +555,7 @@ impl ConnectionHub {
     pub fn save_profile(
         &mut self,
         profile: ConnectionProfile,
-        password: Option<String>,
+        password: PasswordUpdate,
         reconnect: bool,
         cx: &mut Context<Self>,
     ) -> Task<Result<()>> {
@@ -463,7 +563,7 @@ impl ConnectionHub {
         let id = profile.id;
         let write = cx
             .background_executor()
-            .spawn(async move { store.save(&profile, password.as_deref()) });
+            .spawn(async move { store.save(&profile, &password) });
         cx.spawn(async move |this, cx| {
             write.await?;
             let reload = this.update(cx, |hub, cx| {
@@ -502,6 +602,12 @@ impl ConnectionHub {
         let store = self.services.profiles.clone();
         cx.background_executor()
             .spawn(async move { store.password(id) })
+    }
+
+    pub fn password_home(&self, cx: &App) -> Task<Result<PasswordHome>> {
+        let store = self.services.profiles.clone();
+        cx.background_executor()
+            .spawn(async move { store.password_home() })
     }
 
     pub fn test(

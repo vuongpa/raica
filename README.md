@@ -65,7 +65,22 @@ The TLS tests need a PostgreSQL and a MySQL server with certificates from a thro
 
 A new connection to a host other than this machine starts at `require`. The status bar shows what the open connection actually got: not encrypted, encrypted but not verified, or verified. Client certificates are not supported.
 
-Connections are stored in `~/.config/raica`. Passwords are in `secrets.json` with mode 0600, not in the system keyring.
+The keyring code has its own test, which starts a private D-Bus and `gnome-keyring-daemon` in a temporary directory and never touches your keyring:
+
+```bash
+./scripts/keyring-test.sh
+```
+
+## Passwords
+
+Connections are stored in `~/.config/raica`. Passwords go into the system keyring: a lasting Secret Service collection on Linux, one Keychain item on macOS. A connection can also be set to ask every time, which saves nothing.
+
+- On a computer without a keyring, passwords are kept in `secrets.json`, readable only by your account, and the connection dialog says so.
+- A keyring that is only unavailable for the moment (locked, or its service stopped) is not treated as missing: you are asked for the password and nothing is written to a file.
+
+### Upgrading from 0.2
+
+On the first launch the passwords in `secrets.json` are moved into the keyring and the file is renamed to `secrets.json.bak`. The backup is removed by a later launch that can read every password back. Going back to 0.2 means typing the passwords again.
 
 ## Shortcuts
 

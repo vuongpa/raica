@@ -75,11 +75,26 @@ impl DriverRegistry {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PasswordUpdate {
+    Keep,
+    Set(String),
+    Clear,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasswordHome {
+    Keyring,
+    File,
+    Unreachable,
+}
+
 pub trait ProfileStore: Send + Sync {
     fn profiles(&self) -> Result<Vec<ConnectionProfile>>;
-    fn save(&self, profile: &ConnectionProfile, password: Option<&str>) -> Result<()>;
+    fn save(&self, profile: &ConnectionProfile, password: &PasswordUpdate) -> Result<()>;
     fn delete(&self, id: ConnectionId) -> Result<()>;
     fn password(&self, id: ConnectionId) -> Result<Option<String>>;
+    fn password_home(&self) -> Result<PasswordHome>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
