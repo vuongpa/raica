@@ -56,6 +56,58 @@ pub(crate) fn gate(comment: &str, engine: Engine) -> Option<Gate> {
     }
 }
 
+pub(crate) fn readings(script: &str, engine: Engine) -> Vec<String> {
+    let mut gated: Vec<(u32, Range<usize>, [Range<usize>; 2])> = Vec::new();
+    let mut open = None;
+    for token in scan(script, engine) {
+        if token.kind != Kind::Comment {
+            continue;
+        }
+        let Range { start, end } = token.range.clone();
+        match gate(&script[token.range.clone()], engine) {
+            Some(Gate::Opens(version)) => open = Some((version, token.range)),
+            Some(Gate::Closes) => {
+                if let Some((version, opener)) = open.take() {
+                    gated.push((version, opener.start..end, [opener, token.range]));
+                }
+            }
+            Some(Gate::MariaDb(version)) => {
+                let text = &script[token.range.clone()];
+                let digits = text[4..].chars().take_while(char::is_ascii_digit).count();
+                let closer = if text.ends_with("*/") { 2 } else { 0 };
+                let delimiters = [start..start + 4 + digits, end - closer..end];
+                gated.push((version, token.range, delimiters));
+            }
+            None => {}
+        }
+    }
+    if let Some((version, opener)) = open {
+        let whole = opener.start..script.len();
+        gated.push((version, whole, [opener, script.len()..script.len()]));
+    }
+    let mut versions: Vec<u32> = gated.iter().map(|(version, ..)| *version).collect();
+    versions.push(0);
+    versions.sort_unstable();
+    versions.dedup();
+    versions
+        .into_iter()
+        .map(|newest| {
+            let mut reading = script.to_string();
+            for (version, whole, delimiters) in &gated {
+                let hidden = if *version > newest {
+                    std::slice::from_ref(whole)
+                } else {
+                    delimiters.as_slice()
+                };
+                for range in hidden {
+                    reading.replace_range(range.clone(), &" ".repeat(range.len()));
+                }
+            }
+            reading
+        })
+        .collect()
+}
+
 struct Lexer<'a> {
     script: &'a str,
     engine: Engine,

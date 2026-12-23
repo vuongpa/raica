@@ -1,6 +1,9 @@
 use std::ops::Range;
 
-use super::lex::{Gate, Kind, Token, gate, scan};
+use super::{
+    effect::{Effect, effect_of},
+    lex::{Gate, Kind, Token, gate, scan},
+};
 use crate::Engine;
 
 pub fn statements(script: &str, engine: Engine) -> Vec<Range<usize>> {
@@ -66,6 +69,7 @@ fn significant(script: &str, engine: Engine) -> Vec<Significant> {
                 }
                 continue;
             }
+            Some(Gate::MariaDb(_)) if effect_of(text, engine) != Effect::Read => {}
             _ if token.kind == Kind::Comment => continue,
             _ => {}
         }
@@ -245,6 +249,11 @@ mod tests {
                 "set x = 1 /*!99999 , y = 2 */;",
                 vec!["set x = 1 /*!99999 , y = 2 */"],
             ),
+            (
+                "select 1;\n/*M! delete from t */;",
+                vec!["select 1", "/*M! delete from t */"],
+            ),
+            ("select 1;\n/*M!100616 set @a = 1 */;", vec!["select 1"]),
         ] {
             let found: Vec<&str> = statements(script, Engine::Mysql)
                 .into_iter()

@@ -1,5 +1,5 @@
 use super::{
-    lex::{Kind, tokens},
+    lex::{Kind, readings, tokens},
     split::statements,
 };
 use crate::Engine;
@@ -12,9 +12,13 @@ pub enum Risk {
 }
 
 pub fn risk_of(statement: &str, engine: Engine) -> Risk {
-    statements(statement, engine)
-        .into_iter()
-        .map(|range| Analysis::new(&statement[range], engine).classify(0))
+    readings(statement, engine)
+        .iter()
+        .flat_map(|reading| {
+            statements(reading, engine)
+                .into_iter()
+                .map(move |range| Analysis::new(&reading[range], engine).classify(0))
+        })
         .max()
         .unwrap_or(Risk::Read)
 }
@@ -355,6 +359,32 @@ mod tests {
         check(Risk::Destructive, Engine::Postgres, &[statement]);
         check(Risk::Read, Engine::Mysql, &[statement]);
         check(Risk::Read, Engine::Sqlite, &[statement]);
+    }
+
+    #[test]
+    fn code_a_mysql_server_may_skip_is_read_both_ways() {
+        check(
+            Risk::Destructive,
+            Engine::Mysql,
+            &[
+                "delete from t /*!99999 where id = 1 */",
+                "delete from t /*M! where id = 1 */",
+                "/*!99999 select */ delete from t",
+                "/*!99999 select */ /*!1 delete from t */",
+                "/*M! delete from t */",
+                "select 1; /*M!100100 delete from t */",
+            ],
+        );
+        check(
+            Risk::Read,
+            Engine::Mysql,
+            &[
+                "/*!40101 set @old = @@sql_mode */",
+                "/*M!100616 set @old = @@sql_mode */",
+                "select /*!40001 sql_no_cache */ * from t",
+                "select '/*!99999 delete from t */'",
+            ],
+        );
     }
 
     #[test]

@@ -1,12 +1,12 @@
 use super::{
     effect::{Effect, effect_of},
     hazard::Reader,
-    lex::{Kind, tokens},
+    lex::{Kind, readings, tokens},
     split::statements,
 };
 use crate::{Engine, TableRef};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Safety {
     Read,
     Reversible,
@@ -57,6 +57,14 @@ fn words(statement: &str, engine: Engine) -> Vec<String> {
 }
 
 pub fn safety_of(statement: &str, engine: Engine) -> Safety {
+    readings(statement, engine)
+        .iter()
+        .map(|reading| safety_as(reading, engine))
+        .max()
+        .unwrap_or(Safety::Read)
+}
+
+fn safety_as(statement: &str, engine: Engine) -> Safety {
     let words = words(statement, engine);
     let head = words.first().map(String::as_str).unwrap_or_default();
     let has = |wanted: &str| words.iter().any(|word| word == wanted);

@@ -488,6 +488,21 @@ fn postgres_code_after_a_carriage_return_is_guarded() {
 }
 
 #[test]
+fn mysql_code_a_server_may_skip_does_not_hide_a_write() {
+    let bench = Bench::new(Engine::Mysql);
+    for hidden in [
+        "/*!99999 select */ delete from {s}.child",
+        "/*!99999 rollback */ delete from {s}.child",
+        "/*M! select */ delete from {s}.child",
+    ] {
+        let statement = bench.sql(hidden);
+        let error = block_on(bench.prod.execute(None, &statement, 10)).unwrap_err();
+        assert_eq!(error, Error::Refused(Refusal::NeedsSafeRun), "{hidden:?}");
+    }
+    assert_eq!(bench.children(), 3);
+}
+
+#[test]
 fn mysql_code_the_server_skips_is_not_unwrapped_and_run() {
     let bench = Bench::new(Engine::Mysql);
     let run = bench

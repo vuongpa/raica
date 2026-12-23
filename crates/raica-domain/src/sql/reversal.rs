@@ -302,7 +302,7 @@ impl<'a> Parser<'a> {
 }
 
 pub fn simple_write(statement: &str, engine: Engine) -> Result<SimpleWrite, NoUndo> {
-    if engine == Engine::Mysql && statement.contains("/*!") {
+    if engine == Engine::Mysql && (statement.contains("/*!") || statement.contains("/*M!")) {
         return Err(NoUndo::Statement);
     }
     Parser {

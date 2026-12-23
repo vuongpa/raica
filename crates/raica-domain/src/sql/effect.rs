@@ -1,5 +1,5 @@
 use super::{
-    lex::{Kind, tokens},
+    lex::{Kind, readings, tokens},
     risk::{Risk, risk_of},
 };
 use crate::Engine;
@@ -47,6 +47,18 @@ fn mysql_commits(head: &str, second: Option<&str>) -> bool {
 }
 
 pub fn effect_of(statement: &str, engine: Engine) -> Effect {
+    let found: Vec<Effect> = readings(statement, engine)
+        .iter()
+        .map(|reading| read_as(reading, engine))
+        .collect();
+    match found.as_slice() {
+        [first, rest @ ..] if rest.iter().all(|other| other == first) => *first,
+        _ if found.contains(&Effect::ImplicitCommit) => Effect::ImplicitCommit,
+        _ => Effect::Write,
+    }
+}
+
+fn read_as(statement: &str, engine: Engine) -> Effect {
     let words: Vec<String> = tokens(statement, engine)
         .into_iter()
         .filter(|token| token.kind == Kind::Word)
