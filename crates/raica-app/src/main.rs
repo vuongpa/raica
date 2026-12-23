@@ -12,6 +12,7 @@ mod safe_run;
 mod safety;
 mod services;
 mod sql;
+mod startup;
 mod table;
 mod undo;
 mod workbench;
