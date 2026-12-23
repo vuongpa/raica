@@ -1,4 +1,6 @@
-use raica_domain::{Environment, Error, Refusal, sql::Hazard};
+use raica_domain::{
+    CertificateFault, Environment, Error, Refusal, SslMode, Transport, sql::Hazard,
+};
 
 use super::Strings;
 use crate::{connections::DraftError, export::Folder, grid::Lock, safety::Action};
@@ -90,6 +92,14 @@ impl Strings for Vietnamese {
             Refusal::DuplicateScriptName(name) => format!("Đã có script tên {name}"),
             Refusal::EmptyScriptName => "Tên script không được để trống".into(),
             Refusal::UnknownScript => "Script không còn tồn tại".into(),
+            Refusal::Certificate { host, fault } => format!(
+                "Từ chối chứng chỉ của {host}: {}",
+                self.certificate_fault(fault)
+            ),
+            Refusal::CertificateFile { path, reason } => {
+                format!("Không dùng được file chứng chỉ {path}: {reason}")
+            }
+            Refusal::MissingRootCertificate => "verify-ca cần file chứng chỉ CA".into(),
             Refusal::NewerFile(path) => {
                 format!("{path} do bản Raica mới hơn ghi, được giữ nguyên")
             }
@@ -1076,6 +1086,56 @@ impl Strings for Vietnamese {
         match error {
             DraftError::MissingSqlitePath => "Chưa nhập đường dẫn file SQLite",
             DraftError::InvalidPort => "Port phải là số từ 1 đến 65535",
+            DraftError::MissingRootCertificate => "verify-ca cần file chứng chỉ CA",
         }
+    }
+
+    fn transport(&self, transport: Transport) -> &'static str {
+        match transport {
+            Transport::Plain => "Không mã hoá",
+            Transport::Encrypted => "Mã hoá, chưa xác thực",
+            Transport::Verified => "Đã xác thực",
+        }
+    }
+
+    fn ssl_outcome(&self, mode: SslMode) -> &'static str {
+        match mode {
+            SslMode::Disable => "Không mã hoá",
+            SslMode::Prefer => "Chỉ mã hoá nếu máy chủ hỗ trợ, không xác thực máy chủ",
+            SslMode::Require => "Mã hoá, không xác thực máy chủ",
+            SslMode::VerifyCa => "Kiểm chứng chỉ theo file CA, không kiểm tên máy",
+            SslMode::VerifyFull => "Kiểm cả chuỗi chứng chỉ và tên máy",
+        }
+    }
+
+    fn certificate_fault(&self, fault: &CertificateFault) -> String {
+        match fault {
+            CertificateFault::UnknownIssuer => "không do một CA được tin cậy ký".into(),
+            CertificateFault::NameMismatch => "được cấp cho tên máy khác".into(),
+            CertificateFault::Expired => "đã hết hạn".into(),
+            CertificateFault::NotYetValid => "chưa tới thời gian hiệu lực".into(),
+            CertificateFault::Revoked => "đã bị thu hồi".into(),
+            CertificateFault::Invalid(detail) => detail.clone(),
+        }
+    }
+
+    fn identity_not_verified(&self) -> &'static str {
+        "Chưa xác thực máy chủ"
+    }
+
+    fn connection_not_encrypted(&self) -> &'static str {
+        "Kết nối không mã hoá"
+    }
+
+    fn ca_file(&self) -> &'static str {
+        "File CA"
+    }
+
+    fn ca_file_required(&self) -> &'static str {
+        "File PEM, bắt buộc"
+    }
+
+    fn ca_file_optional(&self) -> &'static str {
+        "File PEM, để trống thì dùng chứng chỉ của hệ điều hành"
     }
 }

@@ -10,16 +10,18 @@ use mysql_async::{
 };
 use raica_domain::{
     ConnectionProfile, Driver, Engine, Error, Outcome, Result, Session, SslMode, TableRef,
-    TableStructure, TableSummary,
+    TableStructure, TableSummary, Transport,
     sql::{Risk, quote_identifier, risk_of, statements},
 };
 
 use crate::{
     link::{Connector, Interrupter, Link, LinkTransaction, Opened},
     session::ManagedSession,
+    tls,
 };
 
 const READ_ONLY_VIOLATION: u16 = 1792;
+const NAME_THAT_TRIPS_THE_SKIP: &str = "NotValidForName";
 
 pub(crate) struct MysqlDriver;
 
@@ -36,7 +38,9 @@ impl Driver for MysqlDriver {
     ) -> Result<Arc<dyn Session>> {
         let connector = MysqlConnector {
             options: options(profile, password),
+            host: profile.host.trim().to_string(),
             ssl: profile.ssl,
+            root_cert: profile.ssl_root_cert.clone(),
         };
         ManagedSession::connect(connector, profile).await
     }
@@ -56,22 +60,49 @@ fn options(profile: &ConnectionProfile, password: Option<&str>) -> OptsBuilder {
 
 struct MysqlConnector {
     options: OptsBuilder,
+    host: String,
     ssl: SslMode,
+    root_cert: String,
 }
 
 impl MysqlConnector {
-    fn encrypted(&self) -> Opts {
-        let ssl = SslOpts::default()
-            .with_danger_accept_invalid_certs(true)
-            .with_danger_skip_domain_validation(true);
-        self.options.clone().ssl_opts(ssl).into()
+    fn tls_options(&self) -> Result<SslOpts> {
+        if !self.ssl.verifies() {
+            return Ok(SslOpts::default()
+                .with_danger_accept_invalid_certs(true)
+                .with_danger_skip_domain_validation(true));
+        }
+        let roots = tls::root_certificates(self.ssl, &self.root_cert)?
+            .into_iter()
+            .map(|certificate| certificate.to_vec().into())
+            .collect();
+        let verified = SslOpts::default()
+            .with_disable_built_in_roots(true)
+            .with_root_certs(roots);
+        Ok(if self.ssl == SslMode::VerifyCa {
+            verified
+                .with_danger_skip_domain_validation(true)
+                .with_danger_tls_hostname_override(Some(NAME_THAT_TRIPS_THE_SKIP))
+        } else {
+            verified
+        })
     }
 
-    async fn dial(&self) -> std::result::Result<(Conn, Opts), MysqlError> {
+    fn transport(&self, options: &Opts) -> Transport {
+        if options.ssl_opts().is_none() {
+            Transport::Plain
+        } else if self.ssl.verifies() {
+            Transport::Verified
+        } else {
+            Transport::Encrypted
+        }
+    }
+
+    async fn dial(&self, tls: Option<SslOpts>) -> std::result::Result<(Conn, Opts), MysqlError> {
         let plain = || Opts::from(self.options.clone());
-        let preferred = match self.ssl {
-            SslMode::Disable => plain(),
-            SslMode::Prefer | SslMode::Require => self.encrypted(),
+        let preferred = match tls {
+            Some(tls) => self.options.clone().ssl_opts(tls).into(),
+            None => plain(),
         };
         match Conn::new(preferred.clone()).await {
             Err(MysqlError::Driver(DriverError::NoClientSslFlagFromServer))
@@ -97,9 +128,17 @@ impl Connector for MysqlConnector {
     }
 
     async fn open(&self) -> Result<Opened> {
-        let failed = |error: MysqlError| Error::Connection(describe(&error));
-        let (mut connection, options) = self.dial().await.map_err(failed)?;
+        let failed = |error: MysqlError| {
+            tls::rejection(&error, &self.host)
+                .unwrap_or_else(|| Error::Connection(describe(&error)))
+        };
+        let tls = match self.ssl {
+            SslMode::Disable => None,
+            _ => Some(self.tls_options()?),
+        };
+        let (mut connection, options) = self.dial(tls).await.map_err(failed)?;
         self.configure(&mut connection).await.map_err(failed)?;
+        let transport = Some(self.transport(&options));
         let interrupter = Arc::new(MysqlInterrupter {
             options,
             thread: connection.id(),
@@ -109,7 +148,11 @@ impl Connector for MysqlConnector {
             read_only: false,
             broken: false,
         });
-        Ok(Opened { link, interrupter })
+        Ok(Opened {
+            link,
+            interrupter,
+            transport,
+        })
     }
 }
 

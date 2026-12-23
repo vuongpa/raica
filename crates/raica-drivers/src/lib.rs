@@ -4,6 +4,7 @@ mod lease;
 mod ledger;
 mod link;
 mod mysql;
+mod paths;
 mod postgres;
 mod runtime;
 mod session;

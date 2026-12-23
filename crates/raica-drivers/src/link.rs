@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use raica_domain::{Engine, Outcome, Result, TableRef, TableStructure, TableSummary};
+use raica_domain::{Engine, Outcome, Result, TableRef, TableStructure, TableSummary, Transport};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LinkTransaction {
@@ -52,6 +52,7 @@ pub(crate) trait Link: Send {
 pub(crate) struct Opened {
     pub link: Box<dyn Link>,
     pub interrupter: Arc<dyn Interrupter>,
+    pub transport: Option<Transport>,
 }
 
 #[async_trait]

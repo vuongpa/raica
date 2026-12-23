@@ -13,7 +13,7 @@ use crate::{
     connections::{
         ConnectionHub, LinkState,
         draft::{DEFAULT_HOST, ProfileDraft},
-        reconnects,
+        reconnects, unverified_risk,
     },
     dialogs::{self, Confirmation},
     i18n::{Message, tr},
@@ -37,6 +37,7 @@ struct ConnectionForm {
     user: Entity<InputState>,
     password: Entity<InputState>,
     database: Entity<InputState>,
+    root_cert: Entity<InputState>,
     status: Status,
     task: Option<Task<()>>,
     awaiting_password: bool,
@@ -145,7 +146,8 @@ impl ConnectionForm {
             Some(profile) => ProfileDraft {
                 id: profile.id,
                 engine: profile.engine,
-                ssl: profile.ssl,
+                ssl: Some(profile.ssl),
+                ssl_root_cert: profile.ssl_root_cert.clone(),
                 environment: profile.environment,
                 read_only: profile.read_only,
                 show_all_databases: profile.show_all_databases,
@@ -171,10 +173,13 @@ impl ConnectionForm {
             .detach();
         }
         let strings = tr(cx);
+        let host = field(window, cx, &draft.host, DEFAULT_HOST);
+        cx.observe(&host, |_, _, cx| cx.notify()).detach();
         Self {
             awaiting_password: existing.is_some(),
             name: field(window, cx, &draft.name, strings.name_placeholder()),
-            host: field(window, cx, &draft.host, DEFAULT_HOST),
+            host,
+            root_cert: field(window, cx, &draft.ssl_root_cert, ""),
             port: field(window, cx, &draft.port, strings.default_port_placeholder()),
             user: field(window, cx, &draft.user, "postgres"),
             database: field(window, cx, &draft.database, strings.database_placeholder()),
@@ -217,6 +222,7 @@ impl ConnectionForm {
         self.draft.port = read(&self.port, cx);
         self.draft.user = read(&self.user, cx);
         self.draft.database = read(&self.database, cx);
+        self.draft.ssl_root_cert = read(&self.root_cert, cx);
         let password = Some(read(&self.password, cx)).filter(|password| !password.is_empty());
         match self.draft.build() {
             Ok(profile) => Some((profile, password)),
@@ -240,9 +246,13 @@ impl ConnectionForm {
             let outcome = check.await;
             this.update(cx, |form, cx| {
                 form.status = match outcome {
-                    Ok(()) => {
-                        Status::Succeeded(Message::text(|strings| strings.connection_succeeded()))
-                    }
+                    Ok(transport) => Status::Succeeded(Message::new(move |strings| {
+                        let done = strings.connection_succeeded();
+                        match transport {
+                            Some(transport) => format!("{done} · {}", strings.transport(transport)),
+                            None => done.into(),
+                        }
+                    })),
                     Err(error) => Status::Failed(Message::error(error)),
                 };
                 cx.notify();
@@ -365,19 +375,18 @@ impl ConnectionForm {
         cx.notify();
     }
 
-    fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn browse(&mut self, target: Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
         let chosen = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
             prompt: None,
         });
-        let database = self.database.clone();
         cx.spawn_in(window, async move |this, cx| match chosen.await {
             Ok(Ok(Some(paths))) => {
                 if let Some(path) = paths.first() {
                     let path = path.display().to_string();
-                    database
+                    target
                         .update_in(cx, |input, window, cx| input.set_value(path, window, cx))
                         .ok();
                 }
@@ -408,9 +417,14 @@ impl Render for ConnectionForm {
             .iter()
             .position(|e| *e == environment)
             .unwrap_or(0);
+        let host = self.host.read(cx).value().to_string();
+        let ssl_mode = self
+            .draft
+            .ssl
+            .unwrap_or_else(|| SslMode::default_for(&host));
         let ssl_index = SslMode::ALL
             .iter()
-            .position(|s| *s == self.draft.ssl)
+            .position(|s| *s == ssl_mode)
             .unwrap_or(0);
 
         let picked = form.clone();
@@ -443,7 +457,8 @@ impl Render for ConnectionForm {
             .selected(ssl_index)
             .on_select(move |index, _, cx| {
                 picked.update(cx, |form, cx| {
-                    form.draft.ssl = SslMode::ALL[index];
+                    form.draft.ssl = Some(SslMode::ALL[index]);
+                    form.status = Status::Idle;
                     cx.notify();
                 });
             });
@@ -477,7 +492,12 @@ impl Render for ConnectionForm {
                     .gap(size::BAR_GAP)
                     .child(div().flex_1().child(TextField::new(&self.database)))
                     .child(Button::new("browse").label(strings.choose_file()).on_click(
-                        move |_, window, cx| picked.update(cx, |form, cx| form.browse(window, cx)),
+                        move |_, window, cx| {
+                            picked.update(cx, |form, cx| {
+                                let target = form.database.clone();
+                                form.browse(target, window, cx)
+                            })
+                        },
                     )),
             );
         }
@@ -498,6 +518,15 @@ impl Render for ConnectionForm {
                             .solid()
                     })),
             );
+        if unverified_risk(engine, environment, &host, ssl_mode) {
+            fields = fields.unlabeled(div().text_color(palette.ink(Tone::Warning)).child(
+                if ssl_mode == SslMode::Disable {
+                    strings.connection_not_encrypted()
+                } else {
+                    strings.identity_not_verified()
+                },
+            ));
+        }
         if engine == Engine::Postgres {
             let picked = form.clone();
             fields = fields.unlabeled(
@@ -526,9 +555,43 @@ impl Render for ConnectionForm {
         );
         let driver = self.tab == 1 && networked;
         let driver_page = driver.then(|| {
-            Form::new()
+            let mut page = Form::new()
                 .label_width(size::FORM_LABEL)
                 .row("SSL", div().flex().child(ssl))
+                .unlabeled(
+                    div()
+                        .when(!ssl_mode.verifies(), |this| {
+                            this.text_color(palette.ink(Tone::Warning))
+                        })
+                        .child(strings.ssl_outcome(ssl_mode)),
+                );
+            if ssl_mode.verifies() {
+                let picked = form.clone();
+                page = page.row(
+                    strings.ca_file(),
+                    div()
+                        .flex()
+                        .w_full()
+                        .gap(size::BAR_GAP)
+                        .child(div().flex_1().child(TextField::new(&self.root_cert)))
+                        .child(
+                            Button::new("browse-ca")
+                                .label(strings.choose_file())
+                                .on_click(move |_, window, cx| {
+                                    picked.update(cx, |form, cx| {
+                                        let target = form.root_cert.clone();
+                                        form.browse(target, window, cx)
+                                    })
+                                }),
+                        ),
+                );
+                page = page.unlabeled(div().child(if ssl_mode == SslMode::VerifyCa {
+                    strings.ca_file_required()
+                } else {
+                    strings.ca_file_optional()
+                }));
+            }
+            page
         });
         let page = div()
             .relative()

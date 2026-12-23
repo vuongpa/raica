@@ -25,7 +25,13 @@ impl Error {
         matches!(
             self,
             Error::Connection(_)
-                | Error::Refused(Refusal::Disconnected | Refusal::ConnectTimeout(_))
+                | Error::Refused(
+                    Refusal::Disconnected
+                        | Refusal::ConnectTimeout(_)
+                        | Refusal::Certificate { .. }
+                        | Refusal::CertificateFile { .. }
+                        | Refusal::MissingRootCertificate
+                )
         )
     }
 }
@@ -76,8 +82,33 @@ pub enum Refusal {
     UnknownScript,
     #[error("{0} was written by a newer Raica, it is left untouched")]
     NewerFile(String),
+    #[error("The certificate of {host} was rejected: {fault}")]
+    Certificate {
+        host: String,
+        fault: CertificateFault,
+    },
+    #[error("Could not use the certificate file {path}: {reason}")]
+    CertificateFile { path: String, reason: String },
+    #[error("verify-ca needs a CA certificate file")]
+    MissingRootCertificate,
     #[error("COPY over STDIN/STDOUT is not supported, run a SELECT and export CSV")]
     ClientCopy,
+}
+
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
+pub enum CertificateFault {
+    #[error("it was not signed by a trusted certificate authority")]
+    UnknownIssuer,
+    #[error("it was issued for a different host name")]
+    NameMismatch,
+    #[error("it has expired")]
+    Expired,
+    #[error("it is not valid yet")]
+    NotYetValid,
+    #[error("it has been revoked")]
+    Revoked,
+    #[error("{0}")]
+    Invalid(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

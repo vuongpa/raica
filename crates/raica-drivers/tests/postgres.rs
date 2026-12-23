@@ -235,7 +235,7 @@ fn reconnects_after_the_server_drops_the_connection() {
 
 #[test]
 fn honours_ssl_modes_and_reports_connection_failures() {
-    for ssl in SslMode::ALL {
+    for ssl in SslMode::ALL.into_iter().filter(|ssl| !ssl.verifies()) {
         let result = connect(&ConnectionProfile { ssl, ..profile() }, PASSWORD);
         match result {
             Ok(session) => assert_eq!(texts(&rows(&session, "select 1"), 0), ["1"]),

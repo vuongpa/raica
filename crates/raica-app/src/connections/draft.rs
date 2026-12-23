@@ -6,13 +6,15 @@ pub const DEFAULT_HOST: &str = "localhost";
 pub enum DraftError {
     MissingSqlitePath,
     InvalidPort,
+    MissingRootCertificate,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct ProfileDraft {
     pub id: ConnectionId,
     pub engine: Engine,
-    pub ssl: SslMode,
+    pub ssl: Option<SslMode>,
+    pub ssl_root_cert: String,
     pub environment: Environment,
     pub read_only: bool,
     pub show_all_databases: bool,
@@ -43,6 +45,11 @@ impl ProfileDraft {
             "" => database.rsplit('/').next().unwrap_or(database).to_string(),
             name => name.to_string(),
         };
+        let ssl = self.ssl.unwrap_or_else(|| SslMode::default_for(host));
+        let ssl_root_cert = self.ssl_root_cert.trim();
+        if networked && ssl == SslMode::VerifyCa && ssl_root_cert.is_empty() {
+            return Err(DraftError::MissingRootCertificate);
+        }
         Ok(ConnectionProfile {
             id: self.id,
             name,
@@ -59,7 +66,12 @@ impl ProfileDraft {
                 String::new()
             },
             database: database.into(),
-            ssl: self.ssl,
+            ssl: if networked { ssl } else { SslMode::Prefer },
+            ssl_root_cert: if networked && ssl.verifies() {
+                ssl_root_cert.into()
+            } else {
+                String::new()
+            },
             environment: self.environment,
             read_only: self.read_only,
             show_all_databases: self.show_all_databases && self.engine == Engine::Postgres,
@@ -69,9 +81,46 @@ impl ProfileDraft {
 
 #[cfg(test)]
 mod tests {
-    use raica_domain::Engine;
+    use raica_domain::{Engine, SslMode};
 
-    use super::ProfileDraft;
+    use super::{DraftError, ProfileDraft};
+
+    fn networked(host: &str) -> ProfileDraft {
+        ProfileDraft {
+            engine: Engine::Postgres,
+            host: host.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_new_remote_connection_asks_for_tls_unless_told_otherwise() {
+        assert_eq!(networked("").build().unwrap().ssl, SslMode::Prefer);
+        assert_eq!(
+            networked("db.internal").build().unwrap().ssl,
+            SslMode::Require
+        );
+        let chosen = ProfileDraft {
+            ssl: Some(SslMode::Disable),
+            ..networked("db.internal")
+        };
+        assert_eq!(chosen.build().unwrap().ssl, SslMode::Disable);
+    }
+
+    #[test]
+    fn verify_ca_cannot_be_saved_without_an_authority_file() {
+        let mut draft = ProfileDraft {
+            ssl: Some(SslMode::VerifyCa),
+            ssl_root_cert: "  ".into(),
+            ..networked("db.internal")
+        };
+        assert_eq!(draft.build(), Err(DraftError::MissingRootCertificate));
+        draft.ssl_root_cert = " /etc/ca.pem ".into();
+        assert_eq!(draft.build().unwrap().ssl_root_cert, "/etc/ca.pem");
+        draft.ssl = Some(SslMode::VerifyFull);
+        draft.ssl_root_cert = String::new();
+        assert!(draft.build().is_ok());
+    }
 
     #[test]
     fn an_untouched_host_means_localhost() {

@@ -246,7 +246,7 @@ fn reconnects_after_the_server_drops_the_connection() {
 
 #[test]
 fn honours_ssl_modes_and_reports_connection_failures() {
-    for ssl in SslMode::ALL {
+    for ssl in SslMode::ALL.into_iter().filter(|ssl| !ssl.verifies()) {
         let session = connect(&ConnectionProfile { ssl, ..profile() }, PASSWORD)
             .unwrap_or_else(|error| panic!("{ssl:?}: {error}"));
         let cipher = rows(&session, "show session status like 'Ssl_cipher'");

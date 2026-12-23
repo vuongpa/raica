@@ -5,7 +5,9 @@ mod vietnamese;
 pub use message::Message;
 
 use gpui::{App, Context, Global, Subscription, Window};
-use raica_domain::{Environment, Error, Language, Refusal, sql::Hazard};
+use raica_domain::{
+    CertificateFault, Environment, Error, Language, Refusal, SslMode, Transport, sql::Hazard,
+};
 use raica_ui::{Labels, set_labels};
 
 use crate::{
@@ -205,6 +207,14 @@ pub trait Strings: Sync {
     fn driver_properties(&self) -> &'static str;
     fn environment_name(&self, environment: Environment) -> &'static str;
     fn draft_error(&self, error: DraftError) -> &'static str;
+    fn transport(&self, transport: Transport) -> &'static str;
+    fn ssl_outcome(&self, mode: SslMode) -> &'static str;
+    fn certificate_fault(&self, fault: &CertificateFault) -> String;
+    fn identity_not_verified(&self) -> &'static str;
+    fn connection_not_encrypted(&self) -> &'static str;
+    fn ca_file(&self) -> &'static str;
+    fn ca_file_required(&self) -> &'static str;
+    fn ca_file_optional(&self) -> &'static str;
     fn undo(&self) -> &'static str;
     fn redo(&self) -> &'static str;
     fn minimize(&self) -> &'static str;

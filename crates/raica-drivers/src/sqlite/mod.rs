@@ -12,6 +12,7 @@ use tokio::task::block_in_place;
 
 use crate::{
     link::{Connector, Interrupter, Link, LinkTransaction, Opened},
+    paths::expand_home,
     session::ManagedSession,
 };
 
@@ -34,13 +35,6 @@ impl Driver for SqliteDriver {
             path: expand_home(profile.database.trim()),
         };
         ManagedSession::connect(connector, profile).await
-    }
-}
-
-fn expand_home(path: &str) -> String {
-    match (path.strip_prefix("~/"), std::env::var("HOME")) {
-        (Some(rest), Ok(home)) => format!("{home}/{rest}"),
-        _ => path.to_string(),
     }
 }
 
@@ -75,7 +69,11 @@ impl Connector for SqliteConnector {
             connection,
             read_only: false,
         });
-        Ok(Opened { link, interrupter })
+        Ok(Opened {
+            link,
+            interrupter,
+            transport: None,
+        })
     }
 }
 

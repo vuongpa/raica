@@ -1,5 +1,5 @@
 use gpui::SharedString;
-use raica_domain::{ConnectionProfile, Engine, Environment};
+use raica_domain::{ConnectionProfile, Engine, Environment, SslMode};
 
 #[derive(Clone)]
 pub struct Target {
@@ -24,6 +24,13 @@ pub fn reconnects(old: &ConnectionProfile, new: &ConnectionProfile) -> bool {
         ..old.clone()
     };
     renamed != *new
+}
+
+pub fn unverified_risk(engine: Engine, environment: Environment, host: &str, ssl: SslMode) -> bool {
+    engine != Engine::Sqlite
+        && matches!(environment, Environment::Staging | Environment::Prod)
+        && !host.trim().starts_with('/')
+        && !ssl.verifies()
 }
 
 pub fn endpoint(profile: &ConnectionProfile) -> String {

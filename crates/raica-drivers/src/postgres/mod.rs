@@ -2,12 +2,18 @@ mod catalog;
 mod error;
 mod rows;
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use async_trait::async_trait;
 use raica_domain::{
     ConnectionProfile, Driver, Engine, Error, Outcome, Refusal, Result, Session, SslMode, TableRef,
-    TableStructure, TableSummary,
+    TableStructure, TableSummary, Transport,
     sql::{Risk, quote_identifier, risk_of, statements},
 };
 use tokio_postgres::{CancelToken, Client, Config, config, error::SqlState};
@@ -36,6 +42,9 @@ impl Driver for PostgresDriver {
     ) -> Result<Arc<dyn Session>> {
         let connector = PostgresConnector {
             config: configuration(profile, password),
+            host: profile.host.trim().to_string(),
+            ssl: profile.ssl,
+            root_cert: profile.ssl_root_cert.clone(),
             show_all_databases: profile.show_all_databases,
         };
         ManagedSession::connect(connector, profile).await
@@ -59,7 +68,7 @@ fn configuration(profile: &ConnectionProfile, password: Option<&str>) -> Config 
         .ssl_mode(match profile.ssl {
             SslMode::Disable => config::SslMode::Disable,
             SslMode::Prefer => config::SslMode::Prefer,
-            SslMode::Require => config::SslMode::Require,
+            SslMode::Require | SslMode::VerifyCa | SslMode::VerifyFull => config::SslMode::Require,
         });
     if let Some(password) = password {
         config.password(password);
@@ -69,7 +78,24 @@ fn configuration(profile: &ConnectionProfile, password: Option<&str>) -> Config 
 
 struct PostgresConnector {
     config: Config,
+    host: String,
+    ssl: SslMode,
+    root_cert: String,
     show_all_databases: bool,
+}
+
+impl PostgresConnector {
+    fn transport(&self, encrypted: bool) -> Option<Transport> {
+        if self.host.starts_with('/') {
+            None
+        } else if !encrypted {
+            Some(Transport::Plain)
+        } else if self.ssl.verifies() {
+            Some(Transport::Verified)
+        } else {
+            Some(Transport::Encrypted)
+        }
+    }
 }
 
 #[async_trait]
@@ -79,14 +105,15 @@ impl Connector for PostgresConnector {
     }
 
     async fn open(&self) -> Result<Opened> {
-        let tls = MakeRustlsConnect::new(
-            tls::encrypt_only().map_err(|error| Error::Connection(error.to_string()))?,
-        );
-        let (client, connection) = self
-            .config
-            .connect(tls.clone())
-            .await
-            .map_err(error::connection)?;
+        let handshake = Arc::new(AtomicBool::new(false));
+        let tls = MakeRustlsConnect::new(tls::client_config(
+            self.ssl,
+            &self.root_cert,
+            handshake.clone(),
+        )?);
+        let (client, connection) = self.config.connect(tls.clone()).await.map_err(|failed| {
+            tls::rejection(&failed, &self.host).unwrap_or_else(|| error::connection(failed))
+        })?;
         tokio::spawn(connection);
         let interrupter = Arc::new(PostgresInterrupter {
             token: client.cancel_token(),
@@ -97,7 +124,11 @@ impl Connector for PostgresConnector {
             read_only: false,
             show_all_databases: self.show_all_databases,
         });
-        Ok(Opened { link, interrupter })
+        Ok(Opened {
+            link,
+            interrupter,
+            transport: self.transport(handshake.load(Ordering::SeqCst)),
+        })
     }
 }
 

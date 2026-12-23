@@ -4,7 +4,7 @@ use std::{
 };
 
 use raica_domain::{
-    CommitMode, Engine, Error, Outcome, Refusal, Result, TransactionState,
+    CommitMode, Engine, Error, Outcome, Refusal, Result, TransactionState, Transport,
     sql::{Effect, effect_of, statements},
 };
 use tokio::{
@@ -32,6 +32,7 @@ pub(crate) struct Core {
     pub(crate) ledger: Ledger,
     schema: StateMutex<Option<String>>,
     current: StateMutex<Option<String>>,
+    transport: StateMutex<Option<Transport>>,
     link: Mutex<Slot>,
     pub(crate) cancellation: Cancellation,
 }
@@ -51,6 +52,7 @@ impl Core {
             ledger,
             schema: StateMutex::new(None),
             current: StateMutex::new(None),
+            transport: StateMutex::new(None),
             link: Mutex::new(None),
             cancellation: Cancellation::default(),
         }
@@ -95,7 +97,18 @@ impl Core {
         .await
         .map_err(|_| Error::Refused(Refusal::ConnectTimeout(CONNECT_TIMEOUT.as_secs())))??;
         self.cancellation.arm(opened.interrupter);
+        *self
+            .transport
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = opened.transport;
         Ok(opened.link)
+    }
+
+    pub fn transport(&self) -> Option<Transport> {
+        *self
+            .transport
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn schema(&self) -> Option<String> {

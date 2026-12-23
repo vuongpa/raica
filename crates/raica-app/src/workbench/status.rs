@@ -1,7 +1,7 @@
 use gpui::{
     App, Entity, IntoElement, ParentElement as _, Styled as _, div, prelude::FluentBuilder as _,
 };
-use raica_domain::{Engine, TransactionState};
+use raica_domain::{Engine, Environment, TransactionState, Transport};
 use raica_ui::{
     Button, StatusBar,
     theme::{Theme, Tone, size},
@@ -36,6 +36,21 @@ pub fn status_bar(
         Engine::Sqlite => endpoint(profile),
     };
     bar = bar.child(div().child(format!("{} · {place}", profile.engine.label())));
+    if let Some(transport) = state.transport(&key) {
+        let watched = matches!(
+            profile.environment,
+            Environment::Staging | Environment::Prod
+        );
+        let tone = match transport {
+            Transport::Verified => Some(Tone::Success),
+            Transport::Plain | Transport::Encrypted => watched.then_some(Tone::Warning),
+        };
+        bar = bar.child(
+            div()
+                .when_some(tone, |this, tone| this.text_color(theme.ink(tone)))
+                .child(strings.transport(transport)),
+        );
+    }
     let session = state.session_state(&key);
     if session.map_or(profile.read_only, |session| session.read_only) {
         bar = bar.child(

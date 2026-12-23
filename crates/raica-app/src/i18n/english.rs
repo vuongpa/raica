@@ -1,4 +1,6 @@
-use raica_domain::{Environment, Error, Refusal, sql::Hazard};
+use raica_domain::{
+    CertificateFault, Environment, Error, Refusal, SslMode, Transport, sql::Hazard,
+};
 
 use super::Strings;
 use crate::{connections::DraftError, export::Folder, grid::Lock, safety::Action};
@@ -1046,6 +1048,49 @@ impl Strings for English {
         match error {
             DraftError::MissingSqlitePath => "Enter the SQLite file path",
             DraftError::InvalidPort => "Port must be a number from 1 to 65535",
+            DraftError::MissingRootCertificate => "verify-ca needs a CA certificate file",
         }
+    }
+
+    fn transport(&self, transport: Transport) -> &'static str {
+        match transport {
+            Transport::Plain => "Not encrypted",
+            Transport::Encrypted => "Encrypted, not verified",
+            Transport::Verified => "Verified",
+        }
+    }
+
+    fn ssl_outcome(&self, mode: SslMode) -> &'static str {
+        match mode {
+            SslMode::Disable => "Not encrypted",
+            SslMode::Prefer => "Encrypted only if the server offers it, identity not verified",
+            SslMode::Require => "Encrypted, server identity not verified",
+            SslMode::VerifyCa => "Checks the certificate against the CA file, not the host name",
+            SslMode::VerifyFull => "Checks the certificate chain and the host name",
+        }
+    }
+
+    fn certificate_fault(&self, fault: &CertificateFault) -> String {
+        fault.to_string()
+    }
+
+    fn identity_not_verified(&self) -> &'static str {
+        "Server identity not verified"
+    }
+
+    fn connection_not_encrypted(&self) -> &'static str {
+        "Connection not encrypted"
+    }
+
+    fn ca_file(&self) -> &'static str {
+        "CA file"
+    }
+
+    fn ca_file_required(&self) -> &'static str {
+        "PEM file, required"
+    }
+
+    fn ca_file_optional(&self) -> &'static str {
+        "PEM file, empty uses the system certificates"
     }
 }

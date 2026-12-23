@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use raica_domain::{
     Catalog, CommitMode, ConnectionProfile, Engine, Error, Execution, Outcome, PageRequest,
     Refusal, Result, ResultSet, RowChange, Session, SessionState, TableRef, TableStructure,
-    TableSummary, TransactionControl, TransactionState,
+    TableSummary, TransactionControl, TransactionState, Transport,
     sql::{Effect, Risk, count_query, page_query, risk_of, statements},
 };
 
@@ -223,6 +223,10 @@ impl TransactionControl for ManagedSession {
 impl Session for ManagedSession {
     fn engine(&self) -> Engine {
         self.core.engine
+    }
+
+    fn transport(&self) -> Option<Transport> {
+        self.core.transport()
     }
 
     fn current_schema(&self) -> Option<String> {

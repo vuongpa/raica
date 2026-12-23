@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::{
     ConnectionId, ConnectionProfile, Engine, Error, Execution, Language, PageRequest, Result,
     ResultSet, RowChange, SessionState, TableKind, TableRef, TableStructure, TableSummary,
+    Transport,
 };
 
 #[async_trait]
@@ -30,6 +31,7 @@ pub trait TransactionControl: Send + Sync {
 #[async_trait]
 pub trait Session: Catalog + TransactionControl {
     fn engine(&self) -> Engine;
+    fn transport(&self) -> Option<Transport>;
     fn current_schema(&self) -> Option<String>;
     async fn use_schema(&self, schema: &str) -> Result<()>;
     async fn execute(

@@ -9,7 +9,7 @@ use futures::{
 use gpui::{App, Context, EventEmitter, Task};
 use raica_domain::{
     ConnectionId, ConnectionProfile, Engine, Error, HistoryEntry, Refusal, Result, Session,
-    SessionState, TableRef, TableStructure,
+    SessionState, TableRef, TableStructure, Transport,
 };
 
 use crate::{connections::Catalog, services::Services};
@@ -129,6 +129,10 @@ impl ConnectionHub {
 
     pub fn session_state(&self, key: &SessionKey) -> Option<SessionState> {
         self.opened(key).map(|session| session.state())
+    }
+
+    pub fn transport(&self, key: &SessionKey) -> Option<Transport> {
+        self.opened(key).and_then(|session| session.transport())
     }
 
     pub fn catalog(&self, key: &SessionKey) -> Option<&Catalog> {
@@ -505,14 +509,14 @@ impl ConnectionHub {
         profile: ConnectionProfile,
         password: Option<String>,
         cx: &App,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<Option<Transport>>> {
         let driver = self.services.drivers.driver(profile.engine);
         cx.background_executor().spawn(async move {
             let driver =
                 driver.ok_or(Error::Refused(Refusal::UnsupportedEngine(profile.engine)))?;
             let session = driver.connect(&profile, password.as_deref()).await?;
             session.schemas().await?;
-            Ok(())
+            Ok(session.transport())
         })
     }
 

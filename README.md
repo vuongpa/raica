@@ -46,6 +46,25 @@ docker run -d --rm --name raica-pg -e POSTGRES_PASSWORD=raica -e POSTGRES_DB=rai
 docker run -d --rm --name raica-mysql -e MYSQL_ROOT_PASSWORD=raica -e MYSQL_DATABASE=raica -p 127.0.0.1:53306:3306 mysql:8.4
 ```
 
+The TLS tests need a PostgreSQL and a MySQL server with certificates from a throwaway authority, on `127.0.0.1:55434` and `127.0.0.1:53307`. The script generates the certificates under `target/tls-test` and needs Docker and `openssl`:
+
+```bash
+./scripts/tls-servers.sh up
+./scripts/tls-servers.sh down
+```
+
+## TLS
+
+| Mode | What it does |
+|---|---|
+| `disable` | No encryption |
+| `prefer` | Encrypts if the server offers it, otherwise connects in the clear. The server is not verified |
+| `require` | Always encrypts. The server is not verified |
+| `verify-ca` | Checks the certificate against your CA file, not the host name. A CA file is required |
+| `verify-full` | Checks the certificate chain and the host name you typed. Without a CA file, the system certificates are used |
+
+A new connection to a host other than this machine starts at `require`. The status bar shows what the open connection actually got: not encrypted, encrypted but not verified, or verified. Client certificates are not supported.
+
 Connections are stored in `~/.config/raica`. Passwords are in `secrets.json` with mode 0600, not in the system keyring.
 
 ## Shortcuts
