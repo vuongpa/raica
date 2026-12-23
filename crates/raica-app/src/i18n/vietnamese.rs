@@ -273,10 +273,6 @@ impl Strings for Vietnamese {
         "Chọn tất cả"
     }
 
-    fn toggle_theme(&self) -> &'static str {
-        "Đổi giao diện sáng/tối"
-    }
-
     fn language(&self) -> &'static str {
         "Ngôn ngữ"
     }
@@ -1818,5 +1814,21 @@ impl Strings for Vietnamese {
 
     fn file_unwritable(&self, path: &str, error: &str) -> String {
         format!("Không lưu được {path}: {error}")
+    }
+
+    fn theme(&self) -> &'static str {
+        "Giao diện"
+    }
+
+    fn theme_system(&self) -> &'static str {
+        "Theo hệ thống"
+    }
+
+    fn theme_light(&self) -> &'static str {
+        "Sáng"
+    }
+
+    fn theme_dark(&self) -> &'static str {
+        "Tối"
     }
 }

@@ -104,10 +104,6 @@ impl Strings for English {
         "Select all"
     }
 
-    fn toggle_theme(&self) -> &'static str {
-        "Switch light/dark theme"
-    }
-
     fn language(&self) -> &'static str {
         "Language"
     }
@@ -1679,5 +1675,21 @@ impl Strings for English {
 
     fn file_unwritable(&self, path: &str, error: &str) -> String {
         format!("Could not save {path}: {error}")
+    }
+
+    fn theme(&self) -> &'static str {
+        "Theme"
+    }
+
+    fn theme_system(&self) -> &'static str {
+        "System"
+    }
+
+    fn theme_light(&self) -> &'static str {
+        "Light"
+    }
+
+    fn theme_dark(&self) -> &'static str {
+        "Dark"
     }
 }

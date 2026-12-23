@@ -69,7 +69,6 @@ pub trait Strings: Sync {
     fn paste(&self) -> &'static str;
     fn select_all(&self) -> &'static str;
 
-    fn toggle_theme(&self) -> &'static str;
     fn language(&self) -> &'static str;
     fn restore_failed(&self, error: &Error) -> String;
     fn close_dirty_tab_title(&self) -> &'static str;
@@ -425,6 +424,11 @@ pub trait Strings: Sync {
     fn file_not_text(&self, path: &str) -> String;
     fn file_unreadable(&self, path: &str, error: &str) -> String;
     fn file_unwritable(&self, path: &str, error: &str) -> String;
+
+    fn theme(&self) -> &'static str;
+    fn theme_system(&self) -> &'static str;
+    fn theme_light(&self) -> &'static str;
+    fn theme_dark(&self) -> &'static str;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {

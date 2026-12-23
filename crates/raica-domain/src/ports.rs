@@ -293,12 +293,20 @@ pub enum SavedTab {
     },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThemeChoice {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Workspace {
     pub tabs: Vec<SavedTab>,
     pub active: usize,
-    pub dark_theme: bool,
+    pub theme: ThemeChoice,
     pub language: Language,
     pub local_reviewed: bool,
 }

@@ -2,10 +2,10 @@ use gpui::{
     App, ClickEvent, Context, Entity, IntoElement, ParentElement as _, Pixels, Styled as _, Window,
     div,
 };
-use raica_domain::{CommitMode, ConnectionId, Engine, Language, TransactionState};
+use raica_domain::{CommitMode, ConnectionId, Engine, Language, ThemeChoice, TransactionState};
 use raica_ui::{
     Badge, Button, IconName, MenuItem, Select, Separator, TitleBar,
-    theme::{Surface, size},
+    theme::{Appearance, Surface, Theme, size},
 };
 
 use crate::{
@@ -277,6 +277,8 @@ impl Workbench {
         }
         let language = self.language;
         let language_shell = shell.clone();
+        let theme = self.theme;
+        let theme_shell = shell.clone();
         let labelled = |button: Button, label: &'static str| {
             if compact { button } else { button.label(label) }
         };
@@ -359,18 +361,34 @@ impl Workbench {
                             )
                         }),
                 )
-                .child(tool(
-                    &shell,
-                    "theme",
-                    if self.dark {
-                        IconName::Sun
-                    } else {
-                        IconName::Moon
-                    },
-                    strings.toggle_theme(),
-                    true,
-                    |shell, _, cx| shell.toggle_theme(cx),
-                )),
+                .child(
+                    Button::new("theme")
+                        .surface(Surface::Toolbar)
+                        .icon(match Theme::of(cx).appearance {
+                            Appearance::Light => IconName::Sun,
+                            Appearance::Dark => IconName::Moon,
+                        })
+                        .tooltip(strings.theme())
+                        .menu(move |menu, _, cx: &mut App| {
+                            let strings = tr(cx);
+                            [
+                                (ThemeChoice::System, strings.theme_system()),
+                                (ThemeChoice::Light, strings.theme_light()),
+                                (ThemeChoice::Dark, strings.theme_dark()),
+                            ]
+                            .into_iter()
+                            .fold(menu, |menu, (choice, label)| {
+                                let shell = theme_shell.clone();
+                                menu.item(MenuItem::new(label).checked(choice == theme).on_select(
+                                    move |window, cx| {
+                                        shell.update(cx, |shell, cx| {
+                                            shell.set_theme(choice, window, cx)
+                                        })
+                                    },
+                                ))
+                            })
+                        }),
+                ),
         )
     }
 }

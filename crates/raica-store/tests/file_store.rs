@@ -4,8 +4,8 @@ use chrono::{TimeDelta, Utc};
 use raica_domain::{
     Capture, ConnectionId, ConnectionProfile, Error, HistoryEntry, HistoryStore, Language,
     PasswordUpdate, ProfileStore, Refusal, Reversed, SavedTab, ScriptFile, ScriptId, ScriptStore,
-    SshTunnel, TableKind, TableRef, UndoColumn, UndoId, UndoRecord, UndoRow, UndoStore, UndoTable,
-    ValueForm, Workspace, WorkspaceStore,
+    SshTunnel, TableKind, TableRef, ThemeChoice, UndoColumn, UndoId, UndoRecord, UndoRow,
+    UndoStore, UndoTable, ValueForm, Workspace, WorkspaceStore,
 };
 use raica_store::{FileStore, Keyring, KeyringError};
 
@@ -150,7 +150,7 @@ fn round_trips_the_workspace_and_reports_corruption() {
             },
         ],
         active: 0,
-        dark_theme: true,
+        theme: ThemeChoice::Light,
         language: Language::Vietnamese,
         local_reviewed: true,
     };
@@ -162,6 +162,13 @@ fn round_trips_the_workspace_and_reports_corruption() {
     )
     .unwrap();
     assert_eq!(store.load().unwrap().language, Language::English);
+    assert_eq!(store.load().unwrap().theme, ThemeChoice::Dark);
+    fs::write(
+        scratch.0.join("nested/workspace.json"),
+        r#"{"tabs":[],"active":0,"dark_theme":false}"#,
+    )
+    .unwrap();
+    assert_eq!(store.load().unwrap().theme, ThemeChoice::System);
     fs::write(scratch.0.join("nested/connections.json"), "not json").unwrap();
     assert!(store.profiles().is_err());
     assert!(
@@ -192,7 +199,7 @@ fn backs_up_files_of_an_older_version_before_upgrading_them() {
     let profiles = store.profiles().unwrap();
     assert_eq!(profiles[0].name, "old");
     let loaded = store.load().unwrap();
-    assert!(loaded.dark_theme);
+    assert_eq!(loaded.theme, ThemeChoice::Dark);
     assert_eq!(fs::read_to_string(&connections).unwrap(), old_connections);
 
     store.save(&profiles[0], &PasswordUpdate::Keep).unwrap();

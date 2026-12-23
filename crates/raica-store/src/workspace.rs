@@ -1,4 +1,6 @@
-use raica_domain::{ConnectionId, Language, Result, SavedTab, TableKind, TableRef, Workspace};
+use raica_domain::{
+    ConnectionId, Language, Result, SavedTab, TableKind, TableRef, ThemeChoice, Workspace,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -29,6 +31,7 @@ pub(crate) struct StoredWorkspace {
     tabs: Vec<StoredTab>,
     active: usize,
     dark_theme: bool,
+    theme: Option<ThemeChoice>,
     language: Language,
     local_reviewed: bool,
 }
@@ -98,7 +101,11 @@ impl StoredWorkspace {
         Ok(Workspace {
             tabs,
             active: self.active,
-            dark_theme: self.dark_theme,
+            theme: self.theme.unwrap_or(if self.dark_theme {
+                ThemeChoice::Dark
+            } else {
+                ThemeChoice::System
+            }),
             language: self.language,
             local_reviewed: self.local_reviewed,
         })

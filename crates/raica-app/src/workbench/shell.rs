@@ -6,11 +6,11 @@ use std::{
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Subscription,
-    Task, Window, div,
+    Task, Window, WindowAppearance, div,
 };
 use raica_domain::{
     ConnectionId, HistoryEntry, IDLE_WARNING, Language, SavedTab, ScriptId, TableKind, TableRef,
-    Workspace,
+    ThemeChoice, Workspace,
     sql::{TemplateKind, statement_template},
 };
 use raica_ui::{
@@ -46,7 +46,7 @@ pub struct Workbench {
     pub(super) tabs: Vec<WorkTab>,
     pub(super) active: usize,
     selected: Option<ConnectionId>,
-    pub(super) dark: bool,
+    pub(super) theme: ThemeChoice,
     pub(super) language: Language,
     local_reviewed: bool,
     last_view: TableView,
@@ -70,6 +70,9 @@ impl Workbench {
                 cx.notify();
             }),
             cx.observe(&hub, |_, _, cx| cx.notify()),
+            cx.observe_window_appearance(window, |shell, window, cx| {
+                shell.apply_appearance(window, cx)
+            }),
             cx.subscribe_in(&hub, window, |_, hub, event, window, cx| match event {
                 HubEvent::PasswordNeeded(connection) => {
                     open_password_prompt(hub.clone(), *connection, window, cx)
@@ -103,7 +106,7 @@ impl Workbench {
             tabs: Vec::new(),
             active: 0,
             selected: None,
-            dark: false,
+            theme: ThemeChoice::default(),
             language: Language::default(),
             local_reviewed: false,
             last_view: TableView::default(),
@@ -221,8 +224,8 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.dark = workspace.dark_theme;
-        self.apply_appearance(cx);
+        self.theme = workspace.theme;
+        self.apply_appearance(window, cx);
         self.language = workspace.language;
         i18n::apply(self.language, cx);
         self.persisted = workspace.clone();
@@ -268,7 +271,7 @@ impl Workbench {
         Workspace {
             tabs: self.tabs.iter().map(|tab| tab.snapshot(cx)).collect(),
             active: self.active,
-            dark_theme: self.dark,
+            theme: self.theme,
             language: self.language,
             local_reviewed: self.local_reviewed,
         }
@@ -1073,18 +1076,26 @@ impl Workbench {
         self.schedule_persist(cx);
     }
 
-    fn apply_appearance(&self, cx: &mut App) {
-        let appearance = if self.dark {
-            Appearance::Dark
-        } else {
-            Appearance::Light
+    fn apply_appearance(&self, window: &Window, cx: &mut App) {
+        let appearance = match (self.theme, window.appearance()) {
+            (ThemeChoice::Light, _) => Appearance::Light,
+            (ThemeChoice::Dark, _) => Appearance::Dark,
+            (ThemeChoice::System, WindowAppearance::Dark | WindowAppearance::VibrantDark) => {
+                Appearance::Dark
+            }
+            (ThemeChoice::System, _) => Appearance::Light,
         };
         set_appearance(appearance, cx);
     }
 
-    pub(super) fn toggle_theme(&mut self, cx: &mut Context<Self>) {
-        self.dark = !self.dark;
-        self.apply_appearance(cx);
+    pub(super) fn set_theme(
+        &mut self,
+        theme: ThemeChoice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.theme = theme;
+        self.apply_appearance(window, cx);
         self.schedule_persist(cx);
         cx.notify();
     }
