@@ -6,18 +6,18 @@ use gpui::{
     Subscription, WeakEntity, Window, div,
 };
 use raica_domain::{
-    Cell, Column, Engine, ResultSet, RowChange, Sort, TableRef,
+    Cell, Column, Engine, ResultSet, RowChange, Sort, TableRef, pretty_json,
     sql::{FilterOperator, TemplateKind},
     to_csv, to_json, to_markdown, to_sql_insert,
 };
 use raica_ui::{
-    Button, CellPosition, DataTable, DataTableEvent, IconName, InputEvent, Menu, MenuItem, Pane,
-    SidePanel, Split, TextArea, TextareaState,
+    Button, CellPosition, Checkbox, DataTable, DataTableEvent, IconName, InputEvent, Menu,
+    MenuItem, Pane, SidePanel, Split, TextArea, TextareaState,
     theme::{Theme, size},
 };
 
 use crate::{
-    export::Format,
+    export::{self, Format},
     grid::{
         EditAccess, Lock,
         source::{GridSource, RecordSource},
@@ -160,6 +160,9 @@ pub struct DataGrid {
     record_mode: bool,
     panel_open: bool,
     value: Entity<TextareaState>,
+    pretty: Entity<TextareaState>,
+    pretty_of: Option<(SharedString, bool)>,
+    formatted: bool,
     loaded: Option<Loaded>,
     pub insert_target: Option<(Engine, TableRef)>,
     pub narrowing: Narrowing,
@@ -193,6 +196,7 @@ impl DataGrid {
             )
         });
         let value = cx.new(|cx| TextareaState::new(window, cx));
+        let pretty = cx.new(|cx| TextareaState::new(window, cx));
         let subscriptions = vec![
             cx.subscribe_in(&table, window, |grid, _, event, window, cx| {
                 grid.on_table(event, window, cx)
@@ -212,6 +216,9 @@ impl DataGrid {
             record_mode: false,
             panel_open: false,
             value,
+            pretty,
+            pretty_of: None,
+            formatted: false,
             loaded: None,
             insert_target: None,
             narrowing: Narrowing::Off,
@@ -648,7 +655,12 @@ impl DataGrid {
         self.panel_open = true;
         self.loaded = None;
         self.sync_panel(window, cx);
-        self.value.focus_handle(cx).focus(window, cx);
+        let shown = if self.sync_pretty(window, cx) && self.formatted {
+            &self.pretty
+        } else {
+            &self.value
+        };
+        shown.focus_handle(cx).focus(window, cx);
         cx.notify();
     }
 
@@ -987,7 +999,44 @@ impl DataGrid {
         }
     }
 
-    fn value_panel(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn sync_pretty(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let current = self.value.read(cx).value();
+        if let Some((source, formattable)) = &self.pretty_of
+            && *source == current
+        {
+            return *formattable;
+        }
+        let formatted = pretty_json(&current);
+        let formattable = formatted.is_some();
+        self.pretty.update(cx, |pretty, cx| {
+            pretty.set_value(formatted.unwrap_or_default(), window, cx)
+        });
+        self.pretty_of = Some((current, formattable));
+        formattable
+    }
+
+    fn save_value(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = self.loaded.as_ref().and_then(|loaded| loaded.cell) else {
+            return;
+        };
+        let column = &self.source(cx).result.columns[at.column];
+        let text = self.value.read(cx).value().to_string();
+        let extension = if pretty_json(&text).is_some() {
+            "json"
+        } else {
+            "txt"
+        };
+        let name = format!("{}.{extension}", column.name.replace(['/', '\\'], "_"));
+        export::save_value(text, name, window, cx);
+    }
+
+    fn value_panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let formattable = self.sync_pretty(window, cx);
+        let formatted = formattable && self.formatted;
         let strings = tr(cx);
         let loaded = self.loaded.clone();
         let at = loaded.as_ref().and_then(|loaded| loaded.cell);
@@ -1011,6 +1060,15 @@ impl DataGrid {
         let apply = owner.clone();
         let null = owner.clone();
         let copy = owner.clone();
+        let save = owner.clone();
+        let format = owner.clone();
+        let stored = at.and_then(|at| self.source(cx).value(at.row, at.column));
+        let saveable = matches!(stored, Some(Cell::Text(_)));
+        let shown = if formatted {
+            self.pretty.clone()
+        } else {
+            self.value.clone()
+        };
         SidePanel::new("value-panel")
             .segment(strings.value())
             .selected(0)
@@ -1028,11 +1086,24 @@ impl DataGrid {
                     .p(size::PADDING)
                     .child(div().truncate().child(title))
                     .child(
-                        TextArea::new(&self.value)
+                        TextArea::new(&shown)
                             .height(size::VALUE_HEIGHT)
                             .code()
-                            .readonly(locked),
+                            .readonly(locked || formatted),
                     )
+                    .children(formattable.then(|| {
+                        Checkbox::new("value-format")
+                            .label(strings.format_json())
+                            .checked(formatted)
+                            .on_change(move |checked, _, cx| {
+                                format
+                                    .update(cx, |grid, cx| {
+                                        grid.formatted = checked;
+                                        cx.notify();
+                                    })
+                                    .ok();
+                            })
+                    }))
                     .children(note.map(|note| div().text_color(hint).child(note)))
                     .child(
                         div()
@@ -1071,10 +1142,19 @@ impl DataGrid {
                                     .disabled(at.is_none())
                                     .on_click(move |_, _, cx| {
                                         copy.update(cx, |grid, cx| {
-                                            let text = grid.value.read(cx).value().to_string();
+                                            let text = shown.read(cx).value().to_string();
                                             grid.put(text, cx);
                                         })
                                         .ok();
+                                    }),
+                            )
+                            .child(
+                                Button::new("value-save")
+                                    .label(strings.save_to_file())
+                                    .disabled(!saveable)
+                                    .on_click(move |_, window, cx| {
+                                        save.update(cx, |grid, cx| grid.save_value(window, cx))
+                                            .ok();
                                     }),
                             ),
                     ),
@@ -1103,7 +1183,7 @@ impl Render for DataGrid {
                 .pane(
                     Pane::new()
                         .size(size::PANEL_WIDTH)
-                        .child(self.value_panel(cx)),
+                        .child(self.value_panel(window, cx)),
                 )
                 .into_any_element()
         } else {

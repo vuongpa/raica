@@ -1729,4 +1729,20 @@ impl Strings for Vietnamese {
     fn no_results(&self) -> &'static str {
         "Không thấy"
     }
+
+    fn format_json(&self) -> &'static str {
+        "Định dạng JSON"
+    }
+
+    fn save_to_file(&self) -> &'static str {
+        "Lưu…"
+    }
+
+    fn save_value_title(&self) -> &'static str {
+        "Lưu giá trị"
+    }
+
+    fn saved_to(&self, path: &str) -> String {
+        format!("Đã lưu vào {path}")
+    }
 }

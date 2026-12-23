@@ -130,6 +130,58 @@ fn scope_note(strings: &dyn Strings, rows: usize, truncated: bool, unsaved: usiz
     }
 }
 
+pub fn save_value(text: String, name: String, window: &mut Window, cx: &mut App) {
+    let directory = default_directory();
+    let fallback = directory.join(&name).display().to_string();
+    let chosen = cx.prompt_for_new_path(&directory, Some(&name));
+    window
+        .spawn(cx, async move |cx| {
+            let outcome = chosen.await;
+            cx.update(|window, cx| match outcome {
+                Ok(Ok(Some(path))) => write_value(text, path, window, cx),
+                Ok(Ok(None)) => {}
+                _ => {
+                    let title = tr(cx).save_value_title().to_string();
+                    form::open(
+                        title,
+                        String::new(),
+                        None,
+                        fallback,
+                        name,
+                        window,
+                        cx,
+                        move |path, _, window, cx| {
+                            write_value(text.clone(), PathBuf::from(path), window, cx)
+                        },
+                    )
+                }
+            })
+            .ok();
+        })
+        .detach();
+}
+
+fn write_value(text: String, path: PathBuf, window: &mut Window, cx: &mut App) {
+    let target = path.clone();
+    let saved = cx
+        .background_executor()
+        .spawn(async move { std::fs::write(&target, text) });
+    window
+        .spawn(cx, async move |cx| {
+            let outcome = saved.await;
+            cx.update(|window, cx| {
+                let shown = path.display().to_string();
+                let note = match outcome {
+                    Ok(()) => Toast::success(tr(cx).saved_to(&shown)),
+                    Err(error) => Toast::error(tr(cx).export_failed(&shown, &error.to_string())),
+                };
+                window.toast(note, cx);
+            })
+            .ok();
+        })
+        .detach();
+}
+
 pub fn export(
     result: ResultSet,
     format: Format,

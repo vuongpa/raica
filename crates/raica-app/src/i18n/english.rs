@@ -1590,4 +1590,20 @@ impl Strings for English {
     fn no_results(&self) -> &'static str {
         "No results"
     }
+
+    fn format_json(&self) -> &'static str {
+        "Format JSON"
+    }
+
+    fn save_to_file(&self) -> &'static str {
+        "Save…"
+    }
+
+    fn save_value_title(&self) -> &'static str {
+        "Save value"
+    }
+
+    fn saved_to(&self, path: &str) -> String {
+        format!("Saved to {path}")
+    }
 }

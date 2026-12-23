@@ -400,6 +400,11 @@ pub trait Strings: Sync {
     fn previous_match(&self) -> &'static str;
     fn next_match(&self) -> &'static str;
     fn no_results(&self) -> &'static str;
+
+    fn format_json(&self) -> &'static str;
+    fn save_to_file(&self) -> &'static str;
+    fn save_value_title(&self) -> &'static str;
+    fn saved_to(&self, path: &str) -> String;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {
