@@ -1703,4 +1703,8 @@ impl Strings for English {
             None => format!("Count {}", totals.count),
         }
     }
+
+    fn reopen_closed_tab(&self) -> &'static str {
+        "Reopen closed tab"
+    }
 }

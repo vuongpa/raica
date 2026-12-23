@@ -152,6 +152,7 @@ On the first launch the passwords in `secrets.json` are moved into the keyring a
 | `Ctrl+Alt+Shift+K` / `Ctrl+Alt+Shift+R` | Commit / rollback |
 | `Ctrl+H` | Statement history (outside the SQL editor) |
 | `Ctrl+W` or `Ctrl+F4` | Close tab |
+| `Ctrl+Shift+T` | Reopen the last closed tab |
 | `F5` | Refresh |
 | `Esc` | Cancel the running statement or close a dialog |
 

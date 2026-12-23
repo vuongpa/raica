@@ -432,6 +432,8 @@ pub trait Strings: Sync {
     fn theme_dark(&self) -> &'static str;
 
     fn totals(&self, totals: &Totals) -> String;
+
+    fn reopen_closed_tab(&self) -> &'static str;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {

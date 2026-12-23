@@ -40,10 +40,13 @@ use crate::{
 const PERSIST_DELAY: Duration = Duration::from_millis(600);
 const IDLE_CHECK: Duration = Duration::from_secs(1);
 
+const REOPENABLE_TABS: usize = 20;
+
 pub struct Workbench {
     pub(super) hub: Entity<ConnectionHub>,
     navigator: Entity<NavigatorPanel>,
     pub(super) tabs: Vec<WorkTab>,
+    closed: Vec<(usize, SavedTab)>,
     pub(super) active: usize,
     selected: Option<ConnectionId>,
     pub(super) theme: ThemeChoice,
@@ -104,6 +107,7 @@ impl Workbench {
             hub,
             navigator,
             tabs: Vec::new(),
+            closed: Vec::new(),
             active: 0,
             selected: None,
             theme: ThemeChoice::default(),
@@ -232,29 +236,7 @@ impl Workbench {
         self.local_reviewed = workspace.local_reviewed;
         let mut active = 0;
         for (index, saved) in workspace.tabs.into_iter().enumerate() {
-            let connection = match &saved {
-                SavedTab::Script { connection, .. } | SavedTab::Table { connection, .. } => {
-                    *connection
-                }
-            };
-            if self.hub.read(cx).profile(connection).is_none() {
-                continue;
-            }
-            let built = match saved {
-                SavedTab::Script {
-                    database, script, ..
-                } => self.build_sql_tab(script, database, window, cx),
-                SavedTab::Table {
-                    connection,
-                    database,
-                    table,
-                    kind,
-                    filter,
-                } => Some(
-                    self.build_table_tab(connection, database, table, kind, filter, window, cx),
-                ),
-            };
-            if let Some(tab) = built {
+            if let Some(tab) = self.build_saved_tab(saved, window, cx) {
                 if index == workspace.active {
                     active = self.tabs.len();
                 }
@@ -265,6 +247,62 @@ impl Workbench {
             self.activate(active, window, cx);
         }
         cx.notify();
+    }
+
+    fn build_saved_tab(
+        &mut self,
+        saved: SavedTab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<WorkTab> {
+        let connection = match &saved {
+            SavedTab::Script { connection, .. } | SavedTab::Table { connection, .. } => *connection,
+        };
+        self.hub.read(cx).profile(connection)?;
+        match saved {
+            SavedTab::Script {
+                database, script, ..
+            } => self.build_sql_tab(script, database, window, cx),
+            SavedTab::Table {
+                connection,
+                database,
+                table,
+                kind,
+                filter,
+            } => Some(self.build_table_tab(connection, database, table, kind, filter, window, cx)),
+        }
+    }
+
+    fn can_reopen(&self, saved: &SavedTab, cx: &App) -> bool {
+        let hub = self.hub.read(cx);
+        match saved {
+            SavedTab::Script {
+                connection, script, ..
+            } => {
+                hub.profile(*connection).is_some()
+                    && self.tabs.iter().all(|tab| tab.script(cx) != Some(*script))
+                    && hub.services().scripts.script(*script).is_ok()
+            }
+            SavedTab::Table { connection, .. } => hub.profile(*connection).is_some(),
+        }
+    }
+
+    pub(super) fn reopen_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while let Some((index, saved)) = self.closed.pop() {
+            if !self.can_reopen(&saved, cx) {
+                continue;
+            }
+            let Some(tab) = self.build_saved_tab(saved, window, cx) else {
+                continue;
+            };
+            if let Some(previous) = self.tabs.get(self.active) {
+                previous.commit_edit(cx);
+            }
+            let index = index.min(self.tabs.len());
+            self.tabs.insert(index, tab);
+            self.active = usize::MAX;
+            return self.activate(index, window, cx);
+        }
     }
 
     fn workspace(&self, cx: &App) -> Workspace {
@@ -1007,6 +1045,12 @@ impl Workbench {
         if let WorkTab::Sql(sql) = &tab {
             sql.update(cx, |sql, cx| sql.discard_if_empty(cx));
         }
+        let saved = tab.snapshot(cx);
+        if self.can_reopen(&saved, cx) {
+            self.closed.push((index, saved));
+            let excess = self.closed.len().saturating_sub(REOPENABLE_TABS);
+            self.closed.drain(..excess);
+        }
         if index < self.active {
             self.active -= 1;
         }
@@ -1204,6 +1248,18 @@ impl Workbench {
                 close.update(cx, |shell, cx| shell.close_tab(index, window, cx))
             })
             .menu(move |index, items: Menu, _, cx| {
+                let reopening = menu.clone();
+                let items = if menu.read(cx).closed.is_empty() {
+                    items
+                } else {
+                    items.separator().item(
+                        MenuItem::new(tr(cx).reopen_closed_tab())
+                            .shortcut("Ctrl+Shift+T")
+                            .on_select(move |window, cx| {
+                                reopening.update(cx, |shell, cx| shell.reopen_tab(window, cx))
+                            }),
+                    )
+                };
                 let Some(script) = menu.read(cx).tabs.get(index).and_then(|tab| tab.script(cx))
                 else {
                     return items;
@@ -1335,6 +1391,11 @@ impl Render for Workbench {
                     None => {}
                 }
             }))
+            .on_action(
+                cx.listener(|shell, _: &keymap::ReopenTab, window, cx| {
+                    shell.reopen_tab(window, cx)
+                }),
+            )
             .on_action(cx.listener(|shell, _: &keymap::OpenFile, window, cx| {
                 shell.open_sql_file_dialog(window, cx)
             }))

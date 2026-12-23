@@ -1842,4 +1842,8 @@ impl Strings for Vietnamese {
             None => format!("Đếm {}", totals.count),
         }
     }
+
+    fn reopen_closed_tab(&self) -> &'static str {
+        "Mở lại tab vừa đóng"
+    }
 }
