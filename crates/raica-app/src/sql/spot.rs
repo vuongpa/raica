@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use raica_domain::{Error, ErrorAt};
+use raica_domain::{Engine, Error, ErrorAt, sql::script_statements};
 
 use super::plan::Segment;
 
@@ -10,8 +10,10 @@ pub struct Spot {
     pub underline: Option<Range<usize>>,
 }
 
-pub fn spot(script: &str, segment: &Segment, failure: &Error) -> Option<Spot> {
-    if !script.get(segment.start..)?.starts_with(&segment.text) {
+pub fn spot(script: &str, engine: Engine, segment: &Segment, failure: &Error) -> Option<Spot> {
+    if !script.get(segment.start..)?.starts_with(&segment.text)
+        || script_statements(&segment.text, engine).len() > 1
+    {
         return None;
     }
     let first = line_of(script, segment.start);
@@ -71,7 +73,7 @@ fn word_at(text: &str, offset: usize) -> Range<usize> {
 
 #[cfg(test)]
 mod tests {
-    use raica_domain::{Error, ErrorAt};
+    use raica_domain::{Engine, Error, ErrorAt};
 
     use super::{Segment, Spot, spot};
 
@@ -97,7 +99,13 @@ mod tests {
     fn underlines_the_word_the_server_points_at() {
         let segment = second(SCRIPT);
         let offset = segment.text.find("nowhere").unwrap();
-        let found = spot(SCRIPT, &segment, &at(ErrorAt::Offset(offset))).unwrap();
+        let found = spot(
+            SCRIPT,
+            Engine::Postgres,
+            &segment,
+            &at(ErrorAt::Offset(offset)),
+        )
+        .unwrap();
         assert_eq!(found.line, 3);
         assert_eq!(&SCRIPT[found.underline.unwrap()], "nowhere");
     }
@@ -106,14 +114,20 @@ mod tests {
     fn the_end_of_the_statement_marks_its_last_character() {
         let segment = second(SCRIPT);
         let end = segment.text.len();
-        let found = spot(SCRIPT, &segment, &at(ErrorAt::Offset(end))).unwrap();
+        let found = spot(
+            SCRIPT,
+            Engine::Postgres,
+            &segment,
+            &at(ErrorAt::Offset(end)),
+        )
+        .unwrap();
         assert_eq!(&SCRIPT[found.underline.unwrap()], "1");
     }
 
     #[test]
     fn a_line_number_counts_from_the_statement() {
         let segment = second(SCRIPT);
-        let found = spot(SCRIPT, &segment, &at(ErrorAt::Line(2))).unwrap();
+        let found = spot(SCRIPT, Engine::Postgres, &segment, &at(ErrorAt::Line(2))).unwrap();
         assert_eq!(
             found,
             Spot {
@@ -127,6 +141,21 @@ mod tests {
     fn an_edited_statement_is_left_unmarked() {
         let segment = second(SCRIPT);
         let edited = SCRIPT.replace("nowhere", "somewhere");
-        assert_eq!(spot(&edited, &segment, &at(ErrorAt::Offset(0))), None);
+        assert_eq!(
+            spot(&edited, Engine::Postgres, &segment, &at(ErrorAt::Offset(0))),
+            None
+        );
+    }
+
+    #[test]
+    fn a_failure_among_several_statements_run_together_is_left_unmarked() {
+        let script = "update cities set id = 1;\nupdate nowhere set id = 1";
+        let together = Segment {
+            start: 0,
+            text: script.to_string(),
+            cut_before: None,
+        };
+        let failure = at(ErrorAt::Offset("update ".len()));
+        assert_eq!(spot(script, Engine::Postgres, &together, &failure), None);
     }
 }

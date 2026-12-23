@@ -125,7 +125,7 @@ impl SqlTab {
         self.record(statement.clone(), elapsed, error, None, cx);
         let result = result.map_err(|failure| error_in_explained(failure, engine));
         if let Err(failure) = &result
-            && let Some(spot) = spot(&self.content(cx), &segment, failure)
+            && let Some(spot) = spot(&self.content(cx), engine, &segment, failure)
         {
             self.editor.update(cx, |editor, cx| {
                 editor.set_error(Some(spot.line), spot.underline, cx)

@@ -838,7 +838,7 @@ impl SqlTab {
             self.hub.update(cx, |hub, cx| hub.refresh_catalog(&key, cx));
         }
         if let Err(failure) = &result
-            && let Some(spot) = spot(&self.content(cx), &segment, failure)
+            && let Some(spot) = spot(&self.content(cx), engine, &segment, failure)
         {
             self.editor.update(cx, |editor, cx| {
                 editor.set_error(Some(spot.line), spot.underline, cx)
