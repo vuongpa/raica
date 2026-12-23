@@ -3,9 +3,9 @@ use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, sync::Arc};
 use chrono::{TimeDelta, Utc};
 use raica_domain::{
     Capture, ConnectionId, ConnectionProfile, Error, HistoryEntry, HistoryStore, Language,
-    PasswordUpdate, ProfileStore, Refusal, Reversed, SavedTab, ScriptId, ScriptStore, SshTunnel,
-    TableKind, TableRef, UndoColumn, UndoId, UndoRecord, UndoRow, UndoStore, UndoTable, ValueForm,
-    Workspace, WorkspaceStore,
+    PasswordUpdate, ProfileStore, Refusal, Reversed, SavedTab, ScriptFile, ScriptId, ScriptStore,
+    SshTunnel, TableKind, TableRef, UndoColumn, UndoId, UndoRecord, UndoRow, UndoStore, UndoTable,
+    ValueForm, Workspace, WorkspaceStore,
 };
 use raica_store::{FileStore, Keyring, KeyringError};
 
@@ -489,4 +489,41 @@ fn deleting_a_connection_deletes_its_undo_data() {
     store.keep_undo(&stays).unwrap();
     store.delete(gone.connection).unwrap();
     assert_eq!(store.undo_ids().unwrap(), [stays.id]);
+}
+
+#[test]
+fn keeps_the_link_between_a_script_and_its_file() {
+    let scratch = Scratch::new();
+    let store = scratch.open();
+    let connection = ConnectionId::new();
+    let on_disk = |synced: &str| ScriptFile {
+        path: "/work/report.sql".into(),
+        synced: synced.into(),
+    };
+
+    let opened = store
+        .open_script_file(connection, "report", on_disk("\u{feff}select 1;\r\n"))
+        .unwrap();
+    assert_eq!(opened.name, "report");
+    let (info, content) = scratch.open().script(opened.id).unwrap();
+    assert_eq!(content, "select 1;\r\n");
+    let file = info.file.unwrap();
+    assert_eq!(file.encode(&content), file.synced);
+
+    let changed_outside = store
+        .open_script_file(connection, "report", on_disk("select 2;"))
+        .unwrap();
+    assert_eq!(changed_outside.id, opened.id);
+    assert_eq!(store.script(opened.id).unwrap().1, "select 2;");
+
+    store.save_script(opened.id, "select 3;").unwrap();
+    let kept = store
+        .open_script_file(connection, "report", on_disk("select 4;"))
+        .unwrap();
+    assert_eq!(store.script(opened.id).unwrap().1, "select 3;");
+    assert_eq!(kept.file.unwrap().synced, "select 2;");
+
+    let linked = store.link_script(opened.id, on_disk("select 3;")).unwrap();
+    assert_eq!(linked.file.unwrap().synced, "select 3;");
+    assert_eq!(store.scripts(connection).unwrap().len(), 1);
 }

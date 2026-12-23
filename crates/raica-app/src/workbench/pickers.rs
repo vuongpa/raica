@@ -75,6 +75,35 @@ impl Picker {
         cx.notify();
     }
 
+    fn manage(
+        &mut self,
+        position: usize,
+        delete: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Choice::Script(script)) = self
+            .visible
+            .get(position)
+            .map(|index| self.choices[*index].1.clone())
+        else {
+            return;
+        };
+        let shell = self.shell.clone();
+        window.close_dialog(cx);
+        window.defer(cx, move |window, cx| {
+            shell
+                .update(cx, |shell, cx| {
+                    if delete {
+                        shell.delete_script(script.id, window, cx)
+                    } else {
+                        shell.rename_script(script.id, window, cx)
+                    }
+                })
+                .ok();
+        });
+    }
+
     fn open(&mut self, position: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(choice) = self
             .visible
@@ -114,6 +143,26 @@ impl Render for Picker {
                 Choice::Table { kind, .. } if *kind == TableKind::Table => IconName::Table,
                 Choice::Table { .. } => IconName::View,
             };
+            let actions = matches!(choice, Choice::Script(_)).then(|| {
+                let button = |id: &'static str, icon, tooltip: &'static str, delete: bool| {
+                    let entity = entity.clone();
+                    Button::new((id, position))
+                        .icon(icon)
+                        .compact()
+                        .tooltip(tooltip)
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            entity.update(cx, |picker, cx| {
+                                picker.manage(position, delete, window, cx)
+                            })
+                        })
+                };
+                let strings = tr(cx);
+                [
+                    button("rename", IconName::Edit, strings.rename_script(), false),
+                    button("delete", IconName::Trash, strings.delete_script(), true),
+                ]
+            });
             let entity = entity.clone();
             div()
                 .id(("choice", position))
@@ -129,7 +178,8 @@ impl Render for Picker {
                 })
                 .hover(|style| style.bg(theme.palette.cell_range))
                 .child(Icon::new(icon))
-                .child(div().min_w_0().truncate().child(label.clone()))
+                .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+                .children(actions.into_iter().flatten())
                 .on_click(move |_, window, cx| {
                     entity.update(cx, |picker, cx| picker.open(position, window, cx))
                 })
@@ -184,7 +234,24 @@ fn show(
         let Some((shell, connection, database)) = new_script.clone() else {
             return dialog;
         };
-        dialog.footer(
+        let opening = shell.clone();
+        let folder = database.clone();
+        let open_file = Button::new("open-sql-file")
+            .icon(IconName::FolderOpen)
+            .label(tr(cx).open_sql_file())
+            .on_click(move |_, window, cx| {
+                window.close_dialog(cx);
+                let shell = opening.clone();
+                let database = folder.clone();
+                window.defer(cx, move |window, cx| {
+                    shell
+                        .update(cx, |shell, cx| {
+                            shell.choose_sql_file(connection, database, window, cx)
+                        })
+                        .ok();
+                });
+            });
+        dialog.footer_start(open_file).footer(
             Button::new("new-script")
                 .icon(IconName::Plus)
                 .label(tr(cx).new_sql_tab())

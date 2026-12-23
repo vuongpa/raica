@@ -4,7 +4,7 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
-use raica_domain::{ConnectionId, Error, Refusal, Result, ScriptId, ScriptInfo};
+use raica_domain::{ConnectionId, Error, Refusal, Result, ScriptFile, ScriptId, ScriptInfo};
 use serde::{Deserialize, Serialize};
 
 use crate::files::{failure, find_json, remove, write_json};
@@ -17,6 +17,8 @@ struct StoredScript {
     name: String,
     saved_at: DateTime<Utc>,
     content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<ScriptFile>,
 }
 
 impl StoredScript {
@@ -26,6 +28,7 @@ impl StoredScript {
             connection: self.connection,
             name: self.name.clone(),
             saved_at: self.saved_at,
+            file: self.file.clone(),
         }
     }
 }
@@ -56,7 +59,43 @@ impl ScriptFolder {
     }
 
     pub fn create(&self, connection: ConnectionId, content: &str) -> Result<ScriptInfo> {
-        self.add(connection, DEFAULT_NAME, content)
+        self.add(connection, DEFAULT_NAME, content.to_string(), None)
+    }
+
+    pub fn open_file(
+        &self,
+        connection: ConnectionId,
+        name: &str,
+        file: ScriptFile,
+    ) -> Result<ScriptInfo> {
+        let known = self.all()?.into_iter().find(|(_, script)| {
+            script.connection == connection
+                && script
+                    .file
+                    .as_ref()
+                    .is_some_and(|known| known.path == file.path)
+        });
+        let Some((id, mut script)) = known else {
+            let content = file.text().to_string();
+            return self.add(connection, name, content, Some(file));
+        };
+        let untouched = script
+            .file
+            .as_ref()
+            .is_some_and(|known| known.text() == script.content);
+        if !untouched && script.content != file.text() {
+            return Ok(script.info(id));
+        }
+        script.content = file.text().to_string();
+        script.file = Some(file);
+        script.saved_at = Utc::now();
+        self.write(id, &script)
+    }
+
+    pub fn link(&self, id: ScriptId, file: ScriptFile) -> Result<ScriptInfo> {
+        let mut script = self.read(id)?;
+        script.file = Some(file);
+        self.write(id, &script)
     }
 
     pub fn adopt(
@@ -77,7 +116,7 @@ impl ScriptFolder {
         });
         match adopted {
             Some((id, script)) => Ok(script.info(id)),
-            None => self.add(connection, title, content),
+            None => self.add(connection, title, content.to_string(), None),
         }
     }
 
@@ -114,13 +153,20 @@ impl ScriptFolder {
         remove(&self.file(id))
     }
 
-    fn add(&self, connection: ConnectionId, base: &str, content: &str) -> Result<ScriptInfo> {
+    fn add(
+        &self,
+        connection: ConnectionId,
+        base: &str,
+        content: String,
+        file: Option<ScriptFile>,
+    ) -> Result<ScriptInfo> {
         let id = ScriptId::new();
         let script = StoredScript {
             connection,
             name: free_name(&self.taken(connection, id)?, base),
             saved_at: Utc::now(),
-            content: content.to_string(),
+            content,
+            file,
         };
         self.write(id, &script)
     }

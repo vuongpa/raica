@@ -116,10 +116,14 @@ impl Render for ExportForm {
                         }),
                 )
             }))
-            .child(div().child(match &self.every {
-                Some(every) if self.all => every.note.clone().into(),
-                _ => self.note.clone(),
-            }))
+            .children(
+                Some(match &self.every {
+                    Some(every) if self.all => every.note.clone().into(),
+                    _ => self.note.clone(),
+                })
+                .filter(|note| !note.is_empty())
+                .map(|note| div().child(note)),
+            )
             .child(TextField::new(&self.path))
             .children(
                 self.replaces(cx)

@@ -164,7 +164,7 @@ fn tab_menu(
         );
     }
     match &handlers.menu {
-        Some(build) => build(index, menu.separator(), window, cx),
+        Some(build) => build(index, menu, window, cx),
         None => menu,
     }
 }

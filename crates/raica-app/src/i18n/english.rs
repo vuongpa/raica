@@ -1622,4 +1622,62 @@ impl Strings for English {
     fn match_in_rows(&self, at: u64, count: u64, rows: u64) -> String {
         format!("{at}/{count} in {rows} loaded rows")
     }
+
+    fn rename(&self) -> &'static str {
+        "Rename"
+    }
+
+    fn rename_script(&self) -> &'static str {
+        "Rename script"
+    }
+
+    fn delete_script(&self) -> &'static str {
+        "Delete script"
+    }
+
+    fn delete_script_message(&self, name: &str) -> String {
+        format!("Delete {name}? This cannot be undone.")
+    }
+
+    fn delete_script_keeps_file(&self, path: &str) -> String {
+        format!("The file {path} stays on disk.")
+    }
+
+    fn open_sql_file(&self) -> &'static str {
+        "Open SQL file"
+    }
+
+    fn open_file(&self) -> &'static str {
+        "Open"
+    }
+
+    fn save_script_as(&self) -> &'static str {
+        "Save script as file"
+    }
+
+    fn file_changed_title(&self) -> &'static str {
+        "File changed on disk"
+    }
+
+    fn file_changed_message(&self, path: &str) -> String {
+        format!(
+            "{path} was changed outside Raica since it was last opened or saved. Overwrite it with the text in the editor?"
+        )
+    }
+
+    fn file_too_large(&self, path: &str) -> String {
+        format!("{path} is larger than 5 MB and was not opened")
+    }
+
+    fn file_not_text(&self, path: &str) -> String {
+        format!("{path} is not UTF-8 text and was not opened")
+    }
+
+    fn file_unreadable(&self, path: &str, error: &str) -> String {
+        format!("Could not read {path}: {error}")
+    }
+
+    fn file_unwritable(&self, path: &str, error: &str) -> String {
+        format!("Could not save {path}: {error}")
+    }
 }

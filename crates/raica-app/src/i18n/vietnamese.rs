@@ -1761,4 +1761,62 @@ impl Strings for Vietnamese {
     fn match_in_rows(&self, at: u64, count: u64, rows: u64) -> String {
         format!("{at}/{count} trong {rows} dòng đã nạp")
     }
+
+    fn rename(&self) -> &'static str {
+        "Đổi tên"
+    }
+
+    fn rename_script(&self) -> &'static str {
+        "Đổi tên script"
+    }
+
+    fn delete_script(&self) -> &'static str {
+        "Xoá script"
+    }
+
+    fn delete_script_message(&self, name: &str) -> String {
+        format!("Xoá {name}? Không hoàn tác được.")
+    }
+
+    fn delete_script_keeps_file(&self, path: &str) -> String {
+        format!("File {path} vẫn còn trên đĩa.")
+    }
+
+    fn open_sql_file(&self) -> &'static str {
+        "Mở file SQL"
+    }
+
+    fn open_file(&self) -> &'static str {
+        "Mở"
+    }
+
+    fn save_script_as(&self) -> &'static str {
+        "Lưu script thành file"
+    }
+
+    fn file_changed_title(&self) -> &'static str {
+        "File đã đổi trên đĩa"
+    }
+
+    fn file_changed_message(&self, path: &str) -> String {
+        format!(
+            "{path} đã bị sửa ngoài Raica sau lần mở hoặc lưu gần nhất. Ghi đè bằng nội dung trong editor?"
+        )
+    }
+
+    fn file_too_large(&self, path: &str) -> String {
+        format!("{path} lớn hơn 5 MB nên không mở")
+    }
+
+    fn file_not_text(&self, path: &str) -> String {
+        format!("{path} không phải văn bản UTF-8 nên không mở")
+    }
+
+    fn file_unreadable(&self, path: &str, error: &str) -> String {
+        format!("Không đọc được {path}: {error}")
+    }
+
+    fn file_unwritable(&self, path: &str, error: &str) -> String {
+        format!("Không lưu được {path}: {error}")
+    }
 }

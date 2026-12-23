@@ -14,7 +14,7 @@ use gpui::{
 };
 use raica_domain::{
     CommitMode, ConnectionId, Engine, Error, Execution, Outcome, Refusal, Result, SAFE_RUN_HOLD,
-    ScriptId, ScriptInfo, Session, Sort, TableSummary, UndoId, Verdict, Work,
+    ScriptFile, ScriptId, ScriptInfo, Session, Sort, TableSummary, UndoId, Verdict, Work,
     sql::{
         Risk, Route, Safety, can_filter, can_rerun, narrow_filter, repeated_column, result_query,
         risk_of, route, safety_of, script_statements, value_filter,
@@ -25,6 +25,10 @@ use raica_ui::{
     Spinner, Split, Tab, TabStrip, TextField, Toolbar,
     theme::{Surface, Theme, Tone, size},
 };
+
+mod file;
+
+pub use file::read_script;
 
 use crate::{
     connections::{ConnectionHub, SessionKey, Target},
@@ -189,6 +193,7 @@ pub struct SqlTab {
     pub database: String,
     pub script: ScriptId,
     pub name: SharedString,
+    file: Option<ScriptFile>,
     editor: Entity<CodeEditor>,
     results: Vec<ResultTab>,
     produced: u64,
@@ -236,6 +241,7 @@ impl SqlTab {
             database,
             script: script.id,
             name: script.name.into(),
+            file: script.file,
             editor,
             results: Vec::new(),
             produced: 0,

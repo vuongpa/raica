@@ -995,7 +995,7 @@ impl Workbench {
         );
     }
 
-    fn remove_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn remove_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if index >= self.tabs.len() {
             return;
         }
@@ -1131,7 +1131,11 @@ impl Workbench {
         Some((node.connection(), node.database()))
     }
 
-    fn scoped_target(&self, window: &Window, cx: &App) -> Option<(ConnectionId, String)> {
+    pub(super) fn scoped_target(
+        &self,
+        window: &Window,
+        cx: &App,
+    ) -> Option<(ConnectionId, String)> {
         let navigating = self.navigator.read(cx).is_focused(window, cx);
         navigating
             .then(|| self.navigator_target(cx))
@@ -1189,12 +1193,36 @@ impl Workbench {
                 close.update(cx, |shell, cx| shell.close_tab(index, window, cx))
             })
             .menu(move |index, items: Menu, _, cx| {
-                let closing = menu.clone();
-                items.item(MenuItem::new(tr(cx).close()).shortcut("Ctrl+W").on_select(
-                    move |window, cx| {
-                        closing.update(cx, |shell, cx| shell.close_tab(index, window, cx))
-                    },
-                ))
+                let Some(script) = menu.read(cx).tabs.get(index).and_then(|tab| tab.script(cx))
+                else {
+                    return items;
+                };
+                let strings = tr(cx);
+                let [renaming, saving, deleting] = std::array::from_fn(|_| menu.clone());
+                items
+                    .separator()
+                    .item(
+                        MenuItem::new(strings.rename_script())
+                            .shortcut("F2")
+                            .on_select(move |window, cx| {
+                                renaming
+                                    .update(cx, |shell, cx| shell.rename_script(script, window, cx))
+                            }),
+                    )
+                    .item(
+                        MenuItem::new(strings.save_script_as())
+                            .shortcut("Ctrl+Shift+S")
+                            .on_select(move |window, cx| {
+                                saving.update(cx, |shell, cx| {
+                                    shell.save_script_as(script, window, cx)
+                                })
+                            }),
+                    )
+                    .item(
+                        MenuItem::new(strings.delete_script()).on_select(move |window, cx| {
+                            deleting.update(cx, |shell, cx| shell.delete_script(script, window, cx))
+                        }),
+                    )
             })
     }
 }
@@ -1292,8 +1320,21 @@ impl Render for Workbench {
             .on_action(cx.listener(|shell, _: &keymap::SaveChanges, window, cx| {
                 match shell.tabs.get(shell.active) {
                     Some(WorkTab::Table(tab)) => tab.update(cx, |tab, cx| tab.save(window, cx)),
-                    Some(WorkTab::Sql(tab)) => tab.update(cx, |tab, cx| tab.save_script(cx)),
+                    Some(WorkTab::Sql(tab)) => tab.update(cx, |tab, cx| tab.save(window, cx)),
                     None => {}
+                }
+            }))
+            .on_action(cx.listener(|shell, _: &keymap::OpenFile, window, cx| {
+                shell.open_sql_file_dialog(window, cx)
+            }))
+            .on_action(cx.listener(|shell, _: &keymap::SaveAs, window, cx| {
+                if let Some(script) = shell.active_script(cx) {
+                    shell.save_script_as(script, window, cx)
+                }
+            }))
+            .on_action(cx.listener(|shell, _: &keymap::RenameScript, window, cx| {
+                if let Some(script) = shell.active_script(cx) {
+                    shell.rename_script(script, window, cx)
                 }
             }))
             .on_action(

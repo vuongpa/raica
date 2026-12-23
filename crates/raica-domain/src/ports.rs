@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -225,6 +225,31 @@ pub struct ScriptInfo {
     pub connection: ConnectionId,
     pub name: String,
     pub saved_at: DateTime<Utc>,
+    pub file: Option<ScriptFile>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScriptFile {
+    pub path: PathBuf,
+    pub synced: String,
+}
+
+const BYTE_ORDER_MARK: char = '\u{feff}';
+
+impl ScriptFile {
+    pub fn text(&self) -> &str {
+        self.synced
+            .strip_prefix(BYTE_ORDER_MARK)
+            .unwrap_or(&self.synced)
+    }
+
+    pub fn encode(&self, text: &str) -> String {
+        if self.synced.starts_with(BYTE_ORDER_MARK) {
+            format!("{BYTE_ORDER_MARK}{text}")
+        } else {
+            text.to_string()
+        }
+    }
 }
 
 pub trait ScriptStore: Send + Sync {
@@ -238,6 +263,13 @@ pub trait ScriptStore: Send + Sync {
     fn rename_script(&self, id: ScriptId, name: &str) -> Result<ScriptInfo>;
     fn move_script(&self, id: ScriptId, connection: ConnectionId) -> Result<ScriptInfo>;
     fn delete_script(&self, id: ScriptId) -> Result<()>;
+    fn open_script_file(
+        &self,
+        connection: ConnectionId,
+        name: &str,
+        file: ScriptFile,
+    ) -> Result<ScriptInfo>;
+    fn link_script(&self, id: ScriptId, file: ScriptFile) -> Result<ScriptInfo>;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

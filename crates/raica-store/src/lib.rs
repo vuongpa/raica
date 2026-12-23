@@ -19,8 +19,8 @@ pub use foreign::{dbeaver_data_sources, pgpass_file};
 pub use keyring::{Keyring, KeyringError, system_keyring};
 use raica_domain::{
     ConnectionId, ConnectionProfile, HistoryEntry, HistoryStore, PasswordHome, PasswordUpdate,
-    ProfileStore, Result, ScriptId, ScriptInfo, ScriptStore, UndoId, UndoRecord, UndoStore,
-    Workspace, WorkspaceStore,
+    ProfileStore, Result, ScriptFile, ScriptId, ScriptInfo, ScriptStore, UndoId, UndoRecord,
+    UndoStore, Workspace, WorkspaceStore,
 };
 use scripts::ScriptFolder;
 use serde::{Deserialize, Serialize};
@@ -253,5 +253,20 @@ impl ScriptStore for FileStore {
     fn delete_script(&self, id: ScriptId) -> Result<()> {
         let _writing = self.lock();
         self.script_folder().delete(id)
+    }
+
+    fn open_script_file(
+        &self,
+        connection: ConnectionId,
+        name: &str,
+        file: ScriptFile,
+    ) -> Result<ScriptInfo> {
+        let _writing = self.lock();
+        self.script_folder().open_file(connection, name, file)
+    }
+
+    fn link_script(&self, id: ScriptId, file: ScriptFile) -> Result<ScriptInfo> {
+        let _writing = self.lock();
+        self.script_folder().link(id, file)
     }
 }

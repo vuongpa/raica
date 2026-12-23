@@ -410,6 +410,21 @@ pub trait Strings: Sync {
     fn searching_rows(&self, rows: u64) -> String;
     fn no_match_in_rows(&self, rows: u64) -> String;
     fn match_in_rows(&self, at: u64, count: u64, rows: u64) -> String;
+
+    fn rename(&self) -> &'static str;
+    fn rename_script(&self) -> &'static str;
+    fn delete_script(&self) -> &'static str;
+    fn delete_script_message(&self, name: &str) -> String;
+    fn delete_script_keeps_file(&self, path: &str) -> String;
+    fn open_sql_file(&self) -> &'static str;
+    fn open_file(&self) -> &'static str;
+    fn save_script_as(&self) -> &'static str;
+    fn file_changed_title(&self) -> &'static str;
+    fn file_changed_message(&self, path: &str) -> String;
+    fn file_too_large(&self, path: &str) -> String;
+    fn file_not_text(&self, path: &str) -> String;
+    fn file_unreadable(&self, path: &str, error: &str) -> String;
+    fn file_unwritable(&self, path: &str, error: &str) -> String;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {

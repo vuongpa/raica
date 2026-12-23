@@ -1,4 +1,5 @@
 mod pickers;
+mod scripts;
 mod shell;
 mod status;
 mod toolbar;

@@ -147,7 +147,14 @@ impl WorkTab {
         let tone = profile.and_then(|profile| environment_tone(profile.environment));
         let tab = match self {
             WorkTab::Sql(tab) => {
-                Tab::new(format!("<{name}> {}", tab.read(cx).name)).icon(IconName::Terminal)
+                let tab = tab.read(cx);
+                let header = Tab::new(format!("<{name}> {}", tab.name))
+                    .icon(IconName::Terminal)
+                    .dirty(tab.differs_from_file(cx));
+                match tab.file_path() {
+                    Some(path) => header.tooltip(path.display().to_string()),
+                    None => header,
+                }
             }
             WorkTab::Table(tab) => {
                 let tab = tab.read(cx);

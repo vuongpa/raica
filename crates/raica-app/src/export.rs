@@ -34,7 +34,7 @@ fn home_directory() -> PathBuf {
         .unwrap_or_default()
 }
 
-fn default_directory() -> PathBuf {
+pub fn default_directory() -> PathBuf {
     let home = home_directory();
     let downloads = home.join("Downloads");
     if downloads.is_dir() { downloads } else { home }
@@ -131,6 +131,19 @@ fn scope_note(strings: &dyn Strings, rows: usize, truncated: bool, unsaved: usiz
 }
 
 pub fn save_value(text: String, name: String, window: &mut Window, cx: &mut App) {
+    let title = tr(cx).save_value_title().to_string();
+    choose_path(title, name, window, cx, move |path, window, cx| {
+        write_value(text.clone(), path, window, cx)
+    });
+}
+
+pub fn choose_path(
+    title: String,
+    name: String,
+    window: &mut Window,
+    cx: &mut App,
+    on_path: impl Fn(PathBuf, &mut Window, &mut App) + 'static,
+) {
     let directory = default_directory();
     let fallback = directory.join(&name).display().to_string();
     let chosen = cx.prompt_for_new_path(&directory, Some(&name));
@@ -138,23 +151,18 @@ pub fn save_value(text: String, name: String, window: &mut Window, cx: &mut App)
         .spawn(cx, async move |cx| {
             let outcome = chosen.await;
             cx.update(|window, cx| match outcome {
-                Ok(Ok(Some(path))) => write_value(text, path, window, cx),
+                Ok(Ok(Some(path))) => on_path(path, window, cx),
                 Ok(Ok(None)) => {}
-                _ => {
-                    let title = tr(cx).save_value_title().to_string();
-                    form::open(
-                        title,
-                        String::new(),
-                        None,
-                        fallback,
-                        name,
-                        window,
-                        cx,
-                        move |path, _, window, cx| {
-                            write_value(text.clone(), PathBuf::from(path), window, cx)
-                        },
-                    )
-                }
+                _ => form::open(
+                    title,
+                    String::new(),
+                    None,
+                    fallback,
+                    name,
+                    window,
+                    cx,
+                    move |path, _, window, cx| on_path(PathBuf::from(path), window, cx),
+                ),
             })
             .ok();
         })

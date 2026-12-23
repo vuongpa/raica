@@ -125,7 +125,9 @@ On the first launch the passwords in `secrets.json` are moved into the keyring a
 |---|---|
 | `Ctrl+Shift+N` | New connection |
 | `Ctrl+]` | New SQL script |
-| `F3` | Open a saved SQL script |
+| `F3` | Open a saved SQL script; each row can be renamed or deleted |
+| `F2` | Rename the current script |
+| `Ctrl+O` / `Ctrl+Shift+S` | Open a `.sql` file / save the script as a file |
 | `Ctrl+Enter` | Run the statement at the cursor or the selection; on the tree, open the recent script |
 | `Ctrl+\` | Run into a new result tab |
 | `Alt+X` | Run the whole script |
@@ -142,7 +144,7 @@ On the first launch the passwords in `secrets.json` are moved into the keyring a
 | Click / `Alt`+click a column header | Sort by it / add it to the sort |
 | `Alt+Insert` / `Ctrl+Alt+Insert` / `Alt+Delete` | Add / duplicate / delete row |
 | `Ctrl+Backspace` / `Esc` | Set NULL / revert the cell |
-| `Ctrl+S` / `Ctrl+R` | Save / discard data changes |
+| `Ctrl+S` / `Ctrl+R` | Save / discard data changes; `Ctrl+S` in a script opened from a file writes the file |
 | `Ctrl+C` / `Ctrl+Shift+C` | Copy cell / copy row |
 | `Alt+Space` | Follow a foreign key |
 | `Alt+Left` / `Alt+Right` | Back / forward after following foreign keys |

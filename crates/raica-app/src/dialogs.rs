@@ -1,12 +1,13 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ClipboardItem, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _,
+    App, AppContext as _, ClipboardItem, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, prelude::FluentBuilder as _,
 };
 use raica_ui::{
-    Badge, Button, Dialog, WindowExt as _,
-    theme::{Theme, size},
+    Badge, Button, Dialog, InputState, TextField, WindowExt as _,
+    theme::{Theme, Tone, size},
 };
 
 use crate::{connections::Target, i18n::tr, workbench::environment_tone};
@@ -196,5 +197,97 @@ pub fn inform(
                     .label(tr(cx).close())
                     .on_click(|_, window, cx| window.close_dialog(cx)),
             )
+    });
+}
+
+struct Prompt {
+    input: Entity<InputState>,
+    problem: Option<SharedString>,
+}
+
+impl Render for Prompt {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let danger = Theme::of(cx).ink(Tone::Danger);
+        div()
+            .flex()
+            .flex_col()
+            .gap(size::GAP)
+            .child(TextField::new(&self.input))
+            .children(
+                self.problem
+                    .clone()
+                    .map(|problem| div().text_color(danger).child(problem)),
+            )
+    }
+}
+
+pub fn prompt(
+    title: impl Into<SharedString>,
+    value: String,
+    ok_text: impl Into<SharedString>,
+    window: &mut Window,
+    cx: &mut App,
+    accept: impl Fn(&str, &mut Window, &mut App) -> Result<(), SharedString> + 'static,
+) {
+    let title = title.into();
+    let ok_text = ok_text.into();
+    let end = value.len();
+    let start = if value.ends_with(std::path::MAIN_SEPARATOR) {
+        end
+    } else {
+        0
+    };
+    let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
+    let form = cx.new(|_| Prompt {
+        input: input.clone(),
+        problem: None,
+    });
+    let accept = Rc::new(accept);
+    window.open_dialog(cx, move |dialog: Dialog, _, cx| {
+        let accept = accept.clone();
+        let target = form.clone();
+        let submit = Rc::new(move |window: &mut Window, cx: &mut App| {
+            let value = target.read(cx).input.read(cx).value().to_string();
+            match accept(&value, window, cx) {
+                Ok(()) => true,
+                Err(problem) => {
+                    target.update(cx, |form, cx| {
+                        form.problem = Some(problem);
+                        cx.notify();
+                    });
+                    false
+                }
+            }
+        });
+        let entered = submit.clone();
+        dialog
+            .title(title.clone())
+            .width(size::DIALOG_WIDTH)
+            .on_confirm(move |window, cx| entered(window, cx))
+            .child(form.clone())
+            .footer(
+                div()
+                    .flex()
+                    .gap(size::BAR_GAP)
+                    .child(
+                        Button::new("prompt-cancel")
+                            .label(tr(cx).cancel())
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("prompt-ok")
+                            .primary()
+                            .label(ok_text.clone())
+                            .on_click(move |_, window, cx| {
+                                if submit(window, cx) {
+                                    window.close_dialog(cx);
+                                }
+                            }),
+                    ),
+            )
+    });
+    input.update(cx, |input, cx| {
+        input.focus(window, cx);
+        input.set_selected_range(start..end, cx);
     });
 }
