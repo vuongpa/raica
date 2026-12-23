@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::{
     CommitMode, ConnectionId, ConnectionProfile, Engine, Error, Execution, Language, PageRequest,
     Refusal, Result, ResultSet, RowChange, SafeRun, SessionState, TableKind, TableRef,
-    TableStructure, TableSummary, Transport, Work,
+    TableStructure, TableSummary, Transport, UndoId, UndoRecord, Work,
 };
 
 #[async_trait]
@@ -155,6 +155,8 @@ pub struct HistoryEntry {
     pub executed_at: DateTime<Utc>,
     pub elapsed_ms: u64,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<UndoId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +179,14 @@ impl HistoryEntry {
 pub trait HistoryStore: Send + Sync {
     fn append(&self, entry: &HistoryEntry) -> Result<()>;
     fn recent(&self, limit: usize) -> Result<Vec<HistoryEntry>>;
+}
+
+pub trait UndoStore: Send + Sync {
+    fn keep_undo(&self, record: &UndoRecord) -> Result<()>;
+    fn undo_record(&self, id: UndoId) -> Result<Option<UndoRecord>>;
+    fn undo_ids(&self) -> Result<Vec<UndoId>>;
+    fn forget_undo(&self, id: UndoId) -> Result<()>;
+    fn prune_undo(&self) -> Result<()>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -267,6 +277,7 @@ mod tests {
             executed_at: Utc::now(),
             elapsed_ms: 0,
             error,
+            undo: None,
         };
         assert_eq!(entry(None).outcome(), HistoryOutcome::Succeeded);
         assert_eq!(

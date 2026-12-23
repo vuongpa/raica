@@ -232,6 +232,10 @@ impl UndoId {
     pub fn new() -> Self {
         Self(Uuid::new_v4())
     }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Uuid::parse_str(text).ok().map(Self)
+    }
 }
 
 impl Default for UndoId {
@@ -257,14 +261,14 @@ pub struct UndoRecord {
 }
 
 impl UndoRecord {
-    pub fn expired(&self, now: DateTime<Utc>) -> bool {
-        now.signed_duration_since(self.saved_at) >= TimeDelta::days(UNDO_DAYS)
-    }
-
     pub fn without(mut self, restored: &Capture) -> Option<Self> {
         self.capture.rows.retain(|row| !restored.rows.contains(row));
         (!self.capture.rows.is_empty()).then_some(self)
     }
+}
+
+pub fn undo_expired(saved_at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+    now.signed_duration_since(saved_at) >= TimeDelta::days(UNDO_DAYS)
 }
 
 #[cfg(test)]

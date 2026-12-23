@@ -1,8 +1,10 @@
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, sync::Arc};
 
+use chrono::{TimeDelta, Utc};
 use raica_domain::{
-    ConnectionId, ConnectionProfile, Error, HistoryEntry, HistoryStore, Language, PasswordUpdate,
-    ProfileStore, Refusal, SavedTab, ScriptId, ScriptStore, SshTunnel, TableKind, TableRef,
+    Capture, ConnectionId, ConnectionProfile, Error, HistoryEntry, HistoryStore, Language,
+    PasswordUpdate, ProfileStore, Refusal, Reversed, SavedTab, ScriptId, ScriptStore, SshTunnel,
+    TableKind, TableRef, UndoColumn, UndoId, UndoRecord, UndoRow, UndoStore, UndoTable, ValueForm,
     Workspace, WorkspaceStore,
 };
 use raica_store::{FileStore, Keyring, KeyringError};
@@ -106,6 +108,7 @@ fn returns_newest_history_first_and_skips_broken_lines() {
         executed_at: Default::default(),
         elapsed_ms: 1,
         error: None,
+        undo: None,
     };
     store.append(&entry("select 1")).unwrap();
     let path = scratch.0.join("nested/history.jsonl");
@@ -388,4 +391,102 @@ fn moves_the_sql_tabs_of_an_old_workspace_into_scripts_once() {
     fs::write(&path, &old).unwrap();
     assert_eq!(store.load().unwrap(), workspace);
     assert_eq!(store.scripts(connection).unwrap().len(), 2);
+}
+
+fn undo_record(connection: ConnectionId, age: TimeDelta) -> UndoRecord {
+    let row = |id: &str| UndoRow {
+        before: vec![id.to_string(), "'before'".into()],
+        after: None,
+    };
+    UndoRecord {
+        id: UndoId::new(),
+        connection,
+        database: "shop".into(),
+        statement: "delete from orders".into(),
+        saved_at: Utc::now() - age,
+        capture: Capture {
+            reversed: Reversed::Delete,
+            target: UndoTable {
+                table: TableRef {
+                    schema: "public".into(),
+                    name: "orders".into(),
+                },
+                columns: vec![UndoColumn {
+                    name: "id".into(),
+                    type_name: "int4".into(),
+                    key: true,
+                    form: ValueForm::Text,
+                }],
+                origin: vec!["server".into()],
+            },
+            rows: vec![row("'1'"), row("'2'")],
+        },
+    }
+}
+
+fn undo_files(scratch: &Scratch) -> Vec<PathBuf> {
+    fs::read_dir(scratch.0.join("nested/undo"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect()
+}
+
+#[test]
+fn keeps_undo_data_private_and_shrinks_it_in_place() {
+    let scratch = Scratch::new();
+    let store = scratch.open();
+    let record = undo_record(ConnectionId::new(), TimeDelta::zero());
+    store.keep_undo(&record).unwrap();
+    assert_eq!(store.undo_record(record.id).unwrap(), Some(record.clone()));
+    assert_eq!(store.undo_ids().unwrap(), [record.id]);
+
+    let mode = |path: &PathBuf| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&scratch.0.join("nested/undo")), 0o700);
+    assert_eq!(mode(&undo_files(&scratch)[0]), 0o600);
+
+    let restored = Capture {
+        rows: record.capture.rows[..1].to_vec(),
+        ..record.capture.clone()
+    };
+    let shorter = record.clone().without(&restored).unwrap();
+    store.keep_undo(&shorter).unwrap();
+    assert_eq!(undo_files(&scratch).len(), 1);
+    assert_eq!(store.undo_record(record.id).unwrap(), Some(shorter.clone()));
+    assert_eq!(shorter.without(&record.capture), None);
+
+    store.forget_undo(record.id).unwrap();
+    assert_eq!(store.undo_record(record.id).unwrap(), None);
+    assert!(undo_files(&scratch).is_empty());
+}
+
+#[test]
+fn deletes_undo_data_after_seven_days() {
+    let scratch = Scratch::new();
+    let store = scratch.open();
+    let connection = ConnectionId::new();
+    let old = undo_record(connection, TimeDelta::days(7));
+    let young = undo_record(connection, TimeDelta::days(7) - TimeDelta::minutes(5));
+    store.keep_undo(&old).unwrap();
+    let written = undo_files(&scratch)[0].clone();
+    let mut interrupted = written.clone().into_os_string();
+    interrupted.push(".1.tmp");
+    fs::write(&interrupted, "half of the old rows").unwrap();
+    store.keep_undo(&young).unwrap();
+
+    store.prune_undo().unwrap();
+    assert_eq!(store.undo_ids().unwrap(), [young.id]);
+    assert_eq!(store.undo_record(old.id).unwrap(), None);
+    assert_eq!(undo_files(&scratch).len(), 1);
+}
+
+#[test]
+fn deleting_a_connection_deletes_its_undo_data() {
+    let scratch = Scratch::new();
+    let store = scratch.open();
+    let gone = undo_record(ConnectionId::new(), TimeDelta::zero());
+    let stays = undo_record(ConnectionId::new(), TimeDelta::zero());
+    store.keep_undo(&gone).unwrap();
+    store.keep_undo(&stays).unwrap();
+    store.delete(gone.connection).unwrap();
+    assert_eq!(store.undo_ids().unwrap(), [stays.id]);
 }

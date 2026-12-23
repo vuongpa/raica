@@ -716,6 +716,7 @@ impl ConnectionHub {
             executed_at: Utc::now(),
             elapsed_ms,
             error,
+            undo: None,
         };
         cx.background_executor()
             .spawn(async move {

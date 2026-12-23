@@ -2,6 +2,7 @@ mod files;
 mod foreign;
 mod keyring;
 mod scripts;
+mod undo;
 mod vault;
 mod workspace;
 
@@ -11,15 +12,19 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
+use chrono::Utc;
+
 use files::{append_line, failure, find_versioned, newest_lines, write_versioned};
 pub use foreign::{dbeaver_data_sources, pgpass_file};
 pub use keyring::{Keyring, KeyringError, system_keyring};
 use raica_domain::{
     ConnectionId, ConnectionProfile, HistoryEntry, HistoryStore, PasswordHome, PasswordUpdate,
-    ProfileStore, Result, ScriptId, ScriptInfo, ScriptStore, Workspace, WorkspaceStore,
+    ProfileStore, Result, ScriptId, ScriptInfo, ScriptStore, UndoId, UndoRecord, UndoStore,
+    Workspace, WorkspaceStore,
 };
 use scripts::ScriptFolder;
 use serde::{Deserialize, Serialize};
+use undo::UndoFolder;
 use vault::Vault;
 use workspace::{CurrentWorkspace, StoredWorkspace, WORKSPACE_VERSION};
 
@@ -27,6 +32,7 @@ const CONNECTIONS: &str = "connections.json";
 const HISTORY: &str = "history.jsonl";
 const WORKSPACE: &str = "workspace.json";
 const SCRIPTS: &str = "scripts";
+const UNDO: &str = "undo";
 
 const CONNECTIONS_VERSION: u64 = 3;
 
@@ -99,6 +105,16 @@ impl FileStore {
         ScriptFolder::new(self.path(SCRIPTS))
     }
 
+    fn undo_folder(&self) -> UndoFolder {
+        UndoFolder::new(self.path(UNDO))
+    }
+
+    fn pruned_undo(&self) -> Result<UndoFolder> {
+        let folder = self.undo_folder();
+        folder.prune(Utc::now())?;
+        Ok(folder)
+    }
+
     fn lock(&self) -> MutexGuard<'_, ()> {
         self.writing.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -135,6 +151,7 @@ impl ProfileStore for FileStore {
         let mut profiles = self.profiles()?;
         profiles.retain(|profile| profile.id != id);
         self.write_profiles(&profiles)?;
+        self.undo_folder().forget_connection(id)?;
         self.vault.update(id, &PasswordUpdate::Clear)
     }
 
@@ -155,6 +172,33 @@ impl HistoryStore for FileStore {
 
     fn recent(&self, limit: usize) -> Result<Vec<HistoryEntry>> {
         newest_lines(&self.path(HISTORY), limit)
+    }
+}
+
+impl UndoStore for FileStore {
+    fn keep_undo(&self, record: &UndoRecord) -> Result<()> {
+        let _writing = self.lock();
+        self.pruned_undo()?.keep(record)
+    }
+
+    fn undo_record(&self, id: UndoId) -> Result<Option<UndoRecord>> {
+        let _writing = self.lock();
+        self.pruned_undo()?.find(id)
+    }
+
+    fn undo_ids(&self) -> Result<Vec<UndoId>> {
+        let _writing = self.lock();
+        self.pruned_undo()?.ids()
+    }
+
+    fn forget_undo(&self, id: UndoId) -> Result<()> {
+        let _writing = self.lock();
+        self.undo_folder().forget(id)
+    }
+
+    fn prune_undo(&self) -> Result<()> {
+        let _writing = self.lock();
+        self.pruned_undo().map(|_| ())
     }
 }
 
