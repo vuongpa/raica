@@ -1,6 +1,7 @@
 use super::{
     lex::{Kind, readings, tokens},
-    risk::{Risk, risk_of},
+    risk::{Risk, risk_as},
+    split::statements,
 };
 use crate::Engine;
 
@@ -49,16 +50,33 @@ fn mysql_commits(head: &str, second: Option<&str>) -> bool {
 pub fn effect_of(statement: &str, engine: Engine) -> Effect {
     let found: Vec<Effect> = readings(statement, engine)
         .iter()
-        .map(|reading| read_as(reading, engine))
+        .map(|reading| {
+            let each: Vec<Effect> = statements(reading, engine)
+                .into_iter()
+                .map(|range| read_as(&reading[range], engine))
+                .collect();
+            agreed(&each)
+        })
         .collect();
-    match found.as_slice() {
+    agreed(&found)
+}
+
+fn agreed(found: &[Effect]) -> Effect {
+    let commits = |effect: &Effect| {
+        matches!(
+            effect,
+            Effect::Commit | Effect::Chain | Effect::ImplicitCommit
+        )
+    };
+    match found {
+        [] => Effect::Read,
         [first, rest @ ..] if rest.iter().all(|other| other == first) => *first,
-        _ if found.contains(&Effect::ImplicitCommit) => Effect::ImplicitCommit,
+        _ if found.iter().any(commits) => Effect::ImplicitCommit,
         _ => Effect::Write,
     }
 }
 
-fn read_as(statement: &str, engine: Engine) -> Effect {
+pub(super) fn read_as(statement: &str, engine: Engine) -> Effect {
     let words: Vec<String> = tokens(statement, engine)
         .into_iter()
         .filter(|token| token.kind == Kind::Word)
@@ -79,7 +97,7 @@ fn read_as(statement: &str, engine: Engine) -> Effect {
         "PREPARE" if second == Some("TRANSACTION") => Effect::Commit,
         "SET" if engine == Engine::Mysql && has("AUTOCOMMIT") => Effect::ImplicitCommit,
         _ if engine == Engine::Mysql && mysql_commits(head, second) => Effect::ImplicitCommit,
-        _ if risk_of(statement, engine) == Risk::Read => Effect::Read,
+        _ if risk_as(statement, engine) == Risk::Read => Effect::Read,
         _ => Effect::Write,
     }
 }

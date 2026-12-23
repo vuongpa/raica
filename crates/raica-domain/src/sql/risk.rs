@@ -14,11 +14,15 @@ pub enum Risk {
 pub fn risk_of(statement: &str, engine: Engine) -> Risk {
     readings(statement, engine)
         .iter()
-        .flat_map(|reading| {
-            statements(reading, engine)
-                .into_iter()
-                .map(move |range| Analysis::new(&reading[range], engine).classify(0))
-        })
+        .map(|reading| risk_as(reading, engine))
+        .max()
+        .unwrap_or(Risk::Read)
+}
+
+pub(super) fn risk_as(reading: &str, engine: Engine) -> Risk {
+    statements(reading, engine)
+        .into_iter()
+        .map(|range| Analysis::new(&reading[range], engine).classify(0))
         .max()
         .unwrap_or(Risk::Read)
 }
@@ -254,6 +258,7 @@ fn write_if(condition: bool) -> Risk {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sql::{Safety, safety_of};
 
     fn check(risk: Risk, engine: Engine, statements: &[&str]) {
         for statement in statements {
@@ -385,6 +390,88 @@ mod tests {
                 "select '/*!99999 delete from t */'",
             ],
         );
+    }
+
+    #[test]
+    fn a_write_is_seen_under_every_quoting_rule_a_session_may_use() {
+        check(
+            Risk::Destructive,
+            Engine::Mysql,
+            &[
+                r"select 'a\'; delete from t; -- '",
+                r#"select 1 as "a\"; delete from t; -- ""#,
+                r"select 'a\''; select '; delete from t; -- '",
+                r"select 'ế\'; delete from t; -- '",
+                r"select 'ế\', 'a\''; delete from t; -- '",
+                r"update t set a = 5, b = '\' ' where 1 -- '",
+            ],
+        );
+        check(
+            Risk::Destructive,
+            Engine::Postgres,
+            &[
+                r"select 'a\' ; '; delete from t; --'",
+                r"select E'ế\'; delete from t; --'",
+            ],
+        );
+    }
+
+    #[test]
+    fn ordinary_escaped_text_is_not_taken_for_a_hidden_write() {
+        check(
+            Risk::Read,
+            Engine::Mysql,
+            &[
+                r"select 'it\'s'",
+                r"select * from t where name = 'O\'Brien'",
+                r"select 'it\'s; delete from t'",
+                r#"select "say \"hi\"; drop table t""#,
+                r"select 'C:\\'",
+            ],
+        );
+        check(
+            Risk::Write,
+            Engine::Mysql,
+            &[
+                r"update t set a = 'it\'s' where id = 1",
+                r"insert into t values ('it\'s; drop table t')",
+                r"delete from t where path = 'C:\\'",
+            ],
+        );
+        check(
+            Risk::Read,
+            Engine::Postgres,
+            &[
+                r"select 'C:\'",
+                r"select E'it\'s; delete from t'",
+                r"select * from t where a ~ '\d+'",
+            ],
+        );
+        check(
+            Risk::Write,
+            Engine::Postgres,
+            &[r"update t set path = 'C:\' where id = 1"],
+        );
+    }
+
+    #[test]
+    fn text_with_a_semicolon_between_escaped_quotes_stays_reversible() {
+        for (engine, statement) in [
+            (
+                Engine::Mysql,
+                r"insert into t values ('I can\'t go; it\'s late')",
+            ),
+            (
+                Engine::Postgres,
+                r"insert into t values ('C:\', 'a; b', 'D:\')",
+            ),
+        ] {
+            assert_eq!(
+                safety_of(statement, engine),
+                Safety::Reversible,
+                "{statement}"
+            );
+        }
     }
 
     #[test]

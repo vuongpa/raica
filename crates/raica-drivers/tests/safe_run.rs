@@ -515,6 +515,163 @@ fn postgres_reads_quotes_the_way_the_guard_does_whatever_the_server_default() {
     assert_eq!(left, 3);
 }
 
+fn run_unguarded(session: &Arc<dyn Session>, statement: &str) {
+    if block_on(session.execute(None, statement, 10)).is_ok() {
+        return;
+    }
+    let work = Work::Script(vec![statement.to_string()]);
+    let run = block_on(session.safe_run(None, work, 10, HOLD));
+    match run {
+        Ok(run) => {
+            settle(run, true);
+        }
+        Err(_) => {
+            block_on(session.execute_irreversible(None, statement, 10))
+                .unwrap_or_else(|error| panic!("{statement}: {error}"));
+        }
+    }
+}
+
+fn leaks(bench: &Bench, profile: &ConnectionProfile, forms: &[(&[&str], &str)]) -> Vec<String> {
+    let mut leaked = Vec::new();
+    for (setup, hidden) in forms {
+        let prod = connect(
+            &ConnectionProfile {
+                environment: Environment::Prod,
+                ..profile.clone()
+            },
+            bench.password,
+        )
+        .unwrap();
+        for statement in *setup {
+            run_unguarded(&prod, &bench.sql(statement));
+        }
+        let _ = block_on(prod.execute(None, &bench.sql(hidden), 10));
+        drop(prod);
+        if bench.children() != 3 {
+            leaked.push(format!("{setup:?} {hidden}"));
+            exec(&bench.plain, &bench.sql("delete from {s}.child"));
+            exec(
+                &bench.plain,
+                &bench.sql("insert into {s}.child values (10, 1), (11, 1), (12, 2)"),
+            );
+        }
+    }
+    leaked
+}
+
+#[test]
+fn mysql_quoting_modes_the_user_chose_do_not_hide_a_write() {
+    let bench = Bench::new(Engine::Mysql);
+    let plain = r"select 'a\'; delete from {s}.child; -- '";
+    let alias = r#"select 1 as "a\"; delete from {s}.child; -- ""#;
+    let split = r"select 'a\''; select '; delete from {s}.child; -- '";
+    let wide = "select 'ế\\'; delete from {s}.child; -- '";
+    let mixed = r"select 'ế\', 'a\''; delete from {s}.child; -- '";
+    let inline = r"set sql_mode = 'NO_BACKSLASH_ESCAPES'; select 'a\'; delete from {s}.child; -- '";
+    let forms: [(&[&str], &str); 11] = [
+        (&["set names gbk"], mixed),
+        (&["set sql_mode = 'NO_BACKSLASH_ESCAPES'"], plain),
+        (
+            &["set session sql_mode = concat(@@sql_mode, ',NO_BACKSLASH_ESCAPES')"],
+            plain,
+        ),
+        (&["set @@sql_mode = 'NO_BACKSLASH_ESCAPES'"], plain),
+        (
+            &["set @@session.sql_mode = 'STRICT_TRANS_TABLES,NO_BACKSLASH_ESCAPES'"],
+            plain,
+        ),
+        (&["set sql_mode = 'ANSI'"], alias),
+        (&["set @m = 'ANSI_QUOTES'", "set sql_mode = @m"], alias),
+        (&["set sql_mode = 'NO_BACKSLASH_ESCAPES'"], split),
+        (&["set names gbk"], wide),
+        (&["set character_set_client = gbk"], wide),
+        (&[], inline),
+    ];
+    let leaked = leaks(&bench, &bench.profile, &forms);
+    assert!(leaked.is_empty(), "{leaked:#?}");
+}
+
+#[test]
+fn mysql_safe_run_counts_or_refuses_what_a_quoting_mode_reveals() {
+    let bench = Bench::new(Engine::Mysql);
+    exec(&bench.prod, "set sql_mode = 'NO_BACKSLASH_ESCAPES'");
+    let hidden = r"select 'a\'; delete from {s}.child; -- '";
+    assert_eq!(
+        refused(bench.start(&[hidden])),
+        Error::Refused(Refusal::MixedRollback)
+    );
+    assert_eq!(bench.children(), 3);
+
+    let run = bench
+        .start(&[r"with x as (select 'a\') delete from {s}.child -- '"])
+        .unwrap();
+    let impacts = run.report().impacts.clone();
+    assert_eq!(settle(run, false), Verdict::RolledBack);
+    assert!(
+        impacts
+            .iter()
+            .any(|impact| impact.table == bench.label("child") && impact.rows == 3),
+        "{impacts:?}"
+    );
+}
+
+#[test]
+fn postgres_quoting_modes_the_user_chose_do_not_hide_a_write() {
+    let bench = Bench::new(Engine::Postgres);
+    let role = &bench.schema;
+    for statement in [
+        "create role {s} login superuser password 'raica'",
+        "alter role {s} set standard_conforming_strings = off",
+    ] {
+        exec(&bench.plain, &bench.sql(statement));
+    }
+    let defaulted = ConnectionProfile {
+        user: role.clone(),
+        ..bench.profile.clone()
+    };
+    let plain = r"select 'a\' ; '; delete from {s}.child; --'";
+    let cte = r"select 1; with one as (select 'a\', ' as y), two as (delete from {s}.child returning 1) select 1 --' as z) select 1";
+    let prefixed = "select 1; select E'ế\\'; delete from {s}.child; --'";
+    let inline =
+        r"set standard_conforming_strings = off; select 'a\' ; '; delete from {s}.child; --'";
+    let off: &[&str] = &["set standard_conforming_strings = off"];
+    let forms: [(&[&str], &str); 9] = [
+        (off, plain),
+        (off, cte),
+        (&["set session standard_conforming_strings to 'off'"], plain),
+        (
+            &["select set_config('standard_conforming_strings', 'off', false)"],
+            plain,
+        ),
+        (
+            &[
+                "do $$ begin perform set_config('standard_conforming_strings', 'off', false); end $$",
+            ],
+            plain,
+        ),
+        (&["set client_encoding = 'GBK'"], prefixed),
+        (
+            &[
+                "set standard_conforming_strings = off",
+                "set client_encoding = 'GBK'",
+            ],
+            prefixed,
+        ),
+        (&["set client_encoding = 'BIG5'"], prefixed),
+        (&[], inline),
+    ];
+    let mut leaked = leaks(&bench, &bench.profile, &forms);
+    let restored: [(&[&str], &str); 3] = [
+        (&["reset standard_conforming_strings"], plain),
+        (&["set standard_conforming_strings to default"], plain),
+        (&["reset all"], plain),
+    ];
+    leaked.extend(leaks(&bench, &defaulted, &restored));
+    exec(&bench.plain, &bench.sql("drop role {s}"));
+    assert!(leaked.is_empty(), "{leaked:#?}");
+}
+
 #[test]
 fn postgres_tries_writes_before_committing_them() {
     let bench = Bench::new(Engine::Postgres);

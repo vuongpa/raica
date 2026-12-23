@@ -1,5 +1,5 @@
 use super::{
-    effect::{Effect, effect_of},
+    effect::{Effect, read_as},
     hazard::Reader,
     lex::{Kind, readings, tokens},
     split::statements,
@@ -57,9 +57,22 @@ fn words(statement: &str, engine: Engine) -> Vec<String> {
 }
 
 pub fn safety_of(statement: &str, engine: Engine) -> Safety {
+    let sent = statements(statement, engine).len();
     readings(statement, engine)
         .iter()
-        .map(|reading| safety_as(reading, engine))
+        .map(|reading| {
+            let found = statements(reading, engine);
+            let uncountable = engine == Engine::Mysql && found.len() > sent;
+            let worst = found
+                .into_iter()
+                .map(|range| safety_as(&reading[range], engine))
+                .max()
+                .unwrap_or(Safety::Read);
+            match worst {
+                Safety::Reversible if uncountable => Safety::Irreversible,
+                worst => worst,
+            }
+        })
         .max()
         .unwrap_or(Safety::Read)
 }
@@ -74,7 +87,7 @@ fn safety_as(statement: &str, engine: Engine) -> Safety {
     if controls {
         return Safety::Control;
     }
-    match effect_of(statement, engine) {
+    match read_as(statement, engine) {
         Effect::Begin | Effect::Commit | Effect::Chain => Safety::Control,
         Effect::Read | Effect::Rollback => Safety::Read,
         Effect::Write | Effect::ImplicitCommit if reversible(&words, engine) => Safety::Reversible,
@@ -139,6 +152,20 @@ pub fn route<'a>(scripts: impl IntoIterator<Item = &'a str>, engine: Engine) -> 
 }
 
 pub fn write_targets(statement: &str, engine: Engine) -> Vec<TableRef> {
+    let mut targets = Vec::new();
+    for reading in readings(statement, engine) {
+        for range in statements(&reading, engine) {
+            for target in targets_of(&reading[range], engine) {
+                if !targets.contains(&target) {
+                    targets.push(target);
+                }
+            }
+        }
+    }
+    targets
+}
+
+fn targets_of(statement: &str, engine: Engine) -> Vec<TableRef> {
     let mut depth = 0usize;
     let terms: Vec<(String, usize)> = tokens(statement, engine)
         .into_iter()
@@ -214,13 +241,7 @@ pub fn write_targets(statement: &str, engine: Engine) -> Vec<TableRef> {
         "LOAD" => top(head, &["TABLE"]).map(|at| at + 1).into_iter().collect(),
         _ => vec![head + 1],
     };
-    let mut targets: Vec<TableRef> = Vec::new();
-    for target in starts.into_iter().filter_map(&mut named) {
-        if !targets.contains(&target) {
-            targets.push(target);
-        }
-    }
-    targets
+    starts.into_iter().filter_map(&mut named).collect()
 }
 
 #[cfg(test)]

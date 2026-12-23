@@ -1,5 +1,6 @@
 use std::ops::Range;
 
+use super::split::statements;
 use crate::Engine;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,8 +30,113 @@ pub(crate) fn scan(script: &str, engine: Engine) -> Vec<Token> {
         engine,
         position: 0,
         executable_comment: false,
+        escapes: Escapes::usual(engine),
+        unterminated: false,
     }
     .collect()
+}
+
+#[derive(Clone, Copy)]
+struct Escapes {
+    single: bool,
+    double: bool,
+}
+
+impl Escapes {
+    fn usual(engine: Engine) -> Self {
+        let escapes = engine == Engine::Mysql;
+        Self {
+            single: escapes,
+            double: escapes,
+        }
+    }
+
+    fn chosen_by_user(engine: Engine) -> &'static [Self] {
+        const SINGLE_ONLY: Escapes = Escapes {
+            single: true,
+            double: false,
+        };
+        const NEITHER: Escapes = Escapes {
+            single: false,
+            double: false,
+        };
+        match engine {
+            Engine::Mysql => &[SINGLE_ONLY, NEITHER],
+            Engine::Postgres => &[SINGLE_ONLY],
+            Engine::Sqlite => &[],
+        }
+    }
+}
+
+fn blank(text: &mut String, range: Range<usize>) {
+    let spaces = " ".repeat(range.len());
+    text.replace_range(range, &spaces);
+}
+
+fn swallow_backslashes(script: &str) -> String {
+    let mut wide = 0;
+    script
+        .chars()
+        .map(|c| {
+            if !c.is_ascii() {
+                wide += c.len_utf8();
+                return c;
+            }
+            let swallowed = c == '\\' && wide % 2 == 1;
+            wide = 0;
+            if swallowed { '_' } else { c }
+        })
+        .collect()
+}
+
+fn reread(script: &str, engine: Engine, escapes: Escapes) -> String {
+    let mut lexer = Lexer {
+        script,
+        engine,
+        position: 0,
+        executable_comment: false,
+        escapes,
+        unterminated: false,
+    };
+    let mut view = script.to_string();
+    let mut complete = 0;
+    while let Some(token) = lexer.next() {
+        if lexer.unterminated {
+            blank(&mut view, complete..script.len());
+            break;
+        }
+        let text = &script[token.range.clone()];
+        match token.kind {
+            Kind::Semicolon => complete = token.range.end,
+            Kind::Quoted if text.starts_with(['\'', '"', 'e', 'E']) => {
+                let opened = text.find(['\'', '"']).unwrap_or_default() + 1;
+                let inside = token.range.start + opened..token.range.end - 1;
+                let masked = script[inside.clone()].replace(['\\', '\'', '"'], "_");
+                view.replace_range(inside, &masked);
+            }
+            _ => {}
+        }
+    }
+    view
+}
+
+fn views(script: &str, engine: Engine) -> Vec<String> {
+    let others = Escapes::chosen_by_user(engine);
+    let mut views = vec![script.to_string()];
+    if others.is_empty() || !script.contains('\\') {
+        return views;
+    }
+    let swallowed = swallow_backslashes(script);
+    if swallowed != script {
+        views.push(swallowed);
+    }
+    for index in 0..views.len() {
+        for escapes in others {
+            let view = reread(&views[index], engine, *escapes);
+            views.push(view);
+        }
+    }
+    views
 }
 
 pub(crate) enum Gate {
@@ -57,6 +163,47 @@ pub(crate) fn gate(comment: &str, engine: Engine) -> Option<Gate> {
 }
 
 pub(crate) fn readings(script: &str, engine: Engine) -> Vec<String> {
+    let mut readings = Vec::new();
+    for (index, view) in views(script, engine).iter().enumerate() {
+        let found = gate_readings(view, engine).into_iter();
+        if index == 0 {
+            readings.extend(found);
+        } else {
+            readings.extend(found.map(|reading| up_to_syntax_error(reading, engine)));
+        }
+    }
+    readings
+}
+
+const STATEMENT_WORDS: &str = "ABORT ALTER ANALYSE ANALYZE BACKUP BEGIN BINLOG CACHE CALL CASE \
+    CHANGE CHECK CHECKPOINT CHECKSUM CLONE CLOSE CLUSTER COMMENT COMMIT COPY CREATE DEALLOCATE \
+    DECLARE DELETE DESC DESCRIBE DISCARD DO DROP END EXECUTE EXPLAIN FETCH FLUSH FOR GET GRANT \
+    HANDLER HELP IF IMPORT INSERT INSTALL KILL LISTEN LOAD LOCK LOOP MERGE MOVE NOTIFY OPTIMIZE \
+    PRAGMA PREPARE PURGE REASSIGN REFRESH REINDEX RELEASE RENAME REPAIR REPEAT REPLACE RESET \
+    RESIGNAL RESTART REVOKE ROLLBACK SAVEPOINT SECURITY SELECT SET SHOW SHUTDOWN SIGNAL START \
+    STOP TABLE TRUNCATE UNINSTALL UNLISTEN UNLOCK UPDATE USE VACUUM VALUES WHILE WITH XA";
+
+fn up_to_syntax_error(mut reading: String, engine: Engine) -> String {
+    let rejected = statements(&reading, engine).into_iter().find(|range| {
+        let statement = &reading[range.clone()];
+        let word = tokens(statement, engine)
+            .into_iter()
+            .find(|token| token.kind == Kind::Word)
+            .map(|token| statement[token.range].to_ascii_uppercase());
+        !word.is_some_and(|word| {
+            STATEMENT_WORDS
+                .split_whitespace()
+                .any(|known| known == word)
+        })
+    });
+    if let Some(range) = rejected {
+        let end = reading.len();
+        blank(&mut reading, range.start..end);
+    }
+    reading
+}
+
+fn gate_readings(script: &str, engine: Engine) -> Vec<String> {
     let mut gated: Vec<(u32, Range<usize>, [Range<usize>; 2])> = Vec::new();
     let mut open = None;
     for token in scan(script, engine) {
@@ -100,7 +247,7 @@ pub(crate) fn readings(script: &str, engine: Engine) -> Vec<String> {
                     delimiters.as_slice()
                 };
                 for range in hidden {
-                    reading.replace_range(range.clone(), &" ".repeat(range.len()));
+                    blank(&mut reading, range.clone());
                 }
             }
             reading
@@ -113,6 +260,8 @@ struct Lexer<'a> {
     engine: Engine,
     position: usize,
     executable_comment: bool,
+    escapes: Escapes,
+    unterminated: bool,
 }
 
 impl Iterator for Lexer<'_> {
@@ -199,10 +348,9 @@ impl<'a> Lexer<'a> {
     }
 
     fn consume(&mut self, first: char) -> Kind {
-        let mysql = self.engine == Engine::Mysql;
         match first {
-            '\'' => self.quoted('\'', mysql),
-            '"' => self.quoted('"', mysql),
+            '\'' => self.quoted('\'', self.escapes.single),
+            '"' => self.quoted('"', self.escapes.double),
             '`' if self.engine != Engine::Postgres => self.quoted('`', false),
             '[' if self.engine == Engine::Sqlite => self.quoted(']', false),
             ';' => {
@@ -248,6 +396,7 @@ impl<'a> Lexer<'a> {
             }
         }
         self.position = self.script.len();
+        self.unterminated = true;
         Kind::Quoted
     }
 

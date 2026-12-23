@@ -82,7 +82,7 @@ impl ManagedSession {
             }
             lease.enter(database.as_deref(), parts.iter()).await?;
             if state.commit_mode == CommitMode::Safe {
-                guard(&mut lease, &parts, confirmed).await?;
+                guard(&mut lease, &parts, &statement, confirmed).await?;
             }
             let before = core.current();
             let tracked = state.commit_mode == CommitMode::Manual
@@ -206,10 +206,10 @@ impl ManagedSession {
     }
 }
 
-async fn guard(lease: &mut Lease<'_>, parts: &[Part], confirmed: bool) -> Result<()> {
+async fn guard(lease: &mut Lease<'_>, parts: &[Part], sent: &str, confirmed: bool) -> Result<()> {
     let engine = lease.core().engine;
-    for part in parts {
-        let allowed = match safety_of(&part.text, engine) {
+    for text in parts.iter().map(|part| part.text.as_str()).chain([sent]) {
+        let allowed = match safety_of(text, engine) {
             Safety::Read => true,
             Safety::Control => return Err(Error::Refused(Refusal::OwnTransaction)),
             Safety::Irreversible => confirmed,
@@ -217,7 +217,7 @@ async fn guard(lease: &mut Lease<'_>, parts: &[Part], confirmed: bool) -> Result
                 confirmed
                     && lease
                         .link()?
-                        .non_transactional(&write_targets(&part.text, engine))
+                        .non_transactional(&write_targets(text, engine))
                         .await?
                         .is_some()
             }
