@@ -71,6 +71,7 @@ pub enum SuggestionKind {
     Table,
     Schema,
     Keyword,
+    Join,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,6 +79,7 @@ pub struct Suggestion {
     pub label: String,
     pub detail: String,
     pub kind: SuggestionKind,
+    pub insert: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -207,6 +209,7 @@ pub fn suggest(
                 label: label.to_string(),
                 detail: detail.to_string(),
                 kind,
+                insert: None,
             });
         }
     };

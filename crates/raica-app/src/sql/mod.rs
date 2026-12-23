@@ -1,3 +1,4 @@
+mod assist;
 mod completion;
 mod highlight;
 mod object;

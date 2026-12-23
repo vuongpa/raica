@@ -130,7 +130,7 @@ On the first launch the passwords in `secrets.json` are moved into the keyring a
 | `Ctrl+\` | Run into a new result tab |
 | `Alt+X` | Run the whole script |
 | `Ctrl+Shift+P` / `Ctrl+T` | Pin the result tab / show or hide results |
-| `Ctrl+Space` | Completion |
+| `Ctrl+Space` | Completion; after `JOIN`/`ON` it offers joins from foreign keys, right after `*` the column list |
 | `Ctrl`+click / `F4` | Open the table named or aliased in SQL |
 | `Ctrl+/` / `Ctrl+Shift+/` | Comment lines / block comment |
 | `Ctrl+F` / `Ctrl+H` | Find / find and replace in the SQL editor |

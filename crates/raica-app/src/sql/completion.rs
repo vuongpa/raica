@@ -1,10 +1,14 @@
 use gpui::{App, Entity, Task};
+use raica_domain::sql::statement_at;
 use raica_ui::{Completion, CompletionSource, Completions, IconName};
 
 use crate::{
     connections::{ConnectionHub, SessionKey},
     i18n::tr,
-    sql::suggest::{self, SuggestionKind},
+    sql::{
+        assist::{self, Place},
+        suggest::{self, SuggestionKind},
+    },
 };
 
 pub struct SqlCompletion {
@@ -24,23 +28,40 @@ impl CompletionSource for SqlCompletion {
             replace: cursor..cursor,
             items: Vec::new(),
         };
-        let Some(before) = text.get(..cursor) else {
-            return Task::ready(empty);
-        };
-        let (qualifier, prefix) = suggest::qualifier_and_prefix(before);
-        if !manual && qualifier.is_none() && prefix.is_empty() {
-            return Task::ready(empty);
-        }
-        let qualifier = qualifier.map(str::to_string);
-        let prefix = prefix.to_string();
-        let replace = cursor - prefix.len()..cursor;
         let hub = self.hub.clone();
         let key = self.key.clone();
+        let engine = hub.read(cx).engine(key.connection);
+        let statement = statement_at(text, engine, cursor)
+            .filter(|range| range.start <= cursor)
+            .unwrap_or(cursor..cursor);
+        let Some(before) = text.get(statement.start..cursor) else {
+            return Task::ready(empty);
+        };
+        let (start, place) = assist::place(before);
+        if !manual
+            && matches!(
+                place,
+                Place::Name {
+                    qualifier: None,
+                    prefix: ""
+                }
+            )
+        {
+            return Task::ready(empty);
+        }
+        let replace = statement.start + start..cursor;
+        let scope = match place {
+            Place::Join { .. } | Place::Condition { .. } => &before[..start],
+            Place::Name { .. } | Place::Star { .. } => {
+                &text[statement.start..statement.end.max(cursor)]
+            }
+        };
         let references = hub
             .read(cx)
             .catalog(&key)
-            .map(|catalog| suggest::references(text, catalog))
+            .map(|catalog| suggest::references(scope, catalog))
             .unwrap_or_default();
+        let asked = before.to_string();
         let opened = hub.read(cx).opened(&key).is_some();
         let loads: Vec<_> = references
             .iter()
@@ -60,7 +81,28 @@ impl CompletionSource for SqlCompletion {
                     .read(cx)
                     .catalog(&key)
                     .map(|catalog| {
-                        suggest::suggest(qualifier.as_deref(), &prefix, &references, catalog)
+                        let names = |qualifier, prefix| {
+                            suggest::suggest(qualifier, prefix, &references, catalog)
+                        };
+                        match assist::place(&asked).1 {
+                            Place::Name { qualifier, prefix } => names(qualifier, prefix),
+                            Place::Star { qualifier } => {
+                                assist::expansion(engine, qualifier, &references, catalog)
+                                    .into_iter()
+                                    .collect()
+                            }
+                            Place::Join { prefix } => {
+                                let mut found = assist::joins(engine, prefix, &references, catalog);
+                                found.extend(names(None, prefix));
+                                found
+                            }
+                            Place::Condition { prefix } => {
+                                let mut found =
+                                    assist::conditions(engine, prefix, &references, catalog);
+                                found.extend(names(None, prefix));
+                                found
+                            }
+                        }
                     })
                     .unwrap_or_default();
                 Completions {
@@ -76,8 +118,12 @@ impl CompletionSource for SqlCompletion {
                                 SuggestionKind::Table => (Some(IconName::Table), item.detail),
                                 SuggestionKind::Schema => (Some(IconName::Folder), item.detail),
                                 SuggestionKind::Keyword => (None, item.detail),
+                                SuggestionKind::Join => (Some(IconName::Link), item.detail),
                             };
                             let mut completion = Completion::new(item.label);
+                            if let Some(insert) = item.insert {
+                                completion = completion.insert(insert);
+                            }
                             if let Some(icon) = icon {
                                 completion = completion.icon(icon);
                             }
