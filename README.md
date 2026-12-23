@@ -83,6 +83,8 @@ A statement that cannot be rolled back (for example MySQL DDL and `TRUNCATE`, or
 
 Manual commit is still available. On Prod the status bar shows the pending rows and how long they have been held, and a transaction left idle for 5 minutes is rolled back after a warning at 4 minutes.
 
+[docs/safety.md](docs/safety.md) lists every promise with the test that proves it, and what Raica cannot stop. [SECURITY.md](SECURITY.md) covers the network, where passwords live and how to report a vulnerability.
+
 ## Passwords
 
 Connections are stored in `~/.config/raica`. Passwords go into the system keyring: a lasting Secret Service collection on Linux, one Keychain item on macOS. A connection can also be set to ask every time, which saves nothing.
