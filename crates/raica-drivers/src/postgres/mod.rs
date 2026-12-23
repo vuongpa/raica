@@ -33,6 +33,10 @@ use crate::{
 };
 
 const READ_ONLY_DEFAULT: &str = "SET default_transaction_read_only = on";
+const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
+const KEEPALIVE_RETRIES: u32 = 3;
+const UNANSWERED_LIMIT: Duration = Duration::from_secs(30);
 const BEGIN_SAFE_RUN: &str = "BEGIN; \
     SET LOCAL lock_timeout = '5s'; \
     SET LOCAL statement_timeout = '60s'; \
@@ -88,7 +92,10 @@ fn configuration(profile: &ConnectionProfile, password: Option<&str>) -> Config 
         .dbname(or(&profile.database, &user))
         .user(user)
         .application_name("raica")
-        .keepalives_idle(Duration::from_secs(60))
+        .keepalives_idle(KEEPALIVE_IDLE)
+        .keepalives_interval(KEEPALIVE_INTERVAL)
+        .keepalives_retries(KEEPALIVE_RETRIES)
+        .tcp_user_timeout(UNANSWERED_LIMIT)
         .ssl_mode(match profile.ssl {
             SslMode::Disable => config::SslMode::Disable,
             SslMode::Prefer => config::SslMode::Prefer,
@@ -341,7 +348,7 @@ impl PostgresLink {
 #[async_trait]
 impl Link for PostgresLink {
     async fn is_alive(&mut self) -> bool {
-        !self.client.is_closed()
+        !self.client.is_closed() && self.client.batch_execute("").await.is_ok()
     }
 
     async fn databases(&mut self) -> Result<Vec<String>> {

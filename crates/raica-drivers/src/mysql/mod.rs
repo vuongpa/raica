@@ -3,7 +3,7 @@ mod reach;
 mod rows;
 mod undo;
 
-use std::{path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use mysql_async::{
@@ -25,6 +25,7 @@ use crate::{
     undo::selection,
 };
 
+const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
 const READ_ONLY_VIOLATION: u16 = 1792;
 const PARSE_ERROR: u16 = 1064;
 const SYNTAX_ERROR: u16 = 1149;
@@ -87,6 +88,7 @@ fn options(profile: &ConnectionProfile, password: Option<&str>) -> OptsBuilder {
         .db_name(given(&profile.database))
         .prefer_socket(false)
         .client_found_rows(true)
+        .tcp_keepalive(Some(KEEPALIVE_IDLE))
 }
 
 struct MysqlConnector {
