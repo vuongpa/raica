@@ -1,5 +1,6 @@
 mod completion;
 mod highlight;
+mod object;
 mod plan;
 mod results;
 mod spot;

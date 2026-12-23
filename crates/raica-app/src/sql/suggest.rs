@@ -83,6 +83,7 @@ pub struct Suggestion {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reference {
     pub table: TableRef,
+    pub schema: Option<String>,
     pub alias: Option<String>,
 }
 
@@ -125,6 +126,7 @@ pub fn references(text: &str, catalog: &Catalog) -> Vec<Reference> {
                 None => (None, name),
             };
             expects_table = false;
+            let written = schema.map(str::to_string);
             if let Some(table) = catalog.resolve(schema, table) {
                 let mut alias = None;
                 let mut continues = word.ends_with(',');
@@ -147,6 +149,7 @@ pub fn references(text: &str, catalog: &Catalog) -> Vec<Reference> {
                 }
                 found.push(Reference {
                     table: table.clone(),
+                    schema: written,
                     alias,
                 });
                 expects_table = continues;

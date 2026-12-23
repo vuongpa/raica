@@ -2,14 +2,15 @@ use std::{ops::Range, rc::Rc};
 
 use gpui::{
     Anchor, App, AppContext as _, Context, Edges, Entity, EventEmitter, FocusHandle, Focusable,
-    HighlightStyle, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement, Pixels,
-    Render, ShapedLine, Styled, Subscription, Task, TextRun, TextStyle, UnderlineStyle, Window,
-    actions, anchored, deferred, div, point, prelude::FluentBuilder as _, px,
+    HighlightStyle, Hsla, InteractiveElement, IntoElement, KeyBinding, MouseButton, MouseDownEvent,
+    ParentElement, Pixels, Render, ShapedLine, Styled, Subscription, Task, TextRun, TextStyle,
+    UnderlineStyle, Window, actions, anchored, deferred, div, point, prelude::FluentBuilder as _,
+    px,
 };
 use gpui_base::input::{
     Editor, EditorLineNumberRenderer, EditorState, Enter, Escape, IndentInline, InputEvent,
-    LineDecoration, LineDecorationCollection, LineDecorationProvider, MoveDown, MoveUp, Paste,
-    Redo, Replace, Search, TextDecoration, TextDecorationCollection, Undo,
+    InputHit, InputHitArea, LineDecoration, LineDecorationCollection, LineDecorationProvider,
+    MoveDown, MoveUp, Paste, Redo, Replace, Search, TextDecoration, TextDecorationCollection, Undo,
 };
 
 use crate::{
@@ -136,6 +137,10 @@ struct Popup {
     selected: usize,
 }
 
+pub struct LinkClicked {
+    pub offset: usize,
+}
+
 pub struct CodeEditor {
     state: Entity<EditorState>,
     source: Option<Rc<dyn CompletionSource>>,
@@ -150,6 +155,8 @@ pub struct CodeEditor {
 }
 
 impl EventEmitter<InputEvent> for CodeEditor {}
+
+impl EventEmitter<LinkClicked> for CodeEditor {}
 
 impl CodeEditor {
     pub fn new(
@@ -316,6 +323,20 @@ impl CodeEditor {
         }
     }
 
+    fn follow_link(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        let modifiers = event.modifiers;
+        if !modifiers.secondary(cx) || modifiers.alt || modifiers.shift {
+            return;
+        }
+        if let Some(InputHit {
+            area: InputHitArea::Text { offset, .. },
+            ..
+        }) = self.state.read(cx).hit_test(event.position)
+        {
+            cx.emit(LinkClicked { offset });
+        }
+    }
+
     fn comment(&mut self, block: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.dismiss_completion(cx);
         let state = self.state.read(cx);
@@ -444,6 +465,10 @@ impl Render for CodeEditor {
                     .relative()
                     .flex_1()
                     .min_h_0()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event, _, cx| this.follow_link(event, cx)),
+                    )
                     .on_action(cx.listener(|this, _: &ShowCompletion, window, cx| {
                         this.show_completion(window, cx);
                     }))

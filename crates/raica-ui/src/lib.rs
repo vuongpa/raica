@@ -54,7 +54,9 @@ pub use badge::{Badge, BadgeStyle};
 pub use breadcrumb::Breadcrumb;
 pub use button::{Button, ButtonKind};
 pub use checkbox::Checkbox;
-pub use code_editor::{CodeEditor, ShowCompletion, ToggleBlockComment, ToggleLineComment};
+pub use code_editor::{
+    CodeEditor, LinkClicked, ShowCompletion, ToggleBlockComment, ToggleLineComment,
+};
 pub use completion::{Completion, CompletionSource, Completions};
 pub use context_menu::ContextMenuExt;
 pub use dialog::Dialog;

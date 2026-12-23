@@ -14,15 +14,15 @@ use gpui::{
 };
 use raica_domain::{
     CommitMode, ConnectionId, Engine, Error, Execution, Outcome, Refusal, Result, SAFE_RUN_HOLD,
-    ScriptId, ScriptInfo, Session, Sort, UndoId, Verdict, Work,
+    ScriptId, ScriptInfo, Session, Sort, TableSummary, UndoId, Verdict, Work,
     sql::{
         Risk, Route, Safety, can_filter, can_rerun, narrow_filter, repeated_column, result_query,
         risk_of, route, safety_of, script_statements, value_filter,
     },
 };
 use raica_ui::{
-    Button, CodeEditor, IconName, InputEvent, InputState, MenuItem, Pane, Rail, Spinner, Split,
-    Tab, TabStrip, TextField, Toolbar,
+    Button, CodeEditor, IconName, InputEvent, InputState, LinkClicked, MenuItem, Pane, Rail,
+    Spinner, Split, Tab, TabStrip, TextField, Toolbar,
     theme::{Surface, Theme, Tone, size},
 };
 
@@ -37,6 +37,7 @@ use crate::{
     sql::{
         completion::SqlCompletion,
         highlighter,
+        object::object_at,
         plan::{RunScope, Segment, plan},
         results::{ResultTab, is_drop_or_alter, replaceable, title_of},
         spot::spot,
@@ -50,6 +51,7 @@ const EDITOR_HEIGHT: f32 = 172.;
 
 pub enum SqlTabEvent {
     Retargeted,
+    OpenTable(TableSummary),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,6 +225,9 @@ impl SqlTab {
                 }
             }),
             cx.observe(&state, |tab, _, cx| tab.follow_caret(cx)),
+            cx.subscribe(&editor, |tab, _, event: &LinkClicked, cx| {
+                tab.open_object(event.offset, cx);
+            }),
             i18n::follow(window, cx, |_, _, cx| cx.notify()),
         ];
         let mut tab = Self {
@@ -301,6 +306,29 @@ impl SqlTab {
             if let Err(error) = store.delete_script(self.script) {
                 eprintln!("Could not delete the empty script: {error}");
             }
+        }
+    }
+
+    pub fn open_object_at_caret(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editor.focus_handle(cx).contains_focused(window, cx) {
+            return;
+        }
+        let caret = self.editor.read(cx).state().read(cx).cursor();
+        self.open_object(caret, cx);
+    }
+
+    fn open_object(&mut self, offset: usize, cx: &mut Context<Self>) {
+        let key = self.key(cx);
+        let engine = self.engine(cx);
+        let content = self.content(cx);
+        let hub = self.hub.read(cx);
+        let schema = hub.current_schema(&key);
+        let Some(catalog) = hub.catalog(&key) else {
+            return;
+        };
+        if let Some(named) = object_at(&content, engine, offset, catalog, schema.as_deref()) {
+            let table = named.table.clone();
+            cx.emit(SqlTabEvent::OpenTable(table));
         }
     }
 

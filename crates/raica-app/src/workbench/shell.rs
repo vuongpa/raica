@@ -334,13 +334,30 @@ impl Workbench {
         };
         let hub = self.hub.clone();
         let tab = cx.new(|cx| SqlTab::new(hub, database, info, content, window, cx));
-        self.subscriptions
-            .push(cx.subscribe(&tab, |shell, _, event, cx| {
+        self.subscriptions.push(
+            cx.subscribe_in(&tab, window, |shell, tab, event, window, cx| {
                 match event {
                     SqlTabEvent::Retargeted => shell.schedule_persist(cx),
+                    SqlTabEvent::OpenTable(summary) => {
+                        let (connection, database) = {
+                            let tab = tab.read(cx);
+                            (tab.connection, tab.database.clone())
+                        };
+                        let table = summary.table.clone();
+                        shell.open_table(
+                            connection,
+                            database,
+                            table,
+                            summary.kind,
+                            None,
+                            window,
+                            cx,
+                        );
+                    }
                 }
                 cx.notify();
-            }));
+            }),
+        );
         self.subscriptions
             .push(cx.observe(&tab, |_, _, cx| cx.notify()));
         Some(WorkTab::Sql(tab))
@@ -1088,6 +1105,8 @@ impl Workbench {
         if self.navigator.read(cx).is_focused(window, cx) {
             self.navigator
                 .update(cx, |navigator, cx| navigator.open_selected(cx));
+        } else if let Some(WorkTab::Sql(tab)) = self.tabs.get(self.active) {
+            tab.update(cx, |tab, cx| tab.open_object_at_caret(window, cx));
         }
     }
 
