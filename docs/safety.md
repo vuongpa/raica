@@ -59,6 +59,7 @@ A safe run of one plain `UPDATE` or `DELETE` can be undone from History for 7 da
 | A read-only connection refuses writes, in the app and on the server | `enforces_read_only` |
 | Saving grid edits changes all rows or none when a row no longer matches | `applies_changes_and_rolls_back_conflicts` |
 | Losing a connection with uncommitted work is reported, not silently retried | `a_lost_connection_with_pending_work_is_reported` |
+| A connection that went silent, as after sleep or a network drop, is replaced, and uncommitted work on it is reported as lost (PostgreSQL, MySQL) | the four `*_after_the_network_goes_silent` and `*_when_the_network_goes_silent` tests |
 | Exporting all rows runs only a single query that reads, again, inside a read-only transaction | `only_a_single_read_that_returns_rows_can_be_run_again`, the three `exporting_every_row_reads_again_without_writing` tests |
 | On Prod, exporting all rows asks before it runs the query again | by hand |
 | MySQL statements that would commit your pending work by themselves are refused | `mysql_statements_that_would_commit_pending_work_are_refused`, `refuses_to_commit_pending_work_as_a_side_effect` |
