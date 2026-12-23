@@ -134,6 +134,7 @@ On the first launch the passwords in `secrets.json` are moved into the keyring a
 | `Ctrl`+click / `F4` | Open the table named or aliased in SQL |
 | `Ctrl+/` / `Ctrl+Shift+/` | Comment lines / block comment |
 | `Ctrl+F` / `Ctrl+H` | Find / find and replace in the SQL editor |
+| `Ctrl+F` on a grid | Find in the loaded rows |
 | `F4` | Open the selected object or edit the selected connection |
 | `Ctrl+Shift+D` | Find a table by name |
 | `Tab` | Switch the grid between grid and record view |

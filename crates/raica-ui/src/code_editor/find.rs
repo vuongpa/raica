@@ -8,11 +8,10 @@ use gpui_base::input::{Escape, InputEvent, InputState};
 use super::CodeEditor;
 use crate::{
     button::Button,
-    icon::IconName,
-    icon_button::icon_button,
+    find_bar::FindBar,
     labels::Labels,
     text_field::TextField,
-    theme::{Surface, Theme, size},
+    theme::{Surface, size},
     toolbar::Toolbar,
 };
 
@@ -198,71 +197,58 @@ impl CodeEditor {
         }
     }
 
+    fn press(
+        cx: &mut Context<Self>,
+        run: fn(&mut Self, &mut Window, &mut Context<Self>),
+    ) -> impl Fn(&mut Window, &mut App) + 'static + use<> {
+        let editor = cx.entity().downgrade();
+        move |window, cx| {
+            let _ = editor.update(cx, |editor, cx| run(editor, window, cx));
+        }
+    }
+
     fn click(
         cx: &mut Context<Self>,
         run: fn(&mut Self, &mut Window, &mut Context<Self>),
     ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static + use<> {
-        let editor = cx.entity().downgrade();
-        move |_, window, cx| {
-            let _ = editor.update(cx, |editor, cx| run(editor, window, cx));
-        }
+        let press = Self::press(cx, run);
+        move |_, window, cx| press(window, cx)
     }
 
     pub(super) fn find_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let find = self.find.as_ref().filter(|find| find.open)?;
         let labels = Labels::of(cx).clone();
-        let color = Theme::of(cx).surface(Surface::SubBar).text;
-        let status = self.match_status(find, cx);
-        let search_row = Toolbar::new(Surface::SubBar)
-            .child(
-                TextField::new(&find.query)
-                    .compact()
-                    .code()
-                    .width(size::MENU_WIDTH),
-            )
-            .child(
-                Button::new("find-match-case")
-                    .ghost()
-                    .compact()
-                    .label("Aa")
-                    .tooltip(labels.match_case.clone())
-                    .selected(find.match_case)
-                    .on_click(Self::click(cx, |this, _, cx| {
-                        this.toggle_option(MatchOption::MatchCase, cx)
-                    })),
-            )
-            .child(
-                Button::new("find-whole-word")
-                    .ghost()
-                    .compact()
-                    .label("W")
-                    .tooltip(labels.whole_word.clone())
-                    .selected(find.whole_word)
-                    .on_click(Self::click(cx, |this, _, cx| {
-                        this.toggle_option(MatchOption::WholeWord, cx)
-                    })),
-            )
-            .child(
-                icon_button("find-previous", IconName::ChevronUp)
-                    .compact()
-                    .tooltip(labels.previous_match.clone())
-                    .on_click(Self::click(cx, |this, _, cx| this.step_match(false, cx))),
-            )
-            .child(
-                icon_button("find-next", IconName::ChevronDown)
-                    .compact()
-                    .tooltip(labels.next_match.clone())
-                    .on_click(Self::click(cx, |this, _, cx| this.step_match(true, cx))),
-            )
-            .child(div().text_color(color).child(status))
-            .end(
-                icon_button("find-close", IconName::Close)
-                    .compact()
-                    .tooltip(labels.close.clone())
-                    .on_click(Self::click(cx, |this, window, cx| {
-                        this.close_find(window, cx);
-                    })),
-            );
+        let search_row = FindBar::new(
+            &find.query,
+            Self::press(cx, |this, _, cx| this.step_match(false, cx)),
+            Self::press(cx, |this, _, cx| this.step_match(true, cx)),
+            Self::press(cx, |this, window, cx| {
+                this.close_find(window, cx);
+            }),
+        )
+        .status(self.match_status(find, cx))
+        .option(
+            Button::new("find-match-case")
+                .ghost()
+                .compact()
+                .label("Aa")
+                .tooltip(labels.match_case.clone())
+                .selected(find.match_case)
+                .on_click(Self::click(cx, |this, _, cx| {
+                    this.toggle_option(MatchOption::MatchCase, cx)
+                })),
+        )
+        .option(
+            Button::new("find-whole-word")
+                .ghost()
+                .compact()
+                .label("W")
+                .tooltip(labels.whole_word.clone())
+                .selected(find.whole_word)
+                .on_click(Self::click(cx, |this, _, cx| {
+                    this.toggle_option(MatchOption::WholeWord, cx)
+                })),
+        );
         let replace_row = find.replacing.then(|| {
             Toolbar::new(Surface::SubBar)
                 .child(

@@ -11,6 +11,7 @@ mod completion_popup;
 mod context_menu;
 mod dialog;
 mod editor_style;
+mod find_bar;
 mod fonts;
 mod form;
 mod highlight;
@@ -60,12 +61,13 @@ pub use code_editor::{
 pub use completion::{Completion, CompletionSource, Completions};
 pub use context_menu::ContextMenuExt;
 pub use dialog::Dialog;
+pub use find_bar::FindBar;
 pub use form::Form;
 pub use gpui_base::{
     Root,
     input::{
-        Copy, Cut, EditorState, InputEvent, InputState, Paste, Position, Redo, Replace, Rope,
-        RopeExt, SelectAll, TextareaState, Undo,
+        Copy, Cut, EditorState, Escape, InputEvent, InputState, Paste, Position, Redo, Replace,
+        Rope, RopeExt, SelectAll, TextareaState, Undo,
     },
 };
 pub use highlight::{Highlighter, Token, TokenClass};

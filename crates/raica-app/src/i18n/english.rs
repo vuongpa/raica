@@ -1606,4 +1606,20 @@ impl Strings for English {
     fn saved_to(&self, path: &str) -> String {
         format!("Saved to {path}")
     }
+
+    fn find_in_rows(&self) -> &'static str {
+        "Find in loaded rows"
+    }
+
+    fn searching_rows(&self, rows: u64) -> String {
+        format!("{rows} loaded rows")
+    }
+
+    fn no_match_in_rows(&self, rows: u64) -> String {
+        format!("No match in {rows} loaded rows")
+    }
+
+    fn match_in_rows(&self, at: u64, count: u64, rows: u64) -> String {
+        format!("{at}/{count} in {rows} loaded rows")
+    }
 }

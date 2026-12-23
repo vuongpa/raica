@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use gpui::{
     App, AppContext as _, ClipboardItem, Context, Entity, EventEmitter, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, WeakEntity, Window, div,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, WeakEntity, Window, div,
 };
 use raica_domain::{
     Cell, Column, Engine, ResultSet, RowChange, Sort, TableRef, pretty_json,
@@ -11,8 +11,9 @@ use raica_domain::{
     to_csv, to_json, to_markdown, to_sql_insert,
 };
 use raica_ui::{
-    Button, CellPosition, Checkbox, DataTable, DataTableEvent, IconName, InputEvent, Menu,
-    MenuItem, Pane, SidePanel, Split, TextArea, TextareaState,
+    Button, CellPosition, Checkbox, DataTable, DataTableEvent, Escape, FindBar, IconName,
+    InputEvent, InputState, Menu, MenuItem, Pane, SidePanel, Split, TableSource as _, TextArea,
+    TextareaState,
     theme::{Theme, size},
 };
 
@@ -20,6 +21,7 @@ use crate::{
     export::{self, Format},
     grid::{
         EditAccess, Lock,
+        find::{self, Seek},
         source::{GridSource, RecordSource},
     },
     i18n::{Message, Strings, tr},
@@ -160,6 +162,8 @@ pub struct DataGrid {
     record_mode: bool,
     panel_open: bool,
     value: Entity<TextareaState>,
+    query: Entity<InputState>,
+    found: Option<Vec<CellPosition>>,
     pretty: Entity<TextareaState>,
     pretty_of: Option<(SharedString, bool)>,
     formatted: bool,
@@ -197,6 +201,7 @@ impl DataGrid {
         });
         let value = cx.new(|cx| TextareaState::new(window, cx));
         let pretty = cx.new(|cx| TextareaState::new(window, cx));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(tr(cx).find_in_rows()));
         let subscriptions = vec![
             cx.subscribe_in(&table, window, |grid, _, event, window, cx| {
                 grid.on_table(event, window, cx)
@@ -209,6 +214,14 @@ impl DataGrid {
                     cx.notify();
                 }
             }),
+            cx.subscribe(&query, |grid, _, event, cx| match event {
+                InputEvent::Change => grid.seek(Seek::From, cx),
+                InputEvent::PressEnter { shift, .. } => {
+                    let direction = if *shift { Seek::Previous } else { Seek::Next };
+                    grid.seek(direction, cx)
+                }
+                InputEvent::Focus | InputEvent::Blur => {}
+            }),
         ];
         Self {
             table,
@@ -216,6 +229,8 @@ impl DataGrid {
             record_mode: false,
             panel_open: false,
             value,
+            query,
+            found: None,
             pretty,
             pretty_of: None,
             formatted: false,
@@ -247,6 +262,9 @@ impl DataGrid {
         let strings = tr(cx);
         let frozen = self.source(cx).frozen;
         self.loaded = None;
+        if self.found.is_some() {
+            self.found = Some(Vec::new());
+        }
         self.table.update(cx, |table, cx| {
             let mut source = GridSource::new(strings);
             source.result = shown.result;
@@ -999,6 +1017,88 @@ impl DataGrid {
         }
     }
 
+    fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.found.get_or_insert_default();
+        self.query.update(cx, |query, cx| {
+            query.focus(window, cx);
+            query.select_all(window, cx);
+        });
+        self.seek(Seek::From, cx);
+    }
+
+    fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.found = None;
+        self.focus(window, cx);
+        cx.notify();
+    }
+
+    fn seek(&mut self, direction: Seek, cx: &mut Context<Self>) {
+        if self.found.is_none() {
+            return;
+        }
+        let query = self.query.read(cx).value();
+        let source = self.source(cx);
+        let found = find::matches(
+            source.row_count(),
+            source.column_count(),
+            |row, column| source.value(row, column).and_then(Cell::as_text),
+            &query,
+        );
+        let cursor = self.table.read(cx).cursor().unwrap_or_default();
+        let target = find::seek(&found, cursor, direction).map(|index| found[index]);
+        self.found = Some(found);
+        if let Some(target) = target {
+            self.table.update(cx, |table, cx| table.select(target, cx));
+            self.sync_record(cx);
+        }
+        cx.notify();
+    }
+
+    fn find_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let found = self.found.as_ref()?;
+        let loaded = self.source(cx).row_count() as u64;
+        let cursor = self.table.read(cx).cursor();
+        let status = if self.query.read(cx).value().is_empty() {
+            tr(cx).searching_rows(loaded)
+        } else if found.is_empty() {
+            tr(cx).no_match_in_rows(loaded)
+        } else {
+            let at = found
+                .iter()
+                .position(|at| Some(*at) == cursor)
+                .map_or(0, |index| index + 1);
+            tr(cx).match_in_rows(at as u64, found.len() as u64, loaded)
+        };
+        let grid = cx.entity().downgrade();
+        let previous = grid.clone();
+        let next = grid.clone();
+        let bar = FindBar::new(
+            &self.query,
+            move |_, cx| {
+                previous
+                    .update(cx, |grid, cx| grid.seek(Seek::Previous, cx))
+                    .ok();
+            },
+            move |_, cx| {
+                next.update(cx, |grid, cx| grid.seek(Seek::Next, cx)).ok();
+            },
+            move |window, cx| {
+                grid.update(cx, |grid, cx| grid.close_find(window, cx)).ok();
+            },
+        )
+        .status(status);
+        Some(
+            div()
+                .flex_none()
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                .capture_action(cx.listener(|grid, _: &Escape, window, cx| {
+                    cx.stop_propagation();
+                    grid.close_find(window, cx);
+                }))
+                .child(bar),
+        )
+    }
+
     fn sync_pretty(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let current = self.value.read(cx).value();
         if let Some((source, formattable)) = &self.pretty_of
@@ -1189,8 +1289,15 @@ impl Render for DataGrid {
         } else {
             body
         };
+        let find_bar = self.find_bar(cx);
         div()
             .size_full()
+            .flex()
+            .flex_col()
+            .on_action(
+                cx.listener(|grid, _: &keymap::FindInGrid, window, cx| grid.open_find(window, cx)),
+            )
+            .children(find_bar)
             .on_action(forward!(keymap::AddRow, Command::AddRow))
             .on_action(forward!(keymap::DuplicateRow, Command::DuplicateRow))
             .on_action(forward!(keymap::DeleteRow, Command::DeleteRow))

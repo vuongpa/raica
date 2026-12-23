@@ -1745,4 +1745,20 @@ impl Strings for Vietnamese {
     fn saved_to(&self, path: &str) -> String {
         format!("Đã lưu vào {path}")
     }
+
+    fn find_in_rows(&self) -> &'static str {
+        "Tìm trong các dòng đã nạp"
+    }
+
+    fn searching_rows(&self, rows: u64) -> String {
+        format!("{rows} dòng đã nạp")
+    }
+
+    fn no_match_in_rows(&self, rows: u64) -> String {
+        format!("Không thấy trong {rows} dòng đã nạp")
+    }
+
+    fn match_in_rows(&self, at: u64, count: u64, rows: u64) -> String {
+        format!("{at}/{count} trong {rows} dòng đã nạp")
+    }
 }

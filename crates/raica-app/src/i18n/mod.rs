@@ -405,6 +405,11 @@ pub trait Strings: Sync {
     fn save_to_file(&self) -> &'static str;
     fn save_value_title(&self) -> &'static str;
     fn saved_to(&self, path: &str) -> String;
+
+    fn find_in_rows(&self) -> &'static str;
+    fn searching_rows(&self, rows: u64) -> String;
+    fn no_match_in_rows(&self, rows: u64) -> String;
+    fn match_in_rows(&self, at: u64, count: u64, rows: u64) -> String;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {

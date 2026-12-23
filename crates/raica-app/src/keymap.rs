@@ -36,6 +36,7 @@ actions!(
         PasteCells,
         RevertCell,
         FollowLink,
+        FindInGrid,
         NavigateBack,
         NavigateForward,
         Quit,
@@ -105,6 +106,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(primary!("backspace"), SetNull, grid),
         KeyBinding::new("escape", RevertCell, grid),
         KeyBinding::new("alt-space", FollowLink, grid),
+        KeyBinding::new(primary!("f"), FindInGrid, grid),
     ]);
     cx.bind_keys(bindings);
 }
