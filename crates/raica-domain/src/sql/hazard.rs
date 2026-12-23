@@ -24,14 +24,14 @@ pub fn hazards(statement: &str, engine: Engine) -> Vec<Hazard> {
         .collect()
 }
 
-struct Reader<'a> {
+pub(super) struct Reader<'a> {
     source: &'a str,
     tokens: Vec<Token>,
     next: usize,
 }
 
 impl<'a> Reader<'a> {
-    fn new(source: &'a str, engine: Engine) -> Self {
+    pub(super) fn new(source: &'a str, engine: Engine) -> Self {
         Self {
             source,
             tokens: tokens(source, engine),
@@ -85,6 +85,10 @@ impl<'a> Reader<'a> {
         })
     }
 
+    pub(super) fn seek(&mut self, index: usize) {
+        self.next = index;
+    }
+
     fn peek(&self) -> Option<&'a str> {
         let source = self.source;
         self.tokens
@@ -98,7 +102,7 @@ impl<'a> Reader<'a> {
         Some(text)
     }
 
-    fn skip(&mut self, expected: &str) -> bool {
+    pub(super) fn skip(&mut self, expected: &str) -> bool {
         let found = self
             .peek()
             .is_some_and(|text| text.eq_ignore_ascii_case(expected));
@@ -124,7 +128,7 @@ impl<'a> Reader<'a> {
         Some(text.trim_matches(['"', '`', '[', ']']))
     }
 
-    fn name(&mut self) -> Option<String> {
+    pub(super) fn name(&mut self) -> Option<String> {
         let mut name = self.part()?.to_string();
         while self.skip(".") {
             name.push('.');

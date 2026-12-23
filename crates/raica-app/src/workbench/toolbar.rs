@@ -176,10 +176,13 @@ impl Workbench {
         let session = key.as_ref().and_then(|key| hub.session_state(key));
         let connected = link == Some(LinkState::Open);
         let pending = session.is_some_and(|s| s.transaction != TransactionState::Idle);
-        let manual = session.map_or_else(
-            || environment.is_some_and(|env| env.policy().commit_mode == CommitMode::Manual),
-            |s| s.commit_mode == CommitMode::Manual,
-        );
+        let guarded = environment.is_some_and(|env| env.policy().commit_mode == CommitMode::Safe);
+        let manual = session.is_some_and(|s| s.commit_mode == CommitMode::Manual);
+        let (automatic, automatic_label) = if guarded {
+            (CommitMode::Safe, strings.safe_run())
+        } else {
+            (CommitMode::Auto, strings.auto_commit())
+        };
         let read_only = session.map_or(fixed_read_only, |s| s.read_only);
         let has_connection = connection.is_some();
         let tone = environment.and_then(environment_tone);
@@ -207,12 +210,17 @@ impl Workbench {
         let mode = Select::new("commit-mode")
             .surface(Surface::Toolbar)
             .width(narrow)
-            .options([strings.auto_commit(), strings.manual_commit()])
+            .options([automatic_label, strings.manual_commit()])
             .selected(Some(usize::from(manual)))
             .disabled(!connected)
             .on_select(move |index, window, cx| {
                 mode_shell.update(cx, |shell, cx| {
-                    shell.transaction(TransactionOp::AutoCommit(index == 0), window, cx)
+                    let mode = if index == 0 {
+                        automatic
+                    } else {
+                        CommitMode::Manual
+                    };
+                    shell.transaction(TransactionOp::Mode(mode), window, cx)
                 })
             });
         let lock = tool(

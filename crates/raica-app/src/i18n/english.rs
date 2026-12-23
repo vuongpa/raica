@@ -1,5 +1,6 @@
 use raica_domain::{
-    CertificateFault, Environment, Error, PasswordHome, Refusal, SslMode, Transport, sql::Hazard,
+    CertificateFault, Environment, Error, PasswordHome, Refusal, RowEffect, SslMode, Transport,
+    Uncounted, sql::Hazard,
 };
 
 use super::Strings;
@@ -1043,6 +1044,117 @@ impl Strings for English {
         format!(
             "{} in {table} will be written.",
             self.counted(rows, "row change", "row changes")
+        )
+    }
+
+    fn stop(&self) -> &'static str {
+        "Stop"
+    }
+
+    fn safe_run(&self) -> &'static str {
+        "Safe run"
+    }
+
+    fn safe_run_title(&self, environment: &str) -> String {
+        format!("Safe run on {environment}: nothing is committed yet")
+    }
+
+    fn rows_changed(&self, table: &str, effect: RowEffect, rows: u64) -> String {
+        let verb = match effect {
+            RowEffect::Inserted => "inserted",
+            RowEffect::Updated => "updated",
+            RowEffect::Deleted => "deleted",
+            RowEffect::Touched => "affected",
+        };
+        let table = if table.is_empty() {
+            "Unknown table"
+        } else {
+            table
+        };
+        format!("{table}: {} {verb}", self.rows(rows))
+    }
+
+    fn no_rows_changed(&self) -> &'static str {
+        "No rows were changed"
+    }
+
+    fn counts_not_reported(&self) -> &'static str {
+        "The server reported no row counts per table"
+    }
+
+    fn uncounted(&self, uncounted: &Uncounted) -> String {
+        match uncounted {
+            Uncounted::ForeignKey {
+                table,
+                parent,
+                rule,
+            } => format!("Not counted: {table} also changes through {rule} from {parent}"),
+            Uncounted::Trigger { name, table } => {
+                format!("Not counted: trigger {name} on {table} may write more rows")
+            }
+            Uncounted::StatisticsOff => {
+                "track_counts is off on the server, rows per table cannot be counted".into()
+            }
+        }
+    }
+
+    fn sessions_waiting(&self, sessions: u64) -> String {
+        format!(
+            "{} waiting on you",
+            self.counted(sessions, "session is", "sessions are")
+        )
+    }
+
+    fn rolls_back_in(&self, seconds: u64) -> String {
+        format!("Rolls back by itself in {seconds} s")
+    }
+
+    fn safe_committed(&self) -> &'static str {
+        "Committed"
+    }
+
+    fn safe_rolled_back(&self) -> &'static str {
+        "Rolled back, nothing was changed"
+    }
+
+    fn safe_expired(&self) -> &'static str {
+        "No decision in time, rolled back. Nothing was changed"
+    }
+
+    fn safe_partly(&self) -> &'static str {
+        "Rolled back, but a table without transactions kept its changes. Check the data"
+    }
+
+    fn irreversible_title(&self) -> &'static str {
+        "This cannot be rolled back"
+    }
+
+    fn irreversible_message(&self) -> &'static str {
+        "The server applies it at once. There is no preview and no undo."
+    }
+
+    fn run_irreversible(&self) -> &'static str {
+        "Run, cannot undo"
+    }
+
+    fn pending_rows(&self, rows: u64, held: &str) -> String {
+        format!("{} pending, held {held}", self.rows(rows))
+    }
+
+    fn rolls_back_when_idle(&self, left: &str) -> String {
+        format!("rolls back in {left} if nothing runs")
+    }
+
+    fn idle_warning(&self, connection: &str) -> String {
+        format!(
+            "{connection}: the open transaction rolls back in 1 minute unless you run something or commit"
+        )
+    }
+
+    fn idle_rolled_back(&self, connection: &str, rows: u64) -> String {
+        format!(
+            "{connection}: idle for 5 minutes, {} rolled back",
+            self.rows(rows)
         )
     }
 

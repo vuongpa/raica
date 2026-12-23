@@ -1,5 +1,6 @@
 use raica_domain::{
-    CertificateFault, Environment, Error, PasswordHome, Refusal, SslMode, Transport, sql::Hazard,
+    CertificateFault, Environment, Error, PasswordHome, Refusal, RowEffect, SslMode, Transport,
+    Uncounted, sql::Hazard,
 };
 
 use super::Strings;
@@ -108,6 +109,23 @@ impl Strings for Vietnamese {
             }
             Refusal::ClientCopy => {
                 "COPY qua STDIN/STDOUT chưa được hỗ trợ, hãy chạy SELECT rồi xuất CSV".into()
+            }
+            Refusal::NeedsSafeRun => "Câu ghi này phải đi qua Safe run".into(),
+            Refusal::OwnTransaction => {
+                "Safe run tự mở transaction, hãy bỏ BEGIN và COMMIT hoặc chuyển sang Commit thủ công"
+                    .into()
+            }
+            Refusal::MixedRollback => {
+                "Hãy chạy câu không rollback được tách riêng khỏi các câu ghi khác".into()
+            }
+            Refusal::NotTransactional(table) => format!(
+                "Bảng {table} không hỗ trợ transaction, ghi vào đó không hoàn tác được"
+            ),
+            Refusal::LostBeforeCommit => {
+                "Mất kết nối trước khi COMMIT, chưa có gì được ghi".into()
+            }
+            Refusal::TransactionEnded => {
+                "Một câu lệnh đã tự kết thúc transaction, hãy kiểm tra dữ liệu đã lưu".into()
             }
         }
     }
@@ -1085,6 +1103,114 @@ impl Strings for Vietnamese {
 
     fn save_guarded_message(&self, rows: u64, table: &str) -> String {
         format!("Sẽ ghi {} thay đổi dòng vào {table}.", self.number(rows))
+    }
+
+    fn stop(&self) -> &'static str {
+        "Dừng"
+    }
+
+    fn safe_run(&self) -> &'static str {
+        "Safe run"
+    }
+
+    fn safe_run_title(&self, environment: &str) -> String {
+        format!("Safe run trên {environment}: chưa có gì được commit")
+    }
+
+    fn rows_changed(&self, table: &str, effect: RowEffect, rows: u64) -> String {
+        let verb = match effect {
+            RowEffect::Inserted => "thêm",
+            RowEffect::Updated => "sửa",
+            RowEffect::Deleted => "xoá",
+            RowEffect::Touched => "đụng",
+        };
+        let table = if table.is_empty() {
+            "Không rõ bảng"
+        } else {
+            table
+        };
+        format!("{table}: {verb} {}", self.rows(rows))
+    }
+
+    fn no_rows_changed(&self) -> &'static str {
+        "Không dòng nào thay đổi"
+    }
+
+    fn counts_not_reported(&self) -> &'static str {
+        "Server không cho biết số dòng theo từng bảng"
+    }
+
+    fn uncounted(&self, uncounted: &Uncounted) -> String {
+        match uncounted {
+            Uncounted::ForeignKey {
+                table,
+                parent,
+                rule,
+            } => format!("Không đếm được: {table} còn bị đổi theo {rule} từ {parent}"),
+            Uncounted::Trigger { name, table } => {
+                format!("Không đếm được: trigger {name} trên {table} có thể ghi thêm dòng")
+            }
+            Uncounted::StatisticsOff => {
+                "Server đang tắt track_counts, không đếm được số dòng theo bảng".into()
+            }
+        }
+    }
+
+    fn sessions_waiting(&self, sessions: u64) -> String {
+        format!("{} phiên đang chờ bạn", self.number(sessions))
+    }
+
+    fn rolls_back_in(&self, seconds: u64) -> String {
+        format!("Tự rollback sau {seconds} giây")
+    }
+
+    fn safe_committed(&self) -> &'static str {
+        "Đã commit"
+    }
+
+    fn safe_rolled_back(&self) -> &'static str {
+        "Đã rollback, không có gì thay đổi"
+    }
+
+    fn safe_expired(&self) -> &'static str {
+        "Hết thời gian quyết định, đã rollback. Không có gì thay đổi"
+    }
+
+    fn safe_partly(&self) -> &'static str {
+        "Đã rollback, nhưng bảng không có transaction vẫn giữ thay đổi. Hãy kiểm tra dữ liệu"
+    }
+
+    fn irreversible_title(&self) -> &'static str {
+        "Câu này không rollback được"
+    }
+
+    fn irreversible_message(&self) -> &'static str {
+        "Server áp dụng ngay. Không xem trước và không hoàn tác được."
+    }
+
+    fn run_irreversible(&self) -> &'static str {
+        "Chạy, không hoàn tác được"
+    }
+
+    fn pending_rows(&self, rows: u64, held: &str) -> String {
+        format!("{} đang chờ, đã giữ {held}", self.rows(rows))
+    }
+
+    fn rolls_back_when_idle(&self, left: &str) -> String {
+        format!("tự rollback sau {left} nếu không chạy gì")
+    }
+
+    fn idle_warning(&self, connection: &str) -> String {
+        format!(
+            "{connection}: transaction đang mở sẽ tự rollback sau 1 phút nếu bạn không chạy gì hay commit"
+        )
+    }
+
+    fn idle_rolled_back(&self, connection: &str, rows: u64) -> String {
+        format!(
+            "{connection}: 5 phút không thao tác, đã rollback {}",
+            self.rows(rows)
+        )
     }
 
     fn save_to(&self, environment: &str) -> String {

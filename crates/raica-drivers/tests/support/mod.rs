@@ -362,7 +362,7 @@ pub fn manual_commit(
     assert_eq!(session.state().commit_mode, CommitMode::Auto);
     block_on(session.commit()).unwrap();
     block_on(session.rollback()).unwrap();
-    block_on(session.set_auto_commit(false)).unwrap();
+    block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
     assert_eq!(session.state().commit_mode, CommitMode::Manual);
     assert_eq!(session.state().transaction, TransactionState::Idle);
 
@@ -372,7 +372,7 @@ pub fn manual_commit(
     assert_eq!(visible(session, schema), ["mine", "name 002"]);
     assert_eq!(visible(&observer, schema), ["name 001", "name 002"]);
     assert_eq!(session.state().transaction, open(1));
-    let refused = block_on(session.set_auto_commit(true)).unwrap_err();
+    let refused = block_on(session.set_commit_mode(CommitMode::Auto)).unwrap_err();
     assert_eq!(refused, Error::Refused(Refusal::OpenTransaction));
     let refused = block_on(session.set_read_only(true)).unwrap_err();
     assert_eq!(refused, Error::Refused(Refusal::OpenTransaction));
@@ -395,7 +395,7 @@ pub fn manual_commit(
 
     exec(session, &format!("select name from {schema}.parent"));
     assert_eq!(session.state().transaction.pending_writes(), 0);
-    block_on(session.set_auto_commit(true)).unwrap();
+    block_on(session.set_commit_mode(CommitMode::Auto)).unwrap();
     assert_eq!(session.state().transaction, TransactionState::Idle);
     assert_eq!(session.state().commit_mode, CommitMode::Auto);
 
@@ -418,7 +418,7 @@ pub fn manual_apply(
     let observer = connect(profile, password).unwrap();
     let parent = table(schema, "parent");
     let original = ["name 001", "name 002", "name 003"];
-    block_on(session.set_auto_commit(false)).unwrap();
+    block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
 
     let bad = [rename("1", "a"), rename("99", "b")];
     let error = block_on(session.apply(&parent, &bad)).unwrap_err();
@@ -447,7 +447,7 @@ pub fn manual_apply(
         ["first", "name 002", "name 003"]
     );
 
-    block_on(session.set_auto_commit(true)).unwrap();
+    block_on(session.set_commit_mode(CommitMode::Auto)).unwrap();
     exec(session, "begin");
     assert_eq!(
         block_on(session.apply(&parent, &[rename("2", "second")])).unwrap(),
@@ -473,7 +473,7 @@ pub fn lost_work(
 ) {
     seed(session, schema, 2);
     let killer = connect(profile, password).unwrap();
-    block_on(session.set_auto_commit(false)).unwrap();
+    block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
     let update = format!("update {schema}.parent set name = 'gone' where id = 1");
     let parent = table(schema, "parent");
 
@@ -499,7 +499,10 @@ pub fn lost_work(
         block_on(session.apply(&parent, &[rename("2", "x")])).unwrap_err(),
         lost
     );
-    assert_eq!(block_on(session.set_auto_commit(true)).unwrap_err(), lost);
+    assert_eq!(
+        block_on(session.set_commit_mode(CommitMode::Auto)).unwrap_err(),
+        lost
+    );
     assert!(block_on(session.schemas()).is_ok());
     assert_eq!(
         session.state().transaction,
@@ -539,7 +542,7 @@ pub fn production_defaults(profile: &ConnectionProfile, password: Option<&str>) 
         ..profile.clone()
     };
     let session = connect(&production, password).unwrap();
-    assert_eq!(session.state().commit_mode, CommitMode::Manual);
+    assert_eq!(session.state().commit_mode, CommitMode::Safe);
     assert_eq!(session.state().transaction, TransactionState::Idle);
 }
 

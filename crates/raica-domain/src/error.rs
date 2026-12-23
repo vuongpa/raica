@@ -95,6 +95,20 @@ pub enum Refusal {
     KeyringUnreachable(String),
     #[error("COPY over STDIN/STDOUT is not supported, run a SELECT and export CSV")]
     ClientCopy,
+    #[error("This write has to go through Safe run")]
+    NeedsSafeRun,
+    #[error(
+        "Safe run opens its own transaction, remove BEGIN and COMMIT or switch to Manual commit"
+    )]
+    OwnTransaction,
+    #[error("Run statements that cannot be rolled back separately from other writes")]
+    MixedRollback,
+    #[error("Table {0} does not support transactions, a write to it cannot be undone")]
+    NotTransactional(String),
+    #[error("The connection was lost before COMMIT, nothing was committed")]
+    LostBeforeCommit,
+    #[error("A statement ended the transaction by itself, check what was saved")]
+    TransactionEnded,
 }
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]

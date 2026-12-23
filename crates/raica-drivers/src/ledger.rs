@@ -1,4 +1,7 @@
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::{
+    sync::{Mutex, MutexGuard, PoisonError},
+    time::{Duration, Instant},
+};
 
 use raica_domain::{
     CommitMode, Engine, Error, Refusal, Result, SessionState, TransactionState, sql::Effect,
@@ -16,7 +19,7 @@ impl Ledger {
             state: Mutex::new(SessionState {
                 commit_mode,
                 read_only,
-                transaction: TransactionState::Idle,
+                ..SessionState::default()
             }),
         }
     }
@@ -46,7 +49,29 @@ impl Ledger {
     }
 
     pub fn set(&self, transaction: TransactionState) {
-        self.lock().transaction = transaction;
+        let mut state = self.lock();
+        state.transaction = transaction;
+        if transaction == TransactionState::Idle {
+            state.rows = 0;
+            state.opened = None;
+            state.touched = None;
+        } else {
+            let now = Instant::now();
+            state.opened.get_or_insert(now);
+            state.touched = Some(now);
+        }
+    }
+
+    pub fn add_rows(&self, rows: u64) {
+        let mut state = self.lock();
+        if is_open(state.transaction) {
+            state.rows = state.rows.saturating_add(rows);
+        }
+    }
+
+    pub fn idle_for(&self, limit: Duration) -> bool {
+        let state = self.state();
+        is_open(state.transaction) && state.touched.is_some_and(|at| at.elapsed() >= limit)
     }
 
     pub fn begun(&self) {
@@ -137,7 +162,7 @@ impl Ledger {
     }
 
     fn gone(&self, writes: u32, reported: TransactionState) -> TransactionState {
-        if writes > 0 || self.state().commit_mode == CommitMode::Auto {
+        if writes > 0 || self.state().commit_mode != CommitMode::Manual {
             reported
         } else {
             TransactionState::Idle

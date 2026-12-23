@@ -7,6 +7,7 @@ mod policy;
 mod ports;
 mod profile;
 mod result;
+mod safe_run;
 pub mod sql;
 mod transaction;
 
@@ -19,4 +20,5 @@ pub use policy::*;
 pub use ports::*;
 pub use profile::*;
 pub use result::*;
+pub use safe_run::*;
 pub use transaction::*;

@@ -8,8 +8,8 @@ use std::{
 };
 
 use raica_domain::{
-    Cell, ColumnKind, ConnectionId, ConnectionProfile, ConstraintKind, Engine, Error, Outcome,
-    PageRequest, Refusal, RowChange, Session, SslMode, TableKind, TransactionState,
+    Cell, ColumnKind, CommitMode, ConnectionId, ConnectionProfile, ConstraintKind, Engine, Error,
+    Outcome, PageRequest, Refusal, RowChange, Session, SslMode, TableKind, TransactionState,
 };
 use support::*;
 
@@ -317,7 +317,7 @@ fn a_lost_connection_with_pending_work_is_reported() {
 }
 
 #[test]
-fn production_starts_in_manual_commit() {
+fn production_starts_in_safe_run() {
     production_defaults(&profile(), PASSWORD);
 }
 
@@ -335,7 +335,7 @@ fn counts_rows_on_demand() {
 fn a_failed_statement_keeps_the_transaction_honest() {
     let fixture = Fixture::new();
     let (schema, session) = (&fixture.schema, &fixture.session);
-    block_on(session.set_auto_commit(false)).unwrap();
+    block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
 
     assert!(block_on(session.execute(None, "selec 1", 10)).is_err());
     assert_eq!(session.state().transaction, TransactionState::Idle);
@@ -388,7 +388,7 @@ fn a_failed_statement_keeps_the_transaction_honest() {
 fn cancelling_inside_a_transaction_leaves_it_failed() {
     let fixture = Fixture::new();
     let (schema, session) = (&fixture.schema, &fixture.session);
-    block_on(session.set_auto_commit(false)).unwrap();
+    block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
     exec(
         session,
         &format!("insert into {schema}.parent values (1, 'a')"),
@@ -497,7 +497,7 @@ fn a_connection_lost_during_commit_is_reported_as_unknown() {
     );
     assert_eq!(session.state().transaction, TransactionState::Idle);
 
-    block_on(session.set_auto_commit(false)).unwrap();
+    block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
     exec(session, &format!("insert into {schema}.doomed values (2)"));
     assert_eq!(block_on(session.commit()).unwrap_err(), unknown);
     assert_eq!(

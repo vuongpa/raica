@@ -1,4 +1,5 @@
 mod catalog;
+mod tally;
 
 use std::{sync::Arc, time::Duration};
 
@@ -11,7 +12,7 @@ use rusqlite::{Connection, ErrorCode, InterruptHandle, OpenFlags, types::ValueRe
 use tokio::task::block_in_place;
 
 use crate::{
-    link::{Connector, Interrupter, Link, LinkTransaction, Opened},
+    link::{Connector, Counted, Interrupter, Link, LinkTransaction, Opened, Ran},
     paths::expand_home,
     session::ManagedSession,
 };
@@ -164,6 +165,28 @@ impl Link for SqliteLink {
         } else {
             LinkTransaction::Active
         })
+    }
+
+    async fn begin_safe_run(&mut self) -> Result<()> {
+        self.blocking(|connection| {
+            connection.execute_batch("BEGIN IMMEDIATE")?;
+            tally::start(connection)
+        })
+    }
+
+    async fn count_safe_run(&mut self, _ran: &[Ran]) -> Result<Counted> {
+        let impacts = self.blocking(tally::finish)?;
+        Ok(Counted {
+            impacts,
+            uncounted: Vec::new(),
+        })
+    }
+
+    async fn roll_back_safe_run(&mut self) -> Result<bool> {
+        if !self.connection.is_autocommit() {
+            self.run("ROLLBACK").await?;
+        }
+        Ok(false)
     }
 
     async fn set_read_only(&mut self, read_only: bool) -> Result<()> {

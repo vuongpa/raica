@@ -53,6 +53,12 @@ The TLS tests need a PostgreSQL and a MySQL server with certificates from a thro
 ./scripts/tls-servers.sh down
 ```
 
+The keyring code has its own test, which starts a private D-Bus and `gnome-keyring-daemon` in a temporary directory and never touches your keyring:
+
+```bash
+./scripts/keyring-test.sh
+```
+
 ## TLS
 
 | Mode | What it does |
@@ -65,11 +71,17 @@ The TLS tests need a PostgreSQL and a MySQL server with certificates from a thro
 
 A new connection to a host other than this machine starts at `require`. The status bar shows what the open connection actually got: not encrypted, encrypted but not verified, or verified. Client certificates are not supported.
 
-The keyring code has its own test, which starts a private D-Bus and `gnome-keyring-daemon` in a temporary directory and never touches your keyring:
+## Writing to production
 
-```bash
-./scripts/keyring-test.sh
-```
+A connection marked Prod opens in **Safe run**. Every statement that writes, including edits made in the data grid, runs inside a transaction first. Raica then shows the SQL and the rows it touched in each table, and waits:
+
+- Rollback has the focus. `Esc` rolls back, and after 30 seconds it rolls back by itself.
+- Commit applies the changes.
+- The server gets its own time limits, so a sleeping laptop or a dropped network does not leave rows locked.
+
+A statement that cannot be rolled back (for example MySQL DDL and `TRUNCATE`, or a write to a table without transactions) asks before it runs and says it cannot be undone. `BEGIN` and `COMMIT` are refused in this mode.
+
+Manual commit is still available. On Prod the status bar shows the pending rows and how long they have been held, and a transaction left idle for 5 minutes is rolled back after a warning at 4 minutes.
 
 ## Passwords
 

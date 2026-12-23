@@ -8,8 +8,8 @@ use futures::{
 };
 use gpui::{App, Context, EventEmitter, Task};
 use raica_domain::{
-    ConnectionId, ConnectionProfile, Engine, Error, HistoryEntry, PasswordHome, PasswordUpdate,
-    Refusal, Result, Session, SessionState, TableRef, TableStructure, Transport,
+    CommitMode, ConnectionId, ConnectionProfile, Engine, Error, HistoryEntry, PasswordHome,
+    PasswordUpdate, Refusal, Result, Session, SessionState, TableRef, TableStructure, Transport,
 };
 
 use crate::{connections::Catalog, services::Services};
@@ -49,7 +49,7 @@ struct Asking {
 pub enum TransactionOp {
     Commit,
     Rollback,
-    AutoCommit(bool),
+    Mode(CommitMode),
     ReadOnly(bool),
 }
 
@@ -145,6 +145,24 @@ impl ConnectionHub {
 
     pub fn session_state(&self, key: &SessionKey) -> Option<SessionState> {
         self.opened(key).map(|session| session.state())
+    }
+
+    pub fn commit_mode(&self, key: &SessionKey) -> CommitMode {
+        self.session_state(key).map_or_else(
+            || {
+                self.profile(key.connection)
+                    .map(|profile| profile.environment.policy().commit_mode)
+                    .unwrap_or_default()
+            },
+            |state| state.commit_mode,
+        )
+    }
+
+    pub fn open_sessions(&self) -> impl Iterator<Item = (&SessionKey, &Arc<dyn Session>)> {
+        self.links.iter().filter_map(|(key, link)| match link {
+            Link::Open(session) => Some((key, session)),
+            _ => None,
+        })
     }
 
     pub fn transport(&self, key: &SessionKey) -> Option<Transport> {
@@ -541,7 +559,7 @@ impl ConnectionHub {
             match op {
                 TransactionOp::Commit => session.commit().await,
                 TransactionOp::Rollback => session.rollback().await,
-                TransactionOp::AutoCommit(auto) => session.set_auto_commit(auto).await,
+                TransactionOp::Mode(mode) => session.set_commit_mode(mode).await,
                 TransactionOp::ReadOnly(read_only) => session.set_read_only(read_only).await,
             }
         });

@@ -8,6 +8,7 @@ mod history;
 mod i18n;
 mod keymap;
 mod navigator;
+mod safe_run;
 mod safety;
 mod services;
 mod sql;

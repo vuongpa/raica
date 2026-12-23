@@ -3,8 +3,8 @@ mod support;
 use std::{fs, path::PathBuf, sync::Arc, time::Duration};
 
 use raica_domain::{
-    Cell, ColumnKind, ConnectionId, ConnectionProfile, ConstraintKind, Engine, Error, Outcome,
-    Refusal, RowChange, Session, TransactionState,
+    Cell, ColumnKind, CommitMode, ConnectionId, ConnectionProfile, ConstraintKind, Engine, Error,
+    Outcome, Refusal, RowChange, Session, TransactionState,
 };
 use support::*;
 
@@ -160,7 +160,7 @@ fn grid_changes_join_the_open_transaction() {
 }
 
 #[test]
-fn production_starts_in_manual_commit() {
+fn production_starts_in_safe_run() {
     let fixture = Fixture::new();
     production_defaults(&fixture.profile, None);
 }
@@ -195,7 +195,7 @@ fn a_statement_that_rolls_the_transaction_back_is_reported() {
     let fixture = Fixture::new();
     let session = &fixture.session;
     seed(session, SCHEMA, 1);
-    block_on(session.set_auto_commit(false)).unwrap();
+    block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
     exec(session, "insert into parent values (2, 'two')");
     assert!(
         block_on(session.execute(None, "insert or rollback into parent values (1, 'dup')", 10))
@@ -220,7 +220,7 @@ fn a_statement_that_rolls_the_transaction_back_is_reported() {
 fn an_interrupted_write_reports_the_lost_transaction() {
     let fixture = Fixture::new();
     let session = &fixture.session;
-    block_on(session.set_auto_commit(false)).unwrap();
+    block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
     exec(session, "insert into parent values (1, 'one')");
     cancel_without_followup(
         session,

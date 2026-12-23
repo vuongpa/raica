@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -6,9 +6,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    ConnectionId, ConnectionProfile, Engine, Error, Execution, Language, PageRequest, Result,
-    ResultSet, RowChange, SessionState, TableKind, TableRef, TableStructure, TableSummary,
-    Transport,
+    CommitMode, ConnectionId, ConnectionProfile, Engine, Error, Execution, Language, PageRequest,
+    Result, ResultSet, RowChange, SafeRun, SessionState, TableKind, TableRef, TableStructure,
+    TableSummary, Transport, Work,
 };
 
 #[async_trait]
@@ -22,10 +22,11 @@ pub trait Catalog: Send + Sync {
 #[async_trait]
 pub trait TransactionControl: Send + Sync {
     fn state(&self) -> SessionState;
-    async fn set_auto_commit(&self, auto_commit: bool) -> Result<()>;
+    async fn set_commit_mode(&self, commit_mode: CommitMode) -> Result<()>;
     async fn set_read_only(&self, read_only: bool) -> Result<()>;
     async fn commit(&self) -> Result<()>;
     async fn rollback(&self) -> Result<()>;
+    async fn expire_idle(&self, limit: Duration) -> Result<Option<u64>>;
 }
 
 #[async_trait]
@@ -40,9 +41,23 @@ pub trait Session: Catalog + TransactionControl {
         statement: &str,
         max_rows: usize,
     ) -> Result<Execution>;
+    async fn execute_irreversible(
+        &self,
+        database: Option<&str>,
+        statement: &str,
+        max_rows: usize,
+    ) -> Result<Execution>;
+    async fn safe_run(
+        &self,
+        database: Option<&str>,
+        work: Work,
+        max_rows: usize,
+        hold: Duration,
+    ) -> Result<Arc<dyn SafeRun>>;
     async fn fetch_page(&self, request: &PageRequest) -> Result<ResultSet>;
     async fn count_rows(&self, request: &PageRequest) -> Result<u64>;
     async fn apply(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64>;
+    async fn apply_irreversible(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64>;
     async fn cancel(&self) -> Result<()>;
 }
 

@@ -5,6 +5,7 @@ mod hazard;
 mod highlight;
 mod lex;
 mod risk;
+mod route;
 mod split;
 mod template;
 
@@ -14,6 +15,7 @@ pub use filter::*;
 pub use hazard::*;
 pub use highlight::*;
 pub use risk::*;
+pub use route::*;
 use split::first_word;
 pub use split::*;
 pub use template::*;

@@ -1,8 +1,11 @@
+use std::time::Instant;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CommitMode {
     #[default]
     Auto,
     Manual,
+    Safe,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -40,4 +43,7 @@ pub struct SessionState {
     pub commit_mode: CommitMode,
     pub read_only: bool,
     pub transaction: TransactionState,
+    pub rows: u64,
+    pub opened: Option<Instant>,
+    pub touched: Option<Instant>,
 }

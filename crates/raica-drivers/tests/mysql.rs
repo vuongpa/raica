@@ -3,8 +3,8 @@ mod support;
 use std::{sync::Arc, thread, time::Duration};
 
 use raica_domain::{
-    Cell, ColumnKind, ConnectionId, ConnectionProfile, ConstraintKind, Engine, Error, Outcome,
-    Refusal, RowChange, Session, SslMode, TransactionState,
+    Cell, ColumnKind, CommitMode, ConnectionId, ConnectionProfile, ConstraintKind, Engine, Error,
+    Outcome, Refusal, RowChange, Session, SslMode, TransactionState,
 };
 use support::*;
 
@@ -292,7 +292,7 @@ fn a_lost_connection_with_pending_work_is_reported() {
 }
 
 #[test]
-fn production_starts_in_manual_commit() {
+fn production_starts_in_safe_run() {
     production_defaults(&profile(), PASSWORD);
 }
 
@@ -306,7 +306,7 @@ fn counts_rows_on_demand() {
 fn refuses_to_commit_pending_work_as_a_side_effect() {
     let fixture = Fixture::new();
     let (schema, session) = (&fixture.schema, &fixture.session);
-    block_on(session.set_auto_commit(false)).unwrap();
+    block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
     exec(
         session,
         &format!("insert into {schema}.parent values (1, 'a')"),
@@ -337,8 +337,8 @@ fn a_deadlock_rollback_is_reported() {
     let (schema, session) = (&fixture.schema, &fixture.session);
     seed(session, schema, 2);
     let rival = connect(&profile(), PASSWORD).unwrap();
-    block_on(session.set_auto_commit(false)).unwrap();
-    block_on(rival.set_auto_commit(false)).unwrap();
+    block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
+    block_on(rival.set_commit_mode(CommitMode::Manual)).unwrap();
     let update = |id: u32| format!("update {schema}.parent set name = 'x' where id = {id}");
     exec(session, &update(1));
     exec(&rival, &update(2));

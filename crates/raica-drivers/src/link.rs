@@ -1,13 +1,26 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use raica_domain::{Engine, Outcome, Result, TableRef, TableStructure, TableSummary, Transport};
+use raica_domain::{
+    Engine, Impact, Outcome, Result, TableRef, TableStructure, TableSummary, Transport, Uncounted,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LinkTransaction {
     Idle,
     Active,
     Aborted,
+}
+
+pub(crate) struct Ran {
+    pub statement: String,
+    pub affected: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct Counted {
+    pub impacts: Vec<Impact>,
+    pub uncounted: Vec<Uncounted>,
 }
 
 #[async_trait]
@@ -45,6 +58,24 @@ pub(crate) trait Link: Send {
         Ok(())
     }
     async fn unwritable_columns(&mut self, _table: &TableRef) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    async fn non_transactional(&mut self, _tables: &[TableRef]) -> Result<Option<String>> {
+        Ok(None)
+    }
+    async fn begin_safe_run(&mut self) -> Result<()>;
+    async fn count_safe_run(&mut self, ran: &[Ran]) -> Result<Counted>;
+    async fn roll_back_safe_run(&mut self) -> Result<bool> {
+        self.run("ROLLBACK").await?;
+        Ok(false)
+    }
+    async fn end_safe_run(&mut self) -> Result<()> {
+        Ok(())
+    }
+    async fn backend(&mut self) -> Result<Option<u64>> {
+        Ok(None)
+    }
+    async fn blocked_by(&mut self, _backend: u64) -> Result<Vec<String>> {
         Ok(Vec::new())
     }
 }

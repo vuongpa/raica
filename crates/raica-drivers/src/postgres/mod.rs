@@ -3,6 +3,7 @@ mod error;
 mod rows;
 
 use std::{
+    collections::HashMap,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -12,20 +13,29 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    ConnectionProfile, Driver, Engine, Error, Outcome, Refusal, Result, Session, SslMode, TableRef,
-    TableStructure, TableSummary, Transport,
+    ConnectionProfile, Driver, Engine, Error, Impact, Outcome, Refusal, Result, RowEffect, Session,
+    SslMode, TableRef, TableStructure, TableSummary, Transport, Uncounted,
     sql::{Risk, quote_identifier, risk_of, statements},
 };
 use tokio_postgres::{CancelToken, Client, Config, config, error::SqlState};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::{
-    link::{Connector, Interrupter, Link, LinkTransaction, Opened},
+    link::{Connector, Counted, Interrupter, Link, LinkTransaction, Opened, Ran},
     session::ManagedSession,
     tls,
 };
 
 const READ_ONLY_DEFAULT: &str = "SET default_transaction_read_only = on";
+const BEGIN_SAFE_RUN: &str = "BEGIN; \
+    SET LOCAL lock_timeout = '5s'; \
+    SET LOCAL statement_timeout = '60s'; \
+    SET LOCAL idle_in_transaction_session_timeout = '45s'";
+const TUPLE_COUNTS: &str = "SELECT relid::int8, schemaname::text, relname::text, \
+    n_tup_ins, n_tup_upd, n_tup_del FROM pg_stat_xact_user_tables \
+    ORDER BY schemaname, relname";
+const BLOCKED: &str = "SELECT left(query, 300) FROM pg_stat_activity \
+    WHERE $1 = ANY(pg_blocking_pids(pid))";
 
 pub(crate) struct PostgresDriver;
 
@@ -123,6 +133,7 @@ impl Connector for PostgresConnector {
             client,
             read_only: false,
             show_all_databases: self.show_all_databases,
+            counted_before: HashMap::new(),
         });
         Ok(Opened {
             link,
@@ -148,6 +159,7 @@ struct PostgresLink {
     client: Client,
     read_only: bool,
     show_all_databases: bool,
+    counted_before: HashMap<i64, [i64; 3]>,
 }
 
 fn leading_keyword(statement: &str) -> String {
@@ -179,6 +191,23 @@ impl PostgresLink {
         } else {
             Ok(())
         }
+    }
+
+    async fn tuple_counts(&mut self) -> Result<Vec<(i64, String, [i64; 3])>> {
+        let rows = self
+            .client
+            .query(TUPLE_COUNTS, &[])
+            .await
+            .map_err(|error| self.failure(error))?;
+        Ok(rows
+            .iter()
+            .map(|row| {
+                let schema: String = row.get(1);
+                let name: String = row.get(2);
+                let counts = [row.get(3), row.get(4), row.get(5)];
+                (row.get(0), format!("{schema}.{name}"), counts)
+            })
+            .collect())
     }
 
     async fn in_transaction(&mut self) -> Result<bool> {
@@ -307,6 +336,71 @@ impl Link for PostgresLink {
             Outcome::Affected(affected) => Ok(affected),
             Outcome::Rows(_) => Ok(0),
         }
+    }
+
+    async fn begin_safe_run(&mut self) -> Result<()> {
+        self.client
+            .batch_execute(BEGIN_SAFE_RUN)
+            .await
+            .map_err(|error| self.failure(error))?;
+        self.counted_before = self
+            .tuple_counts()
+            .await?
+            .into_iter()
+            .map(|(id, _, counts)| (id, counts))
+            .collect();
+        Ok(())
+    }
+
+    async fn count_safe_run(&mut self, _ran: &[Ran]) -> Result<Counted> {
+        let mut impacts = Vec::new();
+        for (id, table, counts) in self.tuple_counts().await? {
+            let before = self.counted_before.get(&id).copied().unwrap_or_default();
+            let effects = [RowEffect::Inserted, RowEffect::Updated, RowEffect::Deleted];
+            for ((effect, now), before) in effects.into_iter().zip(counts).zip(before) {
+                let rows = u64::try_from(now - before).unwrap_or_default();
+                if rows > 0 {
+                    impacts.push(Impact {
+                        table: table.clone(),
+                        effect,
+                        rows,
+                    });
+                }
+            }
+        }
+        let tracking = self
+            .client
+            .query_one("SELECT current_setting('track_counts') = 'on'", &[])
+            .await
+            .map_err(|error| self.failure(error))?;
+        let uncounted = if tracking.get(0) {
+            Vec::new()
+        } else {
+            vec![Uncounted::StatisticsOff]
+        };
+        Ok(Counted { impacts, uncounted })
+    }
+
+    async fn backend(&mut self) -> Result<Option<u64>> {
+        let row = self
+            .client
+            .query_one("SELECT pg_backend_pid()", &[])
+            .await
+            .map_err(|error| self.failure(error))?;
+        Ok(u64::try_from(row.get::<_, i32>(0)).ok())
+    }
+
+    async fn blocked_by(&mut self, backend: u64) -> Result<Vec<String>> {
+        let backend = i32::try_from(backend).unwrap_or_default();
+        let rows = self
+            .client
+            .query(BLOCKED, &[&backend])
+            .await
+            .map_err(|error| self.failure(error))?;
+        Ok(rows
+            .iter()
+            .map(|row| row.get::<_, Option<String>>(0).unwrap_or_default())
+            .collect())
     }
 
     async fn transaction_status(

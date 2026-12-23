@@ -1,4 +1,5 @@
 mod catalog;
+mod reach;
 mod rows;
 
 use std::sync::Arc;
@@ -15,13 +16,28 @@ use raica_domain::{
 };
 
 use crate::{
-    link::{Connector, Interrupter, Link, LinkTransaction, Opened},
+    link::{Connector, Counted, Interrupter, Link, LinkTransaction, Opened, Ran},
     session::ManagedSession,
     tls,
 };
 
 const READ_ONLY_VIOLATION: u16 = 1792;
 const NAME_THAT_TRIPS_THE_SKIP: &str = "NotValidForName";
+const CHANGES_NOT_UNDONE: u16 = 1196;
+const SAFE_RUN_LIMITS: &str = "SET SESSION innodb_lock_wait_timeout = 5, \
+    SESSION lock_wait_timeout = 5, SESSION wait_timeout = 45";
+const NON_TRANSACTIONAL: &str = "SELECT t.TABLE_NAME FROM information_schema.TABLES t \
+    JOIN information_schema.ENGINES e ON e.ENGINE = t.ENGINE \
+    WHERE e.TRANSACTIONS = 'NO' AND t.TABLE_SCHEMA = COALESCE(NULLIF(?, ''), DATABASE()) \
+    AND t.TABLE_NAME = ?";
+const BLOCKED: &str = "SELECT DISTINCT waiting.trx_mysql_thread_id, \
+    LEFT(COALESCE(waiting.trx_query, ''), 300) \
+    FROM performance_schema.data_lock_waits w \
+    JOIN information_schema.innodb_trx waiting \
+    ON waiting.trx_id = w.REQUESTING_ENGINE_TRANSACTION_ID \
+    JOIN information_schema.innodb_trx blocking \
+    ON blocking.trx_id = w.BLOCKING_ENGINE_TRANSACTION_ID \
+    WHERE blocking.trx_mysql_thread_id = ?";
 
 pub(crate) struct MysqlDriver;
 
@@ -147,6 +163,7 @@ impl Connector for MysqlConnector {
             connection,
             read_only: false,
             broken: false,
+            limits_before: None,
         });
         Ok(Opened {
             link,
@@ -184,6 +201,7 @@ struct MysqlLink {
     connection: Conn,
     read_only: bool,
     broken: bool,
+    limits_before: Option<(u64, u64, u64)>,
 }
 
 impl MysqlLink {
@@ -292,6 +310,80 @@ impl Link for MysqlLink {
         catalog::bit_columns(&mut self.connection, table)
             .await
             .map_err(|error| self.failure(error))
+    }
+
+    async fn non_transactional(&mut self, tables: &[TableRef]) -> Result<Option<String>> {
+        for table in tables {
+            let found: Option<String> = self
+                .connection
+                .exec_first(NON_TRANSACTIONAL, (&table.schema, &table.name))
+                .await
+                .map_err(|error| self.failure(error))?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        Ok(None)
+    }
+
+    async fn begin_safe_run(&mut self) -> Result<()> {
+        self.limits_before = self
+            .connection
+            .query_first(
+                "SELECT @@SESSION.innodb_lock_wait_timeout, @@SESSION.lock_wait_timeout, \
+                 @@SESSION.wait_timeout",
+            )
+            .await
+            .map_err(|error| self.failure(error))?;
+        self.command(SAFE_RUN_LIMITS).await?;
+        self.command("START TRANSACTION").await
+    }
+
+    async fn count_safe_run(&mut self, ran: &[Ran]) -> Result<Counted> {
+        reach::count(&mut self.connection, ran)
+            .await
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn roll_back_safe_run(&mut self) -> Result<bool> {
+        self.command("ROLLBACK").await?;
+        if self.connection.get_warnings() == 0 {
+            return Ok(false);
+        }
+        let warnings: Vec<(String, u16, String)> = self
+            .connection
+            .query("SHOW WARNINGS")
+            .await
+            .map_err(|error| self.failure(error))?;
+        Ok(warnings
+            .iter()
+            .any(|(_, code, _)| *code == CHANGES_NOT_UNDONE))
+    }
+
+    async fn end_safe_run(&mut self) -> Result<()> {
+        match self.limits_before.take() {
+            Some((row_lock, metadata_lock, idle)) => {
+                self.command(&format!(
+                    "SET SESSION innodb_lock_wait_timeout = {row_lock}, \
+                     SESSION lock_wait_timeout = {metadata_lock}, SESSION wait_timeout = {idle}"
+                ))
+                .await
+            }
+            None => Ok(()),
+        }
+    }
+
+    async fn backend(&mut self) -> Result<Option<u64>> {
+        Ok(Some(u64::from(self.connection.id())))
+    }
+
+    async fn blocked_by(&mut self, backend: u64) -> Result<Vec<String>> {
+        let waiting: Vec<(u64, String)> = self
+            .connection
+            .exec(BLOCKED, (backend,))
+            .await
+            .map_err(|error| self.failure(error))?;
+        Ok(waiting.into_iter().map(|(_, query)| query).collect())
     }
 
     async fn transaction_status(

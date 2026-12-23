@@ -1,11 +1,15 @@
-use std::time::Duration;
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
 
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, Styled as _, Subscription, Task, Window, div,
 };
 use raica_domain::{
-    ConnectionId, HistoryEntry, Language, SavedTab, ScriptId, TableKind, TableRef, Workspace,
+    ConnectionId, HistoryEntry, IDLE_WARNING, Language, SavedTab, ScriptId, TableKind, TableRef,
+    Workspace,
     sql::{TemplateKind, statement_template},
 };
 use raica_ui::{
@@ -31,6 +35,7 @@ use crate::{
 };
 
 const PERSIST_DELAY: Duration = Duration::from_millis(600);
+const IDLE_CHECK: Duration = Duration::from_secs(1);
 
 pub struct Workbench {
     pub(super) hub: Entity<ConnectionHub>,
@@ -48,6 +53,7 @@ pub struct Workbench {
     persisted: Workspace,
     persist_task: Option<Task<()>>,
     history_subscription: Option<Subscription>,
+    idle_warned: HashSet<(SessionKey, Instant)>,
     subscriptions: Vec<Subscription>,
 }
 
@@ -102,15 +108,86 @@ impl Workbench {
             persisted: Workspace::default(),
             persist_task: None,
             history_subscription: None,
+            idle_warned: HashSet::new(),
             subscriptions,
         };
         shell.restore(window, cx);
+        shell.watch_idle(window, cx);
         let this = cx.entity().downgrade();
         window.set_close_guard(cx, move |window, cx| {
             this.update(cx, |shell, cx| shell.may_close(window, cx))
                 .unwrap_or(true)
         });
         shell
+    }
+
+    fn watch_idle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(IDLE_CHECK).await;
+                if this
+                    .update_in(cx, |shell, window, cx| shell.expire_idle(window, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn expire_idle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let hub = self.hub.read(cx);
+        let held: Vec<_> = hub
+            .open_sessions()
+            .filter_map(|(key, session)| {
+                let profile = hub.profile(key.connection)?;
+                let limit = profile.environment.policy().idle_rollback?;
+                let state = session.state();
+                Some((
+                    key.clone(),
+                    session.clone(),
+                    profile.name.clone(),
+                    state.transaction.pending_writes(),
+                    state.touched?,
+                    limit,
+                ))
+            })
+            .collect();
+        if held.is_empty() {
+            return;
+        }
+        for (key, session, name, writes, touched, limit) in held {
+            let idle = touched.elapsed();
+            if idle >= limit {
+                let expiring = cx
+                    .background_executor()
+                    .spawn(async move { session.expire_idle(limit).await });
+                cx.spawn_in(window, async move |this, cx| {
+                    let outcome = expiring.await;
+                    this.update_in(cx, |shell, window, cx| {
+                        match outcome {
+                            Ok(Some(rows)) => {
+                                if writes > 0 {
+                                    let text = tr(cx).idle_rolled_back(&name, rows);
+                                    window.toast(Toast::warning(text), cx);
+                                }
+                                shell.transaction_ended(&key, window, cx);
+                            }
+                            Ok(None) => {}
+                            Err(error) => window.toast(Toast::error(tr(cx).error(&error)), cx),
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                })
+                .detach();
+            } else if idle >= IDLE_WARNING && writes > 0 && self.idle_warned.insert((key, touched))
+            {
+                window.toast(Toast::warning(tr(cx).idle_warning(&name)), cx);
+            }
+        }
+        cx.notify();
     }
 
     fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {

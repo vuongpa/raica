@@ -7,6 +7,7 @@ mod mysql;
 mod paths;
 mod postgres;
 mod runtime;
+mod safe_run;
 mod session;
 mod sqlite;
 mod tls;

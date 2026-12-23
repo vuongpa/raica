@@ -6,8 +6,8 @@ use gpui::{
     WeakEntity, Window, div, prelude::FluentBuilder as _,
 };
 use raica_domain::{
-    Cell, ConnectionId, Engine, Error, PageRequest, ResultSet, RowChange, Sort, TableKind,
-    TableRef, TableStructure,
+    Cell, CommitMode, ConnectionId, Engine, Error, Outcome, PageRequest, Refusal, Result,
+    ResultSet, RowChange, SAFE_RUN_HOLD, Sort, TableKind, TableRef, TableStructure, Verdict, Work,
     sql::{TemplateKind, change_statement, key_filter, narrow_filter, stable_order, value_filter},
 };
 use raica_ui::{
@@ -22,7 +22,7 @@ use crate::{
     export::{self, Format},
     grid::{DataGrid, EditAccess, GridEvent, Lock, Shown},
     i18n::{self, Message, Strings, tr},
-    keymap,
+    keymap, safe_run,
     table::properties::{Properties, general},
 };
 
@@ -77,6 +77,7 @@ pub struct TableTab {
     structure: Option<TableStructure>,
     loading: Option<Task<()>>,
     saving: bool,
+    rehearsing: bool,
     replacing: bool,
     loaded: bool,
     has_more: bool,
@@ -167,6 +168,7 @@ impl TableTab {
             structure: None,
             loading: None,
             saving: false,
+            rehearsing: false,
             replacing: false,
             loaded: false,
             has_more: false,
@@ -666,10 +668,25 @@ impl TableTab {
     }
 
     pub fn is_busy(&self) -> bool {
-        self.loading.is_some()
+        self.loading.is_some() || self.rehearsing
+    }
+
+    fn stop_rehearsal(&mut self, cx: &mut Context<Self>) {
+        let key = self.key(cx);
+        self.hub.update(cx, |hub, cx| match hub.opened(&key) {
+            Some(session) => {
+                cx.background_executor()
+                    .spawn(async move { session.cancel().await.ok() })
+                    .detach();
+            }
+            None => hub.cancel_connecting(&key, cx),
+        });
     }
 
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        if self.rehearsing {
+            return self.stop_rehearsal(cx);
+        }
         if self.loading.is_none() {
             return cx.propagate();
         }
@@ -740,8 +757,12 @@ impl TableTab {
         let Some(target) = self.hub.read(cx).profile(self.connection).map(Target::from) else {
             return;
         };
+        let key = self.key(cx);
+        if self.hub.read(cx).commit_mode(&key) == CommitMode::Safe {
+            return self.rehearse(target, changes, window, cx);
+        }
         if !target.environment.policy().confirm_data_save {
-            return self.apply(changes, window, cx);
+            return self.apply(changes, false, window, cx);
         }
         let entity = cx.entity();
         let strings = tr(cx);
@@ -762,65 +783,211 @@ impl TableTab {
             cx,
             move |window, cx| {
                 entity.update(cx, |tab, cx| {
-                    tab.apply(changes.clone(), window, cx);
+                    tab.apply(changes.clone(), false, window, cx);
                 })
             },
         );
     }
 
-    fn apply(&mut self, changes: Vec<RowChange>, window: &mut Window, cx: &mut Context<Self>) {
-        let key = self.key(cx);
-        let session = self.hub.update(cx, |hub, cx| hub.session(&key, cx));
-        let statements = self.statements(&changes, cx);
-        let table = self.table.clone();
+    fn start_saving(&mut self, cx: &mut Context<Self>) {
         self.saving = true;
         self.sync_freeze(cx);
         self.error = None;
         self.notice = None;
+        cx.notify();
+    }
+
+    fn record_save(
+        &mut self,
+        statements: &[String],
+        elapsed: u64,
+        failure: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.hub.update(cx, |hub, cx| {
+            for statement in statements {
+                hub.record(
+                    self.connection,
+                    statement.clone(),
+                    elapsed,
+                    failure.clone(),
+                    cx,
+                );
+            }
+            cx.notify();
+        });
+    }
+
+    fn saved(
+        &mut self,
+        statements: &[String],
+        elapsed: u64,
+        applied: Result<u64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.saving = false;
+        let failure = applied.as_ref().err().map(Error::to_string);
+        self.record_save(statements, elapsed, failure, cx);
+        match applied {
+            Ok(rows) => {
+                let strings = tr(cx);
+                window.toast(Toast::success(strings.rows_saved(rows)), cx);
+                self.grid.update(cx, |grid, cx| grid.discard(cx));
+                self.load(Reload::InPlace, window, cx);
+            }
+            Err(error) => {
+                self.error = Some(Message::new(move |strings| save_failure(&error, strings)));
+            }
+        }
+        self.sync_freeze(cx);
+        cx.notify();
+    }
+
+    fn apply(
+        &mut self,
+        changes: Vec<RowChange>,
+        irreversible: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = self.key(cx);
+        let session = self.hub.update(cx, |hub, cx| hub.session(&key, cx));
+        let statements = self.statements(&changes, cx);
+        let table = self.table.clone();
+        self.start_saving(cx);
         cx.spawn_in(window, async move |this, cx| {
             let started = Instant::now();
             let applied = async {
                 let session = session.await?;
                 cx.background_executor()
-                    .spawn(async move { session.apply(&table, &changes).await })
+                    .spawn(async move {
+                        if irreversible {
+                            session.apply_irreversible(&table, &changes).await
+                        } else {
+                            session.apply(&table, &changes).await
+                        }
+                    })
                     .await
             }
             .await;
             let elapsed = started.elapsed().as_millis() as u64;
             this.update_in(cx, |tab, window, cx| {
-                tab.saving = false;
-                let failure = applied.as_ref().err().map(Error::to_string);
-                tab.hub.update(cx, |hub, cx| {
-                    for statement in &statements {
-                        hub.record(
-                            tab.connection,
-                            statement.clone(),
-                            elapsed,
-                            failure.clone(),
-                            cx,
-                        );
-                    }
-                    cx.notify();
-                });
-                match applied {
-                    Ok(rows) => {
-                        let strings = tr(cx);
-                        window.toast(Toast::success(strings.rows_saved(rows)), cx);
-                        tab.grid.update(cx, |grid, cx| grid.discard(cx));
-                        tab.load(Reload::InPlace, window, cx);
-                    }
-                    Err(error) => {
-                        tab.error =
-                            Some(Message::new(move |strings| save_failure(&error, strings)));
-                    }
-                }
-                tab.sync_freeze(cx);
-                cx.notify();
+                tab.saved(&statements, elapsed, applied, window, cx)
             })
             .ok();
         })
         .detach();
-        cx.notify();
+    }
+
+    fn rehearse(
+        &mut self,
+        target: Target,
+        changes: Vec<RowChange>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = self.key(cx);
+        let session = self.hub.update(cx, |hub, cx| hub.session(&key, cx));
+        let statements = self.statements(&changes, cx);
+        let engine = self.hub.read(cx).engine(self.connection);
+        let work = Work::Changes {
+            table: self.table.clone(),
+            changes: changes.clone(),
+        };
+        self.start_saving(cx);
+        self.rehearsing = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let started = Instant::now();
+            let opened = async {
+                let session = session.await?;
+                cx.background_executor()
+                    .spawn(async move { session.safe_run(None, work, 0, SAFE_RUN_HOLD).await })
+                    .await
+            }
+            .await;
+            this.update(cx, |tab, cx| {
+                tab.rehearsing = false;
+                cx.notify();
+            })
+            .ok();
+            let run = match opened {
+                Ok(run) => run,
+                Err(error) => {
+                    let elapsed = started.elapsed().as_millis() as u64;
+                    this.update_in(cx, |tab, window, cx| match error {
+                        Error::Refused(Refusal::NotTransactional(table)) => {
+                            tab.saving = false;
+                            tab.sync_freeze(cx);
+                            tab.confirm_irreversible(target, table, changes, window, cx);
+                        }
+                        error => tab.saved(&statements, elapsed, Err(error), window, cx),
+                    })
+                    .ok();
+                    return;
+                }
+            };
+            let rows = run
+                .report()
+                .executions
+                .iter()
+                .map(|execution| match execution.outcome {
+                    Outcome::Affected(rows) => rows,
+                    Outcome::Rows(_) => 0,
+                })
+                .sum();
+            let verdict =
+                safe_run::decide(target, engine, statements.clone(), run.clone(), cx).await;
+            let elapsed = started.elapsed().as_millis() as u64;
+            this.update_in(cx, |tab, window, cx| match verdict {
+                Ok(Verdict::Committed) => tab.saved(&statements, elapsed, Ok(rows), window, cx),
+                Ok(verdict) => {
+                    tab.saving = false;
+                    let cancelled = Some(Error::Cancelled.to_string());
+                    tab.record_save(&statements, elapsed, cancelled, cx);
+                    tab.notice = Some(safe_run::announce(verdict, window, cx));
+                    tab.sync_freeze(cx);
+                    cx.notify();
+                }
+                Err(error) => tab.saved(&statements, elapsed, Err(error), window, cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn confirm_irreversible(
+        &mut self,
+        target: Target,
+        table: String,
+        changes: Vec<RowChange>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let strings = tr(cx);
+        let message = [
+            strings.refusal(&Refusal::NotTransactional(table)),
+            strings.irreversible_message().to_string(),
+        ]
+        .join("\n");
+        let entity = cx.entity();
+        dialogs::confirm(
+            Confirmation {
+                title: strings.irreversible_title().into(),
+                message: message.into(),
+                statements: self.statements(&changes, cx),
+                ok_text: strings.run_irreversible().into(),
+                danger: true,
+                target: Some(target),
+            },
+            window,
+            cx,
+            move |window, cx| {
+                entity.update(cx, |tab, cx| {
+                    tab.apply(changes.clone(), true, window, cx);
+                })
+            },
+        );
     }
 
     fn follow(
@@ -1168,6 +1335,16 @@ impl TableTab {
                 strings.duration(Duration::from_millis(self.elapsed_ms))
             )
         };
+        let stop = self.rehearsing.then(|| {
+            worded(
+                "stop-safe-run",
+                IconName::Close,
+                strings.stop(),
+                strings.stop(),
+                true,
+                |tab, _, cx| tab.stop_rehearsal(cx),
+            )
+        });
         let cancel_owner = owner.clone();
         Toolbar::new(Surface::Footer)
             .child(button(
@@ -1180,6 +1357,7 @@ impl TableTab {
             .when(!read_only, |this| {
                 this.child(separator())
                     .child(save)
+                    .children(stop)
                     .child(worded(
                         "discard",
                         IconName::Rollback,

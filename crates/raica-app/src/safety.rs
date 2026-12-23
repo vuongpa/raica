@@ -1,32 +1,53 @@
 use raica_domain::{
-    Engine, Environment,
+    Engine, Environment, Refusal,
     sql::{Hazard, Risk, hazards, risk_of},
 };
 
 use crate::{i18n::Strings, sql::Segment};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    Direct,
+    SafeRun,
+    Irreversible,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Warning {
+    pub irreversible: bool,
+    pub not_transactional: Option<String>,
     pub environment: Environment,
     pub statements: Vec<String>,
     pub hazards: Vec<Hazard>,
     pub cut_before: Option<String>,
 }
 
-pub fn review(environment: Environment, engine: Engine, segments: &[Segment]) -> Option<Warning> {
+pub fn review(
+    environment: Environment,
+    engine: Engine,
+    segments: &[Segment],
+    how: How,
+) -> Option<Warning> {
     let mut flagged = Vec::new();
     let mut found = Vec::new();
     let mut cut_before = None;
     for segment in segments {
         let risk = risk_of(&segment.text, engine);
         let cut = segment.cut_before.as_ref().filter(|_| risk != Risk::Read);
-        if environment.policy().confirms(risk) || cut.is_some() {
+        let confirmed = match how {
+            How::Direct => environment.policy().confirms(risk),
+            How::SafeRun => risk == Risk::Destructive,
+            How::Irreversible => risk != Risk::Read,
+        };
+        if confirmed || cut.is_some() {
             found.extend(hazards(&segment.text, engine));
             flagged.push(segment.text.clone());
             cut_before = cut_before.or_else(|| cut.cloned());
         }
     }
     (!flagged.is_empty()).then_some(Warning {
+        irreversible: how == How::Irreversible,
+        not_transactional: None,
         environment,
         statements: flagged,
         hazards: found,
@@ -65,12 +86,15 @@ impl Warning {
     }
 
     fn only_cut(&self) -> bool {
-        self.cut_before.is_some() && self.hazards.is_empty() && !self.prod()
+        self.cut_before.is_some() && self.hazards.is_empty() && !self.prod() && !self.irreversible
     }
 
     pub fn title(&self, strings: &dyn Strings) -> String {
         if self.only_cut() {
             return strings.cut_title().into();
+        }
+        if self.irreversible {
+            return strings.irreversible_title().into();
         }
         match (self.hazards.is_empty(), self.prod()) {
             (true, _) => strings.write_prod_title(),
@@ -86,7 +110,12 @@ impl Warning {
             .iter()
             .map(|hazard| strings.hazard(hazard))
             .collect();
-        if self.hazards.is_empty() && self.prod() {
+        if let Some(table) = &self.not_transactional {
+            lines.push(strings.refusal(&Refusal::NotTransactional(table.clone())));
+        }
+        if self.irreversible {
+            lines.push(strings.irreversible_message().into());
+        } else if self.hazards.is_empty() && self.prod() {
             lines.push(strings.writes_to_prod(self.statements.len() as u64));
         }
         if let Some(word) = &self.cut_before {
@@ -98,6 +127,9 @@ impl Warning {
     pub fn ok_text(&self, strings: &dyn Strings) -> String {
         if self.only_cut() {
             return strings.run_cut().into();
+        }
+        if self.irreversible {
+            return strings.run_irreversible().into();
         }
         match self.hazards.as_slice() {
             [] => strings.write_to_prod().into(),
@@ -119,7 +151,7 @@ mod tests {
 
     fn review_one(environment: Environment, statement: &str) -> Option<Warning> {
         let segments = plan(statement, Engine::Postgres, 0..0, 0, RunScope::Current);
-        review(environment, Engine::Postgres, &segments)
+        review(environment, Engine::Postgres, &segments, How::Direct)
     }
 
     #[test]
@@ -142,6 +174,28 @@ mod tests {
         let warning = review_one(Environment::Prod, statement).unwrap();
         assert_eq!(warning.ok_text(english), "Write to prod");
         assert_eq!(warning.title(english), "Run a write on PROD?");
+    }
+
+    #[test]
+    fn a_safe_run_replaces_the_write_confirmation_but_not_the_destructive_one() {
+        let reviewed = |statement: &str, how| {
+            let segments = plan(statement, Engine::Mysql, 0..0, 0, RunScope::Current);
+            review(Environment::Prod, Engine::Mysql, &segments, how)
+        };
+        assert_eq!(
+            reviewed("update t set a = 1 where id = 1", How::SafeRun),
+            None
+        );
+        let destructive = reviewed("delete from t", How::SafeRun).unwrap();
+        assert!(!destructive.irreversible);
+        let english = strings(Language::English);
+        let lasting = reviewed("truncate table t", How::Irreversible).unwrap();
+        assert_eq!(lasting.title(english), "This cannot be rolled back");
+        assert_eq!(lasting.ok_text(english), "Run, cannot undo");
+        assert_eq!(
+            lasting.message(english),
+            "TRUNCATE removes every row of t\nThe server applies it at once. There is no preview and no undo."
+        );
     }
 
     #[test]

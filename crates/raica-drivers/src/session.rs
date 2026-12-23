@@ -1,19 +1,26 @@
-use std::{sync::Arc, time::Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use async_trait::async_trait;
 use raica_domain::{
     Catalog, CommitMode, ConnectionProfile, Engine, Error, Execution, Outcome, PageRequest,
-    Refusal, Result, ResultSet, RowChange, Session, SessionState, TableRef, TableStructure,
-    TableSummary, TransactionControl, TransactionState, Transport,
-    sql::{Effect, Risk, count_query, page_query, risk_of, statements},
+    Refusal, Result, ResultSet, RowChange, SafeRun, Session, SessionState, TableRef,
+    TableStructure, TableSummary, TransactionControl, TransactionState, Transport, Work,
+    sql::{
+        Effect, Risk, Safety, count_query, page_query, risk_of, safety_of, statements,
+        write_targets,
+    },
 };
 
 use crate::{
     changes::Batch,
-    lease::{Core, parts},
+    lease::{Core, Lease, Part, parts},
     ledger::Ledger,
     link::Connector,
     runtime::on_runtime,
+    safe_run::{self, Plan, Request},
 };
 
 pub(crate) struct ManagedSession {
@@ -38,9 +45,154 @@ impl ManagedSession {
     fn begin(&self) -> (Arc<Core>, u64) {
         (self.core.clone(), self.core.cancellation.ticket())
     }
+
+    fn database_for(&self, asked: Option<&str>) -> Option<String> {
+        asked
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .or_else(|| self.core.schema())
+            .or_else(|| self.database.clone())
+    }
+
+    async fn run_statement(
+        &self,
+        database: Option<&str>,
+        statement: &str,
+        max_rows: usize,
+        confirmed: bool,
+    ) -> Result<Execution> {
+        let (core, ticket) = self.begin();
+        let statement = statement.to_string();
+        let database = self.database_for(database);
+        on_runtime(async move {
+            let parts = parts(&statement, core.engine);
+            let reads = risk_of(&statement, core.engine) == Risk::Read;
+            let mut lease = core.lease(ticket).await?;
+            let rolls_back = matches!(parts.as_slice(), [only] if only.effect == Effect::Rollback);
+            if let Some(refusal) = core.ledger.refusal()
+                && !rolls_back
+            {
+                return Err(refusal);
+            }
+            let state = core.ledger.state();
+            if state.read_only && !reads {
+                return Err(Error::ReadOnly);
+            }
+            lease.enter(database.as_deref(), parts.iter()).await?;
+            if state.commit_mode == CommitMode::Safe {
+                guard(&mut lease, &parts, confirmed).await?;
+            }
+            let before = core.current();
+            let tracked = state.commit_mode == CommitMode::Manual
+                || state.transaction != TransactionState::Idle
+                || parts.iter().any(|part| part.effect == Effect::Begin);
+            let started = Instant::now();
+            let result = if tracked {
+                lease.query_each(&parts, max_rows).await
+            } else {
+                let writes = parts
+                    .iter()
+                    .filter(|part| part.effect == Effect::Write)
+                    .count();
+                let writes = u32::try_from(writes).unwrap_or(u32::MAX);
+                lease.query_script(&statement, writes, max_rows).await
+            };
+            let elapsed = started.elapsed();
+            let mut switched = None;
+            if may_move(core.engine, &statement) {
+                lease.observe_schema().await;
+                if core.engine == Engine::Mysql {
+                    switched = core.current().filter(|now| before.as_ref() != Some(now));
+                }
+            }
+            let cancellable = reads && parts.iter().all(|part| part.effect == Effect::Read);
+            let outcome = if cancellable {
+                lease.settle_read(result)?
+            } else {
+                lease.settle(result)?
+            };
+            Ok(Execution {
+                outcome,
+                elapsed,
+                switched,
+            })
+        })
+        .await
+    }
+
+    async fn save(&self, table: &TableRef, changes: &[RowChange], confirmed: bool) -> Result<u64> {
+        let (core, ticket) = self.begin();
+        let batch = Batch::plan(core.engine, table, changes)?;
+        let table = table.clone();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            if let Some(refusal) = core.ledger.refusal() {
+                return Err(refusal);
+            }
+            let state = core.ledger.state();
+            if state.read_only {
+                return Err(Error::ReadOnly);
+            }
+            if matches!(state.transaction, TransactionState::Failed { .. }) {
+                return Err(Error::Refused(Refusal::FailedTransaction));
+            }
+            if batch.len() == 0 {
+                return Ok(0);
+            }
+            if state.commit_mode == CommitMode::Safe {
+                let lasting = confirmed
+                    && lease
+                        .link()?
+                        .non_transactional(std::slice::from_ref(&table))
+                        .await?
+                        .is_some();
+                if !lasting {
+                    return Err(Error::Refused(Refusal::NeedsSafeRun));
+                }
+            }
+            let shielded = lease.shield().await?;
+            let unwritable = lease.link()?.unwritable_columns(&table).await;
+            let unwritable = lease.conclude(shielded, unwritable).await?;
+            batch.refuse_unwritable(&unwritable)?;
+            if let Some(refusal) = core.ledger.refusal() {
+                return Err(refusal);
+            }
+            let joins = core.ledger.is_open() || state.commit_mode == CommitMode::Manual;
+            let result = if joins {
+                lease.write_joined(&batch).await
+            } else {
+                lease.write_alone(&batch).await
+            };
+            lease.settle(result)
+        })
+        .await
+    }
 }
 
-fn heads(script: &str, engine: Engine) -> impl Iterator<Item = String> {
+async fn guard(lease: &mut Lease<'_>, parts: &[Part], confirmed: bool) -> Result<()> {
+    let engine = lease.core().engine;
+    for part in parts {
+        let allowed = match safety_of(&part.text, engine) {
+            Safety::Read => true,
+            Safety::Control => return Err(Error::Refused(Refusal::OwnTransaction)),
+            Safety::Irreversible => confirmed,
+            Safety::Reversible => {
+                confirmed
+                    && lease
+                        .link()?
+                        .non_transactional(&write_targets(&part.text, engine))
+                        .await?
+                        .is_some()
+            }
+        };
+        if !allowed {
+            return Err(Error::Refused(Refusal::NeedsSafeRun));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn heads(script: &str, engine: Engine) -> impl Iterator<Item = String> {
     statements(script, engine).into_iter().map(|range| {
         script[range]
             .chars()
@@ -149,16 +301,14 @@ impl TransactionControl for ManagedSession {
         self.core.ledger.state()
     }
 
-    async fn set_auto_commit(&self, auto_commit: bool) -> Result<()> {
+    async fn set_commit_mode(&self, commit_mode: CommitMode) -> Result<()> {
         let (core, ticket) = self.begin();
         on_runtime(async move {
             let mut lease = core.lease(ticket).await?;
-            if auto_commit {
+            if commit_mode != CommitMode::Manual {
                 lease.end_without_pending_work().await?;
-                core.ledger.set_mode(CommitMode::Auto);
-            } else {
-                core.ledger.set_mode(CommitMode::Manual);
             }
+            core.ledger.set_mode(commit_mode);
             Ok(())
         })
         .await
@@ -202,18 +352,24 @@ impl TransactionControl for ManagedSession {
             return Ok(());
         }
         let (core, ticket) = self.begin();
+        on_runtime(async move { core.lease(ticket).await?.roll_back_to_idle().await }).await
+    }
+
+    async fn expire_idle(&self, limit: Duration) -> Result<Option<u64>> {
+        if !self.core.ledger.idle_for(limit) {
+            return Ok(None);
+        }
+        let (core, ticket) = self.begin();
         on_runtime(async move {
-            let mut lease = core.lease(ticket).await?;
-            if core.ledger.is_open() {
-                lease.roll_back().await;
-                if let Some(schema) = core.schema() {
-                    lease.use_schema(&schema).await?;
-                }
-                lease.observe_schema().await;
-            } else {
-                core.ledger.set(TransactionState::Idle);
+            let Some(mut lease) = core.try_lease(ticket) else {
+                return Ok(None);
+            };
+            if !core.ledger.idle_for(limit) {
+                return Ok(None);
             }
-            Ok(())
+            let rows = core.ledger.state().rows;
+            lease.roll_back_to_idle().await?;
+            Ok(Some(rows))
         })
         .await
     }
@@ -256,74 +412,36 @@ impl Session for ManagedSession {
         statement: &str,
         max_rows: usize,
     ) -> Result<Execution> {
+        self.run_statement(database, statement, max_rows, false)
+            .await
+    }
+
+    async fn execute_irreversible(
+        &self,
+        database: Option<&str>,
+        statement: &str,
+        max_rows: usize,
+    ) -> Result<Execution> {
+        self.run_statement(database, statement, max_rows, true)
+            .await
+    }
+
+    async fn safe_run(
+        &self,
+        database: Option<&str>,
+        work: Work,
+        max_rows: usize,
+        hold: Duration,
+    ) -> Result<Arc<dyn SafeRun>> {
         let (core, ticket) = self.begin();
-        let statement = statement.to_string();
-        let database = database
-            .filter(|name| !name.is_empty())
-            .map(str::to_string)
-            .or_else(|| core.schema())
-            .or_else(|| self.database.clone());
-        on_runtime(async move {
-            let parts = parts(&statement, core.engine);
-            let reads = risk_of(&statement, core.engine) == Risk::Read;
-            let mut lease = core.lease(ticket).await?;
-            let rolls_back = matches!(parts.as_slice(), [only] if only.effect == Effect::Rollback);
-            if let Some(refusal) = core.ledger.refusal()
-                && !rolls_back
-            {
-                return Err(refusal);
-            }
-            let state = core.ledger.state();
-            if state.read_only && !reads {
-                return Err(Error::ReadOnly);
-            }
-            if core.engine == Engine::Mysql {
-                match &database {
-                    Some(database) => lease.switch_to(database).await?,
-                    None if core.current().is_some()
-                        && !heads(&statement, core.engine).all(|head| head == "USE") =>
-                    {
-                        return Err(Error::Refused(Refusal::NoDatabaseChosen));
-                    }
-                    None => {}
-                }
-            }
-            let before = core.current();
-            let tracked = state.commit_mode == CommitMode::Manual
-                || state.transaction != TransactionState::Idle
-                || parts.iter().any(|part| part.effect == Effect::Begin);
-            let started = Instant::now();
-            let result = if tracked {
-                lease.query_each(&parts, max_rows).await
-            } else {
-                let writes = parts
-                    .iter()
-                    .filter(|part| part.effect == Effect::Write)
-                    .count();
-                let writes = u32::try_from(writes).unwrap_or(u32::MAX);
-                lease.query_script(&statement, writes, max_rows).await
-            };
-            let elapsed = started.elapsed();
-            let mut switched = None;
-            if may_move(core.engine, &statement) {
-                lease.observe_schema().await;
-                if core.engine == Engine::Mysql {
-                    switched = core.current().filter(|now| before.as_ref() != Some(now));
-                }
-            }
-            let cancellable = reads && parts.iter().all(|part| part.effect == Effect::Read);
-            let outcome = if cancellable {
-                lease.settle_read(result)?
-            } else {
-                lease.settle(result)?
-            };
-            Ok(Execution {
-                outcome,
-                elapsed,
-                switched,
-            })
-        })
-        .await
+        let request = Request {
+            plan: Plan::new(core.engine, work)?,
+            database: self.database_for(database),
+            max_rows,
+            hold,
+        };
+        let held = safe_run::start(core, ticket, request).await?;
+        Ok(Arc::new(held))
     }
 
     async fn fetch_page(&self, request: &PageRequest) -> Result<ResultSet> {
@@ -365,40 +483,11 @@ impl Session for ManagedSession {
     }
 
     async fn apply(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64> {
-        let (core, ticket) = self.begin();
-        let batch = Batch::plan(core.engine, table, changes)?;
-        let table = table.clone();
-        on_runtime(async move {
-            let mut lease = core.lease(ticket).await?;
-            if let Some(refusal) = core.ledger.refusal() {
-                return Err(refusal);
-            }
-            let state = core.ledger.state();
-            if state.read_only {
-                return Err(Error::ReadOnly);
-            }
-            if matches!(state.transaction, TransactionState::Failed { .. }) {
-                return Err(Error::Refused(Refusal::FailedTransaction));
-            }
-            if batch.len() == 0 {
-                return Ok(0);
-            }
-            let shielded = lease.shield().await?;
-            let unwritable = lease.link()?.unwritable_columns(&table).await;
-            let unwritable = lease.conclude(shielded, unwritable).await?;
-            batch.refuse_unwritable(&unwritable)?;
-            if let Some(refusal) = core.ledger.refusal() {
-                return Err(refusal);
-            }
-            let joins = core.ledger.is_open() || state.commit_mode == CommitMode::Manual;
-            let result = if joins {
-                lease.write_joined(&batch).await
-            } else {
-                lease.write_alone(&batch).await
-            };
-            lease.settle(result)
-        })
-        .await
+        self.save(table, changes, false).await
+    }
+
+    async fn apply_irreversible(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64> {
+        self.save(table, changes, true).await
     }
 
     async fn cancel(&self) -> Result<()> {

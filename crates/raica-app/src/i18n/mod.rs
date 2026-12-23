@@ -6,8 +6,8 @@ pub use message::Message;
 
 use gpui::{App, Context, Global, Subscription, Window};
 use raica_domain::{
-    CertificateFault, Environment, Error, Language, PasswordHome, Refusal, SslMode, Transport,
-    sql::Hazard,
+    CertificateFault, Environment, Error, Language, PasswordHome, Refusal, RowEffect, SslMode,
+    Transport, Uncounted, sql::Hazard,
 };
 use raica_ui::{Labels, set_labels};
 
@@ -306,6 +306,27 @@ pub trait Strings: Sync {
     fn save_guarded_title(&self, environment: &str) -> String;
     fn save_guarded_message(&self, rows: u64, table: &str) -> String;
     fn save_to(&self, environment: &str) -> String;
+
+    fn safe_run(&self) -> &'static str;
+    fn stop(&self) -> &'static str;
+    fn safe_run_title(&self, environment: &str) -> String;
+    fn rows_changed(&self, table: &str, effect: RowEffect, rows: u64) -> String;
+    fn no_rows_changed(&self) -> &'static str;
+    fn counts_not_reported(&self) -> &'static str;
+    fn uncounted(&self, uncounted: &Uncounted) -> String;
+    fn sessions_waiting(&self, sessions: u64) -> String;
+    fn rolls_back_in(&self, seconds: u64) -> String;
+    fn safe_committed(&self) -> &'static str;
+    fn safe_rolled_back(&self) -> &'static str;
+    fn safe_expired(&self) -> &'static str;
+    fn safe_partly(&self) -> &'static str;
+    fn irreversible_title(&self) -> &'static str;
+    fn irreversible_message(&self) -> &'static str;
+    fn run_irreversible(&self) -> &'static str;
+    fn pending_rows(&self, rows: u64, held: &str) -> String;
+    fn rolls_back_when_idle(&self, left: &str) -> String;
+    fn idle_warning(&self, connection: &str) -> String;
+    fn idle_rolled_back(&self, connection: &str, rows: u64) -> String;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {

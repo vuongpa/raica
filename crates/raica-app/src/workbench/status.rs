@@ -1,7 +1,9 @@
+use std::time::Duration;
+
 use gpui::{
     App, Entity, IntoElement, ParentElement as _, Styled as _, div, prelude::FluentBuilder as _,
 };
-use raica_domain::{Engine, Environment, TransactionState, Transport};
+use raica_domain::{Engine, Environment, IDLE_ROLLBACK, IDLE_WARNING, TransactionState, Transport};
 use raica_ui::{
     Button, StatusBar,
     theme::{Theme, Tone, size},
@@ -12,6 +14,11 @@ use crate::{
     i18n::tr,
     workbench::Workbench,
 };
+
+fn clock(elapsed: Duration) -> String {
+    let seconds = elapsed.as_secs();
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
 
 pub fn status_bar(
     hub: &Entity<ConnectionHub>,
@@ -60,7 +67,22 @@ pub fn status_bar(
         );
     }
     let transaction = session.map(|session| session.transaction);
+    let held = session
+        .filter(|_| profile.environment.policy().idle_rollback.is_some())
+        .and_then(|session| Some((session.rows, session.opened?, session.touched?)));
     let told = match transaction {
+        Some(TransactionState::Open { .. }) if held.is_some() => {
+            held.map(|(rows, opened, touched)| {
+                let mut text = strings.pending_rows(rows, &clock(opened.elapsed()));
+                let idle = touched.elapsed();
+                if idle < IDLE_WARNING {
+                    return (Tone::Warning, text, false);
+                }
+                let left = clock(IDLE_ROLLBACK.saturating_sub(idle));
+                text = format!("{text} · {}", strings.rolls_back_when_idle(&left));
+                (Tone::Danger, text, true)
+            })
+        }
         Some(TransactionState::Open { writes }) if writes > 0 => {
             Some((Tone::Warning, strings.uncommitted(writes as u64), false))
         }

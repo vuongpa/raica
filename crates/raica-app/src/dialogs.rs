@@ -26,7 +26,7 @@ fn terminated(statement: &str) -> String {
     format!("{};", statement.trim_end().trim_end_matches(';'))
 }
 
-fn preview(statements: &[String], cx: &App) -> impl IntoElement + use<> {
+pub fn preview(statements: &[String], cx: &App) -> impl IntoElement + use<> {
     let theme = Theme::of(cx);
     let hidden = statements.len().saturating_sub(PREVIEW_LIMIT);
     let text = statements

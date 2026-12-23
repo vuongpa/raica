@@ -2,7 +2,10 @@ use raica_domain::{
     Cell, Engine, Error, Refusal, Result, RowChange, TableRef, sql::change_statement,
 };
 
-use crate::{cancellation::Running, link::Link};
+use crate::{
+    cancellation::Running,
+    link::{Link, Ran},
+};
 
 enum Step {
     Insert(String),
@@ -42,24 +45,32 @@ impl Batch {
         }
     }
 
-    pub async fn write(&self, link: &mut dyn Link, running: &Running<'_>) -> Result<u64> {
-        let mut total = 0;
+    pub async fn write(&self, link: &mut dyn Link, running: &Running<'_>) -> Result<Vec<Ran>> {
+        let mut ran = Vec::with_capacity(self.steps.len());
         for step in &self.steps {
             if running.is_cancelled() {
                 return Err(Error::Cancelled);
             }
-            total += match step {
-                Step::Insert(statement) => link.run(statement).await?,
+            let (statement, affected) = match step {
+                Step::Insert(statement) => (statement, link.run(statement).await?),
                 Step::SingleRow(statement) => match link.run(statement).await? {
-                    1 => 1,
+                    1 => (statement, 1),
                     affected => {
                         return Err(Error::Conflict(Refusal::AmbiguousChange(affected)));
                     }
                 },
             };
+            ran.push(Ran {
+                statement: statement.clone(),
+                affected,
+            });
         }
-        Ok(total)
+        Ok(ran)
     }
+}
+
+pub(crate) fn total(ran: &[Ran]) -> u64 {
+    ran.iter().map(|ran| ran.affected).sum()
 }
 
 fn step(engine: Engine, table: &TableRef, change: &RowChange) -> Result<Step> {

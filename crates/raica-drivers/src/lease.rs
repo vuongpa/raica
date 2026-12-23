@@ -14,10 +14,11 @@ use tokio::{
 
 use crate::{
     cancellation::{Cancellation, Running},
-    changes::Batch,
+    changes::{Batch, total},
     ledger::Ledger,
     link::{Connector, Link, LinkTransaction},
     runtime::runtime,
+    session::heads,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -82,6 +83,20 @@ impl Core {
         })
     }
 
+    pub fn try_lease(&self, ticket: u64) -> Option<Lease<'_>> {
+        let slot = self.link.try_lock().ok()?;
+        let running = self.cancellation.enter(ticket).ok()?;
+        slot.is_some().then_some(Lease {
+            core: self,
+            slot,
+            running,
+        })
+    }
+
+    pub async fn second_link(&self) -> Result<Box<dyn Link>> {
+        Ok(self.connector.open().await?.link)
+    }
+
     async fn open(&self) -> Result<Box<dyn Link>> {
         let opened = timeout(CONNECT_TIMEOUT, async {
             let mut opened = self.connector.open().await?;
@@ -140,7 +155,42 @@ pub(crate) struct Lease<'a> {
     running: Running<'a>,
 }
 
-impl Lease<'_> {
+impl<'a> Lease<'a> {
+    pub fn core(&self) -> &'a Core {
+        self.core
+    }
+
+    pub fn running(&self) -> &Running<'a> {
+        &self.running
+    }
+
+    pub fn link_and_running(&mut self) -> Result<(&mut dyn Link, &Running<'a>)> {
+        match self.slot.as_mut() {
+            Some(link) => Ok((link.as_mut(), &self.running)),
+            None => Err(Error::Refused(Refusal::Disconnected)),
+        }
+    }
+
+    pub async fn enter<'p>(
+        &mut self,
+        database: Option<&str>,
+        script: impl Iterator<Item = &'p Part>,
+    ) -> Result<()> {
+        if self.core.engine != Engine::Mysql {
+            return Ok(());
+        }
+        let only_uses = script
+            .flat_map(|part| heads(&part.text, Engine::Mysql))
+            .all(|head| head == "USE");
+        match database {
+            Some(database) => self.switch_to(database).await,
+            None if self.core.current().is_some() && !only_uses => {
+                Err(Error::Refused(Refusal::NoDatabaseChosen))
+            }
+            None => Ok(()),
+        }
+    }
+
     pub fn link(&mut self) -> Result<&mut Box<dyn Link>> {
         self.slot
             .as_mut()
@@ -175,7 +225,7 @@ impl Lease<'_> {
         self.core.ledger.discard();
     }
 
-    async fn alive(&mut self) -> bool {
+    pub async fn alive(&mut self) -> bool {
         match self.slot.as_mut() {
             Some(link) => matches!(timeout(PING_TIMEOUT, link.is_alive()).await, Ok(true)),
             None => false,
@@ -186,7 +236,7 @@ impl Lease<'_> {
         self.link()?.run(statement).await
     }
 
-    async fn observe(
+    pub async fn observe(
         &mut self,
         expected: LinkTransaction,
         succeeded: bool,
@@ -216,6 +266,31 @@ impl Lease<'_> {
         }
         self.core.ledger.set(TransactionState::Idle);
         self.running.resume();
+    }
+
+    pub async fn roll_back_to_idle(&mut self) -> Result<()> {
+        if !self.core.ledger.is_open() {
+            self.core.ledger.set(TransactionState::Idle);
+            return Ok(());
+        }
+        self.roll_back().await;
+        if let Some(schema) = self.core.schema() {
+            self.use_schema(&schema).await?;
+        }
+        self.observe_schema().await;
+        Ok(())
+    }
+
+    pub async fn commit_own(&mut self) -> Result<()> {
+        self.running.pause();
+        let Err(error) = self.run("COMMIT").await else {
+            return Ok(());
+        };
+        if !self.alive().await || self.run("ROLLBACK").await.is_err() {
+            *self.slot = None;
+            return Err(Error::Refused(Refusal::CommitUnknown));
+        }
+        Err(error)
     }
 
     pub async fn query_script(
@@ -266,7 +341,14 @@ impl Lease<'_> {
         let expected = ledger.expected_after(part.effect);
         let result = self.link()?.query(&part.text, max_rows).await;
         match self.observe(expected, result.is_ok()).await {
-            Some(status) => ledger.record(part.effect, result.is_ok(), status),
+            Some(status) => {
+                ledger.record(part.effect, result.is_ok(), status);
+                if part.effect == Effect::Write
+                    && let Ok(outcome) = &result
+                {
+                    ledger.add_rows(rows_of(outcome));
+                }
+            }
             None => {
                 self.drop_link();
                 if let Some(refusal) = ledger.refusal() {
@@ -316,16 +398,7 @@ impl Lease<'_> {
         let written = batch.write(link.as_mut(), &self.running).await;
         self.running.pause();
         match written {
-            Ok(total) => match self.run("COMMIT").await {
-                Ok(_) => Ok(total),
-                Err(error) => {
-                    if !self.alive().await || self.run("ROLLBACK").await.is_err() {
-                        *self.slot = None;
-                        return Err(Error::Refused(Refusal::CommitUnknown));
-                    }
-                    Err(error)
-                }
-            },
+            Ok(ran) => self.commit_own().await.map(|()| total(&ran)),
             Err(error) => {
                 self.roll_back().await;
                 Err(error)
@@ -345,7 +418,10 @@ impl Lease<'_> {
                 .slot
                 .as_mut()
                 .ok_or(Error::Refused(Refusal::Disconnected))?;
-            written = batch.write(link.as_mut(), &self.running).await;
+            written = batch
+                .write(link.as_mut(), &self.running)
+                .await
+                .map(|ran| total(&ran));
         }
         self.running.pause();
         if written.is_ok()
@@ -356,6 +432,7 @@ impl Lease<'_> {
         match written {
             Ok(total) => {
                 self.core.ledger.wrote(batch.len());
+                self.core.ledger.add_rows(total);
                 Ok(total)
             }
             Err(error) => {
@@ -439,8 +516,15 @@ impl Lease<'_> {
     }
 }
 
+pub(crate) fn rows_of(outcome: &Outcome) -> u64 {
+    match outcome {
+        Outcome::Affected(affected) => *affected,
+        Outcome::Rows(result) => result.rows.len() as u64,
+    }
+}
+
 pub(crate) struct Part {
-    text: String,
+    pub(crate) text: String,
     pub(crate) effect: Effect,
 }
 

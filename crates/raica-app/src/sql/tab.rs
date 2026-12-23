@@ -8,14 +8,17 @@ use std::{
 };
 
 use gpui::{
-    App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, Task, Window, div, prelude::FluentBuilder as _, px,
+    App, AppContext as _, AsyncWindowContext, ClickEvent, Context, Entity, EventEmitter,
+    Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Task, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 use raica_domain::{
-    ConnectionId, Engine, Error, Execution, Outcome, Refusal, Result, ScriptId, ScriptInfo,
-    Session,
-    sql::{Risk, can_filter, filtered_query, risk_of, script_statements},
+    CommitMode, ConnectionId, Engine, Error, Execution, Outcome, Refusal, Result, SAFE_RUN_HOLD,
+    ScriptId, ScriptInfo, Session, Verdict, Work,
+    sql::{
+        Risk, Route, Safety, can_filter, filtered_query, risk_of, route, safety_of,
+        script_statements,
+    },
 };
 use raica_ui::{
     Button, CodeEditor, IconName, InputEvent, InputState, MenuItem, Pane, Rail, Spinner, Split,
@@ -29,7 +32,8 @@ use crate::{
     export::{self, Format},
     grid::{DataGrid, GridEvent, Lock, Shown},
     i18n::{self, Message, tr},
-    keymap, safety,
+    keymap, safe_run,
+    safety::{self, How, Warning},
     sql::{
         completion::SqlCompletion,
         highlighter,
@@ -52,6 +56,111 @@ pub enum Placement {
     Reuse,
     NewTab,
     Script,
+}
+
+fn joined(segments: &[Segment]) -> Option<Segment> {
+    let first = segments.first()?;
+    let text = segments
+        .iter()
+        .map(|segment| segment.text.trim_end().trim_end_matches(';'))
+        .collect::<Vec<_>>()
+        .join(";\n");
+    Some(Segment {
+        start: first.start,
+        text: if segments.len() == 1 {
+            first.text.clone()
+        } else {
+            text
+        },
+        cut_before: None,
+    })
+}
+
+fn writes(segments: &[Segment], engine: Engine) -> usize {
+    segments
+        .iter()
+        .flat_map(|segment| {
+            script_statements(&segment.text, engine)
+                .into_iter()
+                .map(|range| &segment.text[range])
+        })
+        .filter(|statement| safety_of(statement, engine) != Safety::Read)
+        .count()
+}
+
+async fn rehearse(
+    this: &WeakEntity<SqlTab>,
+    session: Arc<dyn Session>,
+    segments: Vec<Segment>,
+    placement: Placement,
+    slot: Option<u64>,
+    cx: &mut AsyncWindowContext,
+) {
+    let Ok((database, engine, target)) = this.read_with(cx, |tab, cx| {
+        let target = tab.hub.read(cx).profile(tab.connection).map(Target::from);
+        (tab.database.clone(), tab.engine(cx), target)
+    }) else {
+        return;
+    };
+    let Some(target) = target else {
+        return;
+    };
+    let statements: Vec<String> = segments
+        .iter()
+        .map(|segment| segment.text.clone())
+        .collect();
+    let script = statements.clone();
+    let started = Instant::now();
+    let opened = cx
+        .background_executor()
+        .spawn(async move {
+            session
+                .safe_run(
+                    Some(&database),
+                    Work::Script(script),
+                    DEFAULT_FETCH as usize,
+                    SAFE_RUN_HOLD,
+                )
+                .await
+        })
+        .await;
+    match opened {
+        Ok(run) => {
+            let executions = run.report().executions.clone();
+            let verdict = safe_run::decide(target, engine, statements, run, cx).await;
+            this.update_in(cx, |tab, window, cx| {
+                tab.settle(segments, slot, executions, verdict, window, cx)
+            })
+            .ok();
+        }
+        Err(Error::Refused(Refusal::NotTransactional(table))) if writes(&segments, engine) == 1 => {
+            this.update_in(cx, |tab, window, cx| {
+                if let Some(mut warning) =
+                    safety::review(target.environment, engine, &segments, How::Irreversible)
+                {
+                    warning.not_transactional = Some(table);
+                    tab.confirm_run(
+                        target,
+                        warning,
+                        segments,
+                        placement,
+                        How::Irreversible,
+                        window,
+                        cx,
+                    );
+                }
+            })
+            .ok();
+        }
+        Err(error) => {
+            this.update_in(cx, |tab, window, cx| {
+                if let Some(script) = joined(&segments) {
+                    tab.finish(script, slot, started.elapsed(), Err(error), window, cx);
+                }
+            })
+            .ok();
+        }
+    }
 }
 
 struct Running {
@@ -310,30 +419,61 @@ impl SqlTab {
             self.notice = Some(Message::error(Error::Refused(Refusal::UnknownConnection)));
             return cx.notify();
         };
-        match safety::review(target.environment, engine, &segments) {
-            None => self.execute(segments, placement, window, cx),
+        let key = self.key(cx);
+        let how = if self.hub.read(cx).commit_mode(&key) == CommitMode::Safe {
+            match route(segments.iter().map(|segment| segment.text.as_str()), engine) {
+                Route::Direct => How::Direct,
+                Route::SafeRun => How::SafeRun,
+                Route::Irreversible => How::Irreversible,
+                Route::Control => return self.refuse(Refusal::OwnTransaction, cx),
+                Route::Mixed => return self.refuse(Refusal::MixedRollback, cx),
+            }
+        } else {
+            How::Direct
+        };
+        match safety::review(target.environment, engine, &segments, how) {
+            None => self.execute(segments, placement, how, window, cx),
             Some(warning) => {
-                let tab = cx.entity();
-                dialogs::confirm(
-                    Confirmation {
-                        target: Some(target),
-                        title: warning.title(tr(cx)).into(),
-                        message: warning.message(tr(cx)).into(),
-                        statements: warning.statements.clone(),
-                        ok_text: warning.ok_text(tr(cx)).into(),
-                        danger: true,
-                    },
-                    window,
-                    cx,
-                    move |window, cx| {
-                        tab.update(cx, |tab, cx| {
-                            tab.execute(segments.clone(), placement, window, cx);
-                            tab.activate(window, cx);
-                        })
-                    },
-                );
+                self.confirm_run(target, warning, segments, placement, how, window, cx)
             }
         }
+    }
+
+    fn refuse(&mut self, refusal: Refusal, cx: &mut Context<Self>) {
+        self.notice = Some(Message::error(Error::Refused(refusal)));
+        cx.notify();
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn confirm_run(
+        &mut self,
+        target: Target,
+        warning: Warning,
+        segments: Vec<Segment>,
+        placement: Placement,
+        how: How,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let tab = cx.entity();
+        dialogs::confirm(
+            Confirmation {
+                target: Some(target),
+                title: warning.title(tr(cx)).into(),
+                message: warning.message(tr(cx)).into(),
+                statements: warning.statements.clone(),
+                ok_text: warning.ok_text(tr(cx)).into(),
+                danger: true,
+            },
+            window,
+            cx,
+            move |window, cx| {
+                tab.update(cx, |tab, cx| {
+                    tab.execute(segments.clone(), placement, how, window, cx);
+                    tab.activate(window, cx);
+                })
+            },
+        );
     }
 
     fn slot(&mut self, placement: Placement) -> Option<u64> {
@@ -357,6 +497,7 @@ impl SqlTab {
         &mut self,
         segments: Vec<Segment>,
         placement: Placement,
+        how: How,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -390,6 +531,15 @@ impl SqlTab {
                 }
             })
             .ok();
+            if how == How::SafeRun {
+                rehearse(&this, session, segments, placement, slot, cx).await;
+                this.update(cx, |tab, cx| {
+                    tab.running = None;
+                    cx.notify();
+                })
+                .ok();
+                return;
+            }
             for segment in segments {
                 if stop.load(Ordering::SeqCst) {
                     break;
@@ -403,9 +553,17 @@ impl SqlTab {
                 let result = cx
                     .background_executor()
                     .spawn(async move {
-                        worker
-                            .execute(Some(&database), &text, DEFAULT_FETCH as usize)
-                            .await
+                        let limit = DEFAULT_FETCH as usize;
+                        match how {
+                            How::Irreversible => {
+                                worker
+                                    .execute_irreversible(Some(&database), &text, limit)
+                                    .await
+                            }
+                            How::Direct | How::SafeRun => {
+                                worker.execute(Some(&database), &text, limit).await
+                            }
+                        }
                     })
                     .await;
                 let failed = result.is_err();
@@ -537,18 +695,8 @@ impl SqlTab {
         let elapsed = result
             .as_ref()
             .map_or(waited, |execution| execution.elapsed);
-        let connection = self.connection;
         let error = result.as_ref().err().map(Error::to_string);
-        self.hub.update(cx, |hub, cx| {
-            hub.record(
-                connection,
-                segment.text.clone(),
-                elapsed.as_millis() as u64,
-                error,
-                cx,
-            );
-            cx.notify();
-        });
+        self.record(segment.text.clone(), elapsed, error, cx);
         let engine = self.engine(cx);
         let key = self.key(cx);
         if result.is_ok()
@@ -610,6 +758,59 @@ impl SqlTab {
             }
         }
         cx.notify();
+    }
+
+    fn settle(
+        &mut self,
+        segments: Vec<Segment>,
+        mut slot: Option<u64>,
+        executions: Vec<Execution>,
+        verdict: Result<Verdict>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match verdict {
+            Ok(Verdict::Committed) => {
+                for (segment, execution) in segments.into_iter().zip(executions) {
+                    self.finish(
+                        segment,
+                        slot.take(),
+                        execution.elapsed,
+                        Ok(execution),
+                        window,
+                        cx,
+                    );
+                }
+                safe_run::announce(Verdict::Committed, window, cx);
+            }
+            Ok(verdict) => {
+                let elapsed = executions.iter().map(|execution| execution.elapsed).sum();
+                if let Some(script) = joined(&segments) {
+                    self.record(script.text, elapsed, Some(Error::Cancelled.to_string()), cx);
+                }
+                self.notice = Some(safe_run::announce(verdict, window, cx));
+                cx.notify();
+            }
+            Err(error) => {
+                if let Some(script) = joined(&segments) {
+                    self.finish(script, slot, Duration::ZERO, Err(error), window, cx);
+                }
+            }
+        }
+    }
+
+    fn record(
+        &mut self,
+        statement: String,
+        elapsed: Duration,
+        error: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let connection = self.connection;
+        self.hub.update(cx, |hub, cx| {
+            hub.record(connection, statement, elapsed.as_millis() as u64, error, cx);
+            cx.notify();
+        });
     }
 
     fn load_more(&mut self, grid: &Entity<DataGrid>, cx: &mut Context<Self>) {
