@@ -7,7 +7,8 @@ pub use message::Message;
 use gpui::{App, Context, Global, Subscription, Window};
 use raica_domain::{
     CertificateFault, Environment, Error, ImportFault, ImportNote, Language, NoUndo, PasswordHome,
-    Refusal, RowEffect, Skip, SkipReason, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
+    Refusal, RowEffect, Skip, SkipReason, SslMode, Totals, Transport, Uncounted, UrlFault,
+    sql::Hazard,
 };
 use raica_ui::{Labels, set_labels};
 
@@ -429,6 +430,8 @@ pub trait Strings: Sync {
     fn theme_system(&self) -> &'static str;
     fn theme_light(&self) -> &'static str;
     fn theme_dark(&self) -> &'static str;
+
+    fn totals(&self, totals: &Totals) -> String;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {

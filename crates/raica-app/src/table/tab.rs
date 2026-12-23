@@ -7,7 +7,8 @@ use gpui::{
 };
 use raica_domain::{
     Cell, CommitMode, ConnectionId, Engine, Error, Outcome, PageRequest, Refusal, Result,
-    ResultSet, RowChange, SAFE_RUN_HOLD, Sort, TableKind, TableRef, TableStructure, Verdict, Work,
+    ResultSet, RowChange, SAFE_RUN_HOLD, Sort, TableKind, TableRef, TableStructure, Totals,
+    Verdict, Work,
     sql::{
         TemplateKind, change_statement, full_query, key_filter, narrow_filter, stable_order,
         value_filter,
@@ -251,6 +252,13 @@ impl TableTab {
 
     pub fn filter_text(&self, cx: &App) -> String {
         self.filter.read(cx).value().to_string()
+    }
+
+    pub fn totals<'a>(&self, cx: &'a App) -> Option<&'a Totals> {
+        match self.view {
+            TableView::Data => self.grid.read(cx).totals(),
+            TableView::Properties => None,
+        }
     }
 
     pub fn pending(&self, cx: &App) -> usize {

@@ -1,6 +1,7 @@
 use raica_domain::{
     CertificateFault, Environment, Error, ImportFault, ImportNote, NoUndo, PasswordHome, Refusal,
-    RowEffect, Skip, SkipReason, SshFault, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
+    RowEffect, Skip, SkipReason, SshFault, SslMode, Totals, Transport, Uncounted, UrlFault,
+    sql::Hazard,
 };
 
 use super::Strings;
@@ -1830,5 +1831,15 @@ impl Strings for Vietnamese {
 
     fn theme_dark(&self) -> &'static str {
         "Tối"
+    }
+
+    fn totals(&self, totals: &Totals) -> String {
+        match &totals.numbers {
+            Some(numbers) => format!(
+                "Đếm {} · Tổng {} · TB {} · Nhỏ nhất {} · Lớn nhất {}",
+                totals.count, numbers.sum, numbers.average, numbers.least, numbers.greatest
+            ),
+            None => format!("Đếm {}", totals.count),
+        }
     }
 }

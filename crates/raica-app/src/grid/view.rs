@@ -6,9 +6,9 @@ use gpui::{
     Styled as _, Subscription, WeakEntity, Window, div,
 };
 use raica_domain::{
-    Cell, Column, Engine, ResultSet, RowChange, Sort, TableRef, pretty_json,
+    Cell, Column, ColumnKind, Engine, ResultSet, RowChange, Sort, TableRef, Totals, pretty_json,
     sql::{FilterOperator, TemplateKind},
-    to_csv, to_json, to_markdown, to_sql_insert,
+    to_csv, to_json, to_markdown, to_sql_insert, totals,
 };
 use raica_ui::{
     Button, CellPosition, Checkbox, DataTable, DataTableEvent, Escape, FindBar, IconName,
@@ -164,6 +164,7 @@ pub struct DataGrid {
     value: Entity<TextareaState>,
     query: Entity<InputState>,
     found: Option<Vec<CellPosition>>,
+    totals: Option<Totals>,
     pretty: Entity<TextareaState>,
     pretty_of: Option<(SharedString, bool)>,
     formatted: bool,
@@ -231,6 +232,7 @@ impl DataGrid {
             value,
             query,
             found: None,
+            totals: None,
             pretty,
             pretty_of: None,
             formatted: false,
@@ -250,7 +252,38 @@ impl DataGrid {
         self.table
             .update(cx, |table, cx| table.update_source(change, cx));
         self.sync_record(cx);
+        self.recount(cx);
         cx.notify();
+    }
+
+    pub fn totals(&self) -> Option<&Totals> {
+        self.totals.as_ref().filter(|_| !self.record_mode)
+    }
+
+    fn recount(&mut self, cx: &App) {
+        let table = self.table.read(cx);
+        let source = table.source();
+        let (Some(rows), Some(columns)) = (table.selected_rows(), table.selected_columns()) else {
+            self.totals = None;
+            return;
+        };
+        if rows.clone().count() * columns.clone().count() < 2 {
+            self.totals = None;
+            return;
+        }
+        let values = rows.flat_map(|row| {
+            columns
+                .clone()
+                .filter_map(move |column| match source.value(row, column)? {
+                    Cell::Text(value) => {
+                        let numeric = source.result.columns[column].kind == ColumnKind::Number;
+                        Some((value.as_ref(), numeric))
+                    }
+                    Cell::Binary(_) => Some(("", false)),
+                    Cell::Null => None,
+                })
+        });
+        self.totals = Some(totals(values));
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
@@ -277,6 +310,7 @@ impl DataGrid {
             table.set_source(source, cx);
         });
         self.sync_record(cx);
+        self.recount(cx);
         self.changed(cx);
     }
 
@@ -333,6 +367,7 @@ impl DataGrid {
             cell.row += count;
         }
         self.sync_record(cx);
+        self.recount(cx);
         cx.notify();
     }
 
@@ -460,6 +495,7 @@ impl DataGrid {
             DataTableEvent::SelectionChanged => {
                 self.apply_draft(cx);
                 self.sync_record(cx);
+                self.recount(cx);
                 cx.emit(GridEvent::Selected);
                 cx.notify();
             }

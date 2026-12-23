@@ -1398,6 +1398,14 @@ impl Render for Workbench {
                         ),
                 ),
             )
-            .child(status_bar(&self.hub, key, database, caret, &entity, cx))
+            .child(status_bar(
+                &self.hub,
+                key,
+                database,
+                caret,
+                self.tabs.get(self.active).and_then(|tab| tab.totals(cx)),
+                &entity,
+                cx,
+            ))
     }
 }

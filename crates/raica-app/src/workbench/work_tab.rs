@@ -1,5 +1,5 @@
 use gpui::{App, Context, Entity, Window};
-use raica_domain::{ConnectionId, Engine, SavedTab, ScriptId, TableKind, TableRef};
+use raica_domain::{ConnectionId, Engine, SavedTab, ScriptId, TableKind, TableRef, Totals};
 use raica_ui::{IconName, Tab};
 
 use crate::{
@@ -76,6 +76,13 @@ impl WorkTab {
         match self {
             WorkTab::Sql(_) => 0,
             WorkTab::Table(tab) => tab.read(cx).pending(cx),
+        }
+    }
+
+    pub fn totals<'a>(&self, cx: &'a App) -> Option<&'a Totals> {
+        match self {
+            WorkTab::Sql(tab) => tab.read(cx).totals(cx),
+            WorkTab::Table(tab) => tab.read(cx).totals(cx),
         }
     }
 

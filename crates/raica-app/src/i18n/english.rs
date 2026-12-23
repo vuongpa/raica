@@ -1,6 +1,7 @@
 use raica_domain::{
     CertificateFault, Environment, Error, ImportFault, ImportNote, NoUndo, PasswordHome, Refusal,
-    RowEffect, Skip, SkipReason, SshFault, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
+    RowEffect, Skip, SkipReason, SshFault, SslMode, Totals, Transport, Uncounted, UrlFault,
+    sql::Hazard,
 };
 
 use super::Strings;
@@ -1691,5 +1692,15 @@ impl Strings for English {
 
     fn theme_dark(&self) -> &'static str {
         "Dark"
+    }
+
+    fn totals(&self, totals: &Totals) -> String {
+        match &totals.numbers {
+            Some(numbers) => format!(
+                "Count {} · Sum {} · Avg {} · Min {} · Max {}",
+                totals.count, numbers.sum, numbers.average, numbers.least, numbers.greatest
+            ),
+            None => format!("Count {}", totals.count),
+        }
     }
 }

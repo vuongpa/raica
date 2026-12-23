@@ -14,7 +14,7 @@ use gpui::{
 };
 use raica_domain::{
     CommitMode, ConnectionId, Engine, Error, Execution, Outcome, Refusal, Result, SAFE_RUN_HOLD,
-    ScriptFile, ScriptId, ScriptInfo, Session, Sort, TableSummary, UndoId, Verdict, Work,
+    ScriptFile, ScriptId, ScriptInfo, Session, Sort, TableSummary, Totals, UndoId, Verdict, Work,
     sql::{
         Risk, Route, Safety, can_filter, can_rerun, narrow_filter, repeated_column, result_query,
         risk_of, route, safety_of, script_statements, value_filter,
@@ -375,6 +375,18 @@ impl SqlTab {
             self.caret = caret;
             cx.notify();
         }
+    }
+
+    pub fn totals<'a>(&self, cx: &'a App) -> Option<&'a Totals> {
+        if !self.show_results {
+            return None;
+        }
+        self.results
+            .get(self.shown)?
+            .grid
+            .as_ref()?
+            .read(cx)
+            .totals()
     }
 
     pub fn caret(&self) -> (usize, usize, usize, usize) {

@@ -3,7 +3,9 @@ use std::time::Duration;
 use gpui::{
     App, Entity, IntoElement, ParentElement as _, Styled as _, div, prelude::FluentBuilder as _,
 };
-use raica_domain::{Engine, Environment, IDLE_ROLLBACK, IDLE_WARNING, TransactionState, Transport};
+use raica_domain::{
+    Engine, Environment, IDLE_ROLLBACK, IDLE_WARNING, Totals, TransactionState, Transport,
+};
 use raica_ui::{
     Button, StatusBar,
     theme::{Theme, Tone, size},
@@ -25,6 +27,7 @@ pub fn status_bar(
     key: Option<SessionKey>,
     database: String,
     caret: Option<(usize, usize, usize, usize)>,
+    totals: Option<&Totals>,
     shell: &Entity<Workbench>,
     cx: &App,
 ) -> impl IntoElement + use<> {
@@ -124,6 +127,9 @@ pub fn status_bar(
                     )
                 }),
         );
+    }
+    if let Some(totals) = totals {
+        bar = bar.end(div().min_w_0().truncate().child(strings.totals(totals)));
     }
     if let Some((line, column, index, total)) = caret {
         bar = bar.end(div().child(strings.caret(
