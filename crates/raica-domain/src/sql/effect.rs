@@ -35,6 +35,17 @@ const MYSQL_COMMITTING: [&str; 17] = [
     "UNINSTALL",
 ];
 
+fn mysql_commits(head: &str, second: Option<&str>) -> bool {
+    match head {
+        "SET" => second == Some("PASSWORD"),
+        "LOAD" => second == Some("INDEX"),
+        "RESET" => second != Some("PERSIST"),
+        "START" | "STOP" => matches!(second, Some("REPLICA" | "SLAVE")),
+        "CHANGE" => matches!(second, Some("REPLICATION" | "MASTER")),
+        _ => MYSQL_COMMITTING.contains(&head) && second != Some("TEMPORARY"),
+    }
+}
+
 pub fn effect_of(statement: &str, engine: Engine) -> Effect {
     let words: Vec<String> = tokens(statement, engine)
         .into_iter()
@@ -55,12 +66,7 @@ pub fn effect_of(statement: &str, engine: Engine) -> Effect {
         "ROLLBACK" | "ABORT" => Effect::Rollback,
         "PREPARE" if second == Some("TRANSACTION") => Effect::Commit,
         "SET" if engine == Engine::Mysql && has("AUTOCOMMIT") => Effect::ImplicitCommit,
-        _ if engine == Engine::Mysql
-            && MYSQL_COMMITTING.contains(&head)
-            && second != Some("TEMPORARY") =>
-        {
-            Effect::ImplicitCommit
-        }
+        _ if engine == Engine::Mysql && mysql_commits(head, second) => Effect::ImplicitCommit,
         _ if risk_of(statement, engine) == Risk::Read => Effect::Read,
         _ => Effect::Write,
     }
@@ -105,6 +111,13 @@ mod tests {
             "truncate t",
             "set autocommit = 1",
             "lock tables t write",
+            "set password = 'x'",
+            "load index into cache t",
+            "reset replica",
+            "start replica",
+            "stop slave",
+            "change replication source to source_delay = 1",
+            "change master to master_delay = 1",
         ] {
             assert_eq!(
                 effect_of(statement, Engine::Mysql),
@@ -112,9 +125,17 @@ mod tests {
                 "{statement}"
             );
         }
-        assert_eq!(
-            effect_of("create temporary table t (id int)", Engine::Mysql),
-            Effect::Write
-        );
+        for statement in [
+            "create temporary table t (id int)",
+            "reset persist max_connections",
+            "load data infile 'x' into table t",
+            "start slave_like_thing",
+        ] {
+            assert_eq!(
+                effect_of(statement, Engine::Mysql),
+                Effect::Write,
+                "{statement}"
+            );
+        }
     }
 }

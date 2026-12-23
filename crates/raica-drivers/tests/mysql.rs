@@ -350,6 +350,7 @@ fn refuses_to_commit_pending_work_as_a_side_effect() {
         format!("truncate {schema}.child"),
         "begin".to_string(),
         "set autocommit = 1".to_string(),
+        format!("load index into cache {schema}.parent"),
     ] {
         assert_eq!(
             block_on(session.execute(None, &statement, 10)).unwrap_err(),
