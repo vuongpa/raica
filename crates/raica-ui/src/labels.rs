@@ -18,6 +18,16 @@ pub struct Labels {
     pub show_password: SharedString,
     pub hide_password: SharedString,
     pub clear: SharedString,
+    pub find: SharedString,
+    pub replace_with: SharedString,
+    pub replace: SharedString,
+    pub replace_all: SharedString,
+    pub replaced: SharedString,
+    pub match_case: SharedString,
+    pub whole_word: SharedString,
+    pub previous_match: SharedString,
+    pub next_match: SharedString,
+    pub no_results: SharedString,
 }
 
 impl Default for Labels {
@@ -39,6 +49,16 @@ impl Default for Labels {
             show_password: "Show password".into(),
             hide_password: "Hide password".into(),
             clear: "Clear".into(),
+            find: "Find".into(),
+            replace_with: "Replace with".into(),
+            replace: "Replace".into(),
+            replace_all: "Replace All".into(),
+            replaced: "Replaced".into(),
+            match_case: "Match case".into(),
+            whole_word: "Whole word".into(),
+            previous_match: "Previous match".into(),
+            next_match: "Next match".into(),
+            no_results: "No results".into(),
         }
     }
 }

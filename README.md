@@ -131,6 +131,8 @@ On the first launch the passwords in `secrets.json` are moved into the keyring a
 | `Alt+X` | Run the whole script |
 | `Ctrl+Shift+P` / `Ctrl+T` | Pin the result tab / show or hide results |
 | `Ctrl+Space` | Completion |
+| `Ctrl+/` / `Ctrl+Shift+/` | Comment lines / block comment |
+| `Ctrl+F` / `Ctrl+H` | Find / find and replace in the SQL editor |
 | `F4` | Open the selected object or edit the selected connection |
 | `Ctrl+Shift+D` | Find a table by name |
 | `Tab` | Switch the grid between grid and record view |
@@ -143,7 +145,7 @@ On the first launch the passwords in `secrets.json` are moved into the keyring a
 | `Alt+Space` | Follow a foreign key |
 | `Alt+Left` / `Alt+Right` | Back / forward after following foreign keys |
 | `Ctrl+Alt+Shift+K` / `Ctrl+Alt+Shift+R` | Commit / rollback |
-| `Ctrl+H` | Statement history |
+| `Ctrl+H` | Statement history (outside the SQL editor) |
 | `Ctrl+W` or `Ctrl+F4` | Close tab |
 | `F5` | Refresh |
 | `Esc` | Cancel the running statement or close a dialog |

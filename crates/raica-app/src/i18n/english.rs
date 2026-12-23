@@ -1550,4 +1550,44 @@ impl Strings for English {
     fn repeated_column_short(&self, name: &str) -> String {
         format!("Sort off: two columns named {name}")
     }
+
+    fn find(&self) -> &'static str {
+        "Find"
+    }
+
+    fn replace_with(&self) -> &'static str {
+        "Replace with"
+    }
+
+    fn replace(&self) -> &'static str {
+        "Replace"
+    }
+
+    fn replace_all(&self) -> &'static str {
+        "Replace All"
+    }
+
+    fn replaced(&self) -> &'static str {
+        "Replaced"
+    }
+
+    fn match_case(&self) -> &'static str {
+        "Match case"
+    }
+
+    fn whole_word(&self) -> &'static str {
+        "Whole word"
+    }
+
+    fn previous_match(&self) -> &'static str {
+        "Previous match"
+    }
+
+    fn next_match(&self) -> &'static str {
+        "Next match"
+    }
+
+    fn no_results(&self) -> &'static str {
+        "No results"
+    }
 }

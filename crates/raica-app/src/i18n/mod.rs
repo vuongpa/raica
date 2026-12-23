@@ -389,6 +389,17 @@ pub trait Strings: Sync {
     fn repeated_column(&self, name: &str) -> String;
 
     fn repeated_column_short(&self, name: &str) -> String;
+
+    fn find(&self) -> &'static str;
+    fn replace_with(&self) -> &'static str;
+    fn replace(&self) -> &'static str;
+    fn replace_all(&self) -> &'static str;
+    fn replaced(&self) -> &'static str;
+    fn match_case(&self) -> &'static str;
+    fn whole_word(&self) -> &'static str;
+    fn previous_match(&self) -> &'static str;
+    fn next_match(&self) -> &'static str;
+    fn no_results(&self) -> &'static str;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {
@@ -432,6 +443,16 @@ pub fn apply(language: Language, cx: &mut App) {
             show_password: texts.show_password().into(),
             hide_password: texts.hide_password().into(),
             clear: texts.clear().into(),
+            find: texts.find().into(),
+            replace_with: texts.replace_with().into(),
+            replace: texts.replace().into(),
+            replace_all: texts.replace_all().into(),
+            replaced: texts.replaced().into(),
+            match_case: texts.match_case().into(),
+            whole_word: texts.whole_word().into(),
+            previous_match: texts.previous_match().into(),
+            next_match: texts.next_match().into(),
+            no_results: texts.no_results().into(),
         },
         cx,
     );

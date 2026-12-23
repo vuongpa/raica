@@ -9,10 +9,11 @@ use gpui::{
 use gpui_base::input::{
     Editor, EditorLineNumberRenderer, EditorState, Enter, Escape, IndentInline, InputEvent,
     LineDecoration, LineDecorationCollection, LineDecorationProvider, MoveDown, MoveUp, Paste,
-    Redo, Undo,
+    Redo, Replace, Search, Undo,
 };
 
 use crate::{
+    comment,
     completion::{Completion, CompletionSource},
     completion_popup::CompletionPopup,
     editor_style::editor_style,
@@ -22,17 +23,29 @@ use crate::{
     theme::{Surface, Theme, Tone, size},
 };
 
-actions!(raica_editor, [ShowCompletion]);
+mod find;
+
+actions!(
+    raica_editor,
+    [ShowCompletion, ToggleLineComment, ToggleBlockComment]
+);
 
 const CONTEXT: &str = "RaicaEditor";
 const POPUP_PRIORITY: usize = usize::MAX / 16;
 
 pub(crate) fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new(
-        "ctrl-space",
-        ShowCompletion,
-        Some("RaicaEditor > Input"),
-    )]);
+    let context = Some("RaicaEditor > Input");
+    let [line, block, shifted_block] = if cfg!(target_os = "macos") {
+        ["cmd-/", "cmd-shift-/", "cmd-?"]
+    } else {
+        ["ctrl-/", "ctrl-shift-/", "ctrl-?"]
+    };
+    cx.bind_keys([
+        KeyBinding::new("ctrl-space", ShowCompletion, context),
+        KeyBinding::new(line, ToggleLineComment, context),
+        KeyBinding::new(block, ToggleBlockComment, context),
+        KeyBinding::new(shifted_block, ToggleBlockComment, context),
+    ]);
 }
 
 struct LineNumbers {
@@ -130,6 +143,7 @@ pub struct CodeEditor {
     request: Task<()>,
     inserting: bool,
     marks: Marks,
+    find: Option<find::Find>,
     decorations: LineDecorationCollection,
     _subscriptions: [Subscription; 2],
 }
@@ -147,6 +161,7 @@ impl CodeEditor {
                 .language(highlight::LANGUAGE)
                 .folding(false)
                 .line_number(true)
+                .searchable(false)
         });
         let decorations = state.update(cx, |state, cx| {
             state.set_highlighter_factory(highlight::factory(Rc::new(highlighter)), cx);
@@ -163,6 +178,7 @@ impl CodeEditor {
             request: Task::ready(()),
             inserting: false,
             marks: Marks::default(),
+            find: None,
             decorations,
             _subscriptions: subscriptions,
         }
@@ -280,6 +296,27 @@ impl CodeEditor {
         }
     }
 
+    fn comment(&mut self, block: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_completion(cx);
+        let state = self.state.read(cx);
+        let text = state.value();
+        let selection = state.selected_range();
+        let edit = if block {
+            comment::toggle_block(&text, selection)
+        } else {
+            Some(comment::toggle_lines(&text, selection))
+        };
+        let Some(edit) = edit.filter(|edit| text[edit.range.clone()] != edit.insert) else {
+            return;
+        };
+        self.inserting = true;
+        self.state.update(cx, |state, cx| {
+            state.set_selected_range(edit.range, cx);
+            state.replace(edit.insert, window, cx);
+            state.set_selected_range(edit.selection, cx);
+        });
+    }
+
     fn on_input(
         &mut self,
         _: &Entity<EditorState>,
@@ -313,6 +350,9 @@ impl CodeEditor {
             self.popup = None;
             cx.notify();
         }
+        if self.is_finding() {
+            cx.notify();
+        }
     }
 }
 
@@ -337,6 +377,7 @@ impl Render for CodeEditor {
             });
             state.on_context_menu(text_menu());
         });
+        let find_bar = self.find_bar(cx);
         let popup = self.popup.as_ref().and_then(|popup| {
             let anchor = popup.replace_from..popup.replace_from;
             let bounds = self.state.read(cx).range_to_bounds(&anchor)?;
@@ -371,42 +412,61 @@ impl Render for CodeEditor {
             .text_size(size::FONT)
             .line_height(size::EDITOR_LINE)
             .text_color(content.text)
-            .on_action(cx.listener(|this, _: &ShowCompletion, window, cx| {
-                this.show_completion(window, cx);
+            .on_action(cx.listener(|this, _: &Search, window, cx| {
+                this.open_find(false, window, cx);
             }))
-            .capture_action(cx.listener(|this, _: &Undo, _, _| this.inserting = true))
-            .capture_action(cx.listener(|this, _: &Redo, _, _| this.inserting = true))
-            .capture_action(cx.listener(|this, _: &Paste, _, _| this.inserting = true))
-            .capture_action(cx.listener(|this, action: &Enter, window, cx| {
-                if !action.secondary {
-                    this.accept_selected(window, cx);
-                }
+            .on_action(cx.listener(|this, _: &Replace, window, cx| {
+                this.open_find(true, window, cx);
             }))
-            .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
-                this.accept_selected(window, cx);
-            }))
-            .capture_action(cx.listener(|this, _: &Escape, _, cx| {
-                if this.dismiss_completion(cx) {
-                    cx.stop_propagation();
-                }
-            }))
-            .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
-                if this.popup.is_some() {
-                    cx.stop_propagation();
-                    this.step(false, cx);
-                }
-            }))
-            .capture_action(cx.listener(|this, _: &MoveDown, _, cx| {
-                if this.popup.is_some() {
-                    cx.stop_propagation();
-                    this.step(true, cx);
-                }
-            }))
-            .child(div().relative().flex_1().min_h_0().child(
-                Editor::new(&self.state).with_line_number_renderer(LineNumbers {
-                    color: theme.palette.null_text,
-                }),
-            ))
+            .when_some(find_bar, |this, bar| this.child(bar))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .on_action(cx.listener(|this, _: &ShowCompletion, window, cx| {
+                        this.show_completion(window, cx);
+                    }))
+                    .capture_action(cx.listener(|this, _: &Undo, _, _| this.inserting = true))
+                    .capture_action(cx.listener(|this, _: &Redo, _, _| this.inserting = true))
+                    .capture_action(cx.listener(|this, _: &Paste, _, _| this.inserting = true))
+                    .capture_action(cx.listener(|this, action: &Enter, window, cx| {
+                        if !action.secondary {
+                            this.accept_selected(window, cx);
+                        }
+                    }))
+                    .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
+                        this.accept_selected(window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ToggleLineComment, window, cx| {
+                        this.comment(false, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ToggleBlockComment, window, cx| {
+                        this.comment(true, window, cx);
+                    }))
+                    .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                        if this.dismiss_completion(cx) || this.close_find(window, cx) {
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
+                        if this.popup.is_some() {
+                            cx.stop_propagation();
+                            this.step(false, cx);
+                        }
+                    }))
+                    .capture_action(cx.listener(|this, _: &MoveDown, _, cx| {
+                        if this.popup.is_some() {
+                            cx.stop_propagation();
+                            this.step(true, cx);
+                        }
+                    }))
+                    .child(
+                        Editor::new(&self.state).with_line_number_renderer(LineNumbers {
+                            color: theme.palette.null_text,
+                        }),
+                    ),
+            )
             .when_some(popup, |this, popup| this.child(popup))
     }
 }

@@ -1,4 +1,5 @@
 use gpui::{App, KeyBinding, actions};
+use raica_ui::Replace;
 
 actions!(
     raica,
@@ -90,6 +91,7 @@ pub fn bind(cx: &mut App) {
     }
     let grid = Some("DataTable && !CellEditing");
     bindings.extend([
+        KeyBinding::new("ctrl-h", Replace, Some("RaicaEditor > Input")),
         KeyBinding::new(primary!("q"), Quit, None),
         KeyBinding::new("escape", CancelRun, Some("Workbench")),
         KeyBinding::new(primary!("enter"), RecentScript, Some("RaicaTree")),

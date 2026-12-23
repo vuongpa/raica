@@ -1688,4 +1688,44 @@ impl Strings for Vietnamese {
     fn repeated_column_short(&self, name: &str) -> String {
         format!("Không sắp xếp: trùng cột {name}")
     }
+
+    fn find(&self) -> &'static str {
+        "Tìm"
+    }
+
+    fn replace_with(&self) -> &'static str {
+        "Thay bằng"
+    }
+
+    fn replace(&self) -> &'static str {
+        "Thay"
+    }
+
+    fn replace_all(&self) -> &'static str {
+        "Thay tất cả"
+    }
+
+    fn replaced(&self) -> &'static str {
+        "Đã thay"
+    }
+
+    fn match_case(&self) -> &'static str {
+        "Phân biệt hoa thường"
+    }
+
+    fn whole_word(&self) -> &'static str {
+        "Nguyên từ"
+    }
+
+    fn previous_match(&self) -> &'static str {
+        "Kết quả trước"
+    }
+
+    fn next_match(&self) -> &'static str {
+        "Kết quả sau"
+    }
+
+    fn no_results(&self) -> &'static str {
+        "Không thấy"
+    }
 }

@@ -5,6 +5,7 @@ mod breadcrumb;
 mod button;
 mod checkbox;
 mod code_editor;
+mod comment;
 mod completion;
 mod completion_popup;
 mod context_menu;
@@ -53,7 +54,7 @@ pub use badge::{Badge, BadgeStyle};
 pub use breadcrumb::Breadcrumb;
 pub use button::{Button, ButtonKind};
 pub use checkbox::Checkbox;
-pub use code_editor::{CodeEditor, ShowCompletion};
+pub use code_editor::{CodeEditor, ShowCompletion, ToggleBlockComment, ToggleLineComment};
 pub use completion::{Completion, CompletionSource, Completions};
 pub use context_menu::ContextMenuExt;
 pub use dialog::Dialog;
@@ -61,8 +62,8 @@ pub use form::Form;
 pub use gpui_base::{
     Root,
     input::{
-        Copy, Cut, EditorState, InputEvent, InputState, Paste, Position, Redo, Rope, RopeExt,
-        SelectAll, TextareaState, Undo,
+        Copy, Cut, EditorState, InputEvent, InputState, Paste, Position, Redo, Replace, Rope,
+        RopeExt, SelectAll, TextareaState, Undo,
     },
 };
 pub use highlight::{Highlighter, Token, TokenClass};
