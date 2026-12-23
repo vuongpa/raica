@@ -70,9 +70,24 @@ pub fn open_connection_dialog(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let name = show(hub, existing, window, cx).read(cx).name.clone();
+    name.update(cx, |name, cx| name.focus(window, cx));
+}
+
+pub fn open_url_dialog(hub: Entity<ConnectionHub>, window: &mut Window, cx: &mut App) {
+    let url = show(hub, None, window, cx).read(cx).url.clone();
+    url.update(cx, |url, cx| url.focus(window, cx));
+}
+
+fn show(
+    hub: Entity<ConnectionHub>,
+    existing: Option<ConnectionProfile>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<ConnectionForm> {
     let editing = existing.is_some();
     let form = cx.new(|cx| ConnectionForm::new(hub, existing, window, cx));
-    let name = form.read(cx).name.clone();
+    let shown = form.clone();
     window.open_dialog(cx, move |dialog: Dialog, _, cx| {
         let strings = tr(cx);
         let state = form.read(cx);
@@ -145,7 +160,7 @@ pub fn open_connection_dialog(
                     ),
             )
     });
-    name.update(cx, |name, cx| name.focus(window, cx));
+    shown
 }
 
 fn field(window: &mut Window, cx: &mut App, value: &str, placeholder: &str) -> Entity<InputState> {

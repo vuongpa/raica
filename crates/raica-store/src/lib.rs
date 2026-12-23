@@ -1,4 +1,5 @@
 mod files;
+mod foreign;
 mod keyring;
 mod scripts;
 mod vault;
@@ -11,6 +12,7 @@ use std::{
 };
 
 use files::{append_line, failure, find_versioned, newest_lines, write_versioned};
+pub use foreign::{dbeaver_data_sources, pgpass_file};
 pub use keyring::{Keyring, KeyringError, system_keyring};
 use raica_domain::{
     ConnectionId, ConnectionProfile, HistoryEntry, HistoryStore, PasswordHome, PasswordUpdate,

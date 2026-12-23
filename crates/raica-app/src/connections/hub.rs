@@ -601,6 +601,26 @@ impl ConnectionHub {
         })
     }
 
+    pub fn import(
+        &mut self,
+        connections: Vec<(ConnectionProfile, PasswordUpdate)>,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<()>> {
+        let store = self.services.profiles.clone();
+        let write = cx.background_executor().spawn(async move {
+            connections
+                .iter()
+                .try_for_each(|(profile, password)| store.save(profile, password))
+        });
+        cx.spawn(async move |this, cx| {
+            let written = write.await;
+            if let Ok(reload) = this.update(cx, |hub, cx| hub.reload(cx)) {
+                reload.await;
+            }
+            written
+        })
+    }
+
     pub fn delete_profile(&mut self, id: ConnectionId, cx: &mut Context<Self>) -> Task<Result<()>> {
         let store = self.services.profiles.clone();
         let scripts = self.services.scripts.clone();

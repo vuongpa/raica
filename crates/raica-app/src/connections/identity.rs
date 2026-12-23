@@ -45,10 +45,11 @@ pub fn endpoint(profile: &ConnectionProfile) -> String {
         .port
         .or(profile.engine.default_port())
         .unwrap_or_default();
-    let direct = format!(
-        "{}@{}:{port}/{}",
-        profile.user, profile.host, profile.database
-    );
+    let user = Some(&profile.user)
+        .filter(|user| !user.is_empty())
+        .map(|user| format!("{user}@"))
+        .unwrap_or_default();
+    let direct = format!("{user}{}:{port}/{}", profile.host, profile.database);
     match &profile.ssh {
         Some(tunnel) => format!("{direct} · SSH {}", tunnel.host),
         None => direct,
@@ -130,6 +131,6 @@ mod tests {
             ..profile(Engine::Postgres, "localhost", Environment::Local)
         };
         assert!(claims_local_remotely(&tunnelled));
-        assert_eq!(endpoint(&tunnelled), "@localhost:5432/ · SSH bastion");
+        assert_eq!(endpoint(&tunnelled), "localhost:5432/ · SSH bastion");
     }
 }

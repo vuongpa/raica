@@ -45,6 +45,15 @@ With manual commit on Prod, a transaction left idle for 5 minutes is rolled back
 | Marking a server on another machine as Local is questioned | `only_a_server_elsewhere_marked_local_is_questioned`, `only_this_machine_counts_as_local` |
 | Older connections that point elsewhere and are marked Local are shown once for review | detection as above; showing it once, by hand |
 
+## Imported connections
+
+| Promise | Proof |
+|---|---|
+| A type is filled in only where DBeaver's answer is certain: a Development server elsewhere is left for you to choose | `the_type_follows_dbeaver_only_where_it_is_certain`, `a_shared_network_profile_supplies_the_tunnel_and_a_missing_one_is_said` |
+| A `.pgpass` line never gets a type by itself | `pgpass_lines_become_connections_that_still_need_a_type` |
+| A tunnel whose settings could run a command is not imported | `a_tunnel_that_could_run_a_command_is_not_imported` |
+| Nothing is imported while a ticked connection has no type | by hand |
+
 ## Server identity
 
 | Promise | Proof |

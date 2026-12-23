@@ -6,8 +6,8 @@ pub use message::Message;
 
 use gpui::{App, Context, Global, Subscription, Window};
 use raica_domain::{
-    CertificateFault, Environment, Error, Language, PasswordHome, Refusal, RowEffect, SslMode,
-    Transport, Uncounted, UrlFault, sql::Hazard,
+    CertificateFault, Environment, Error, ImportFault, ImportNote, Language, PasswordHome, Refusal,
+    RowEffect, SkipReason, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
 };
 use raica_ui::{Labels, set_labels};
 
@@ -233,6 +233,23 @@ pub trait Strings: Sync {
     fn url_applied(&self) -> &'static str;
     fn url_not_applied(&self, parameters: &str) -> String;
     fn url_fault(&self, fault: &UrlFault) -> String;
+    fn import_connections(&self) -> &'static str;
+    fn import_short(&self) -> &'static str;
+    fn import_count(&self, count: usize) -> String;
+    fn import_reading(&self) -> &'static str;
+    fn import_no_dbeaver(&self) -> &'static str;
+    fn import_no_pgpass(&self) -> &'static str;
+    fn import_nothing(&self) -> &'static str;
+    fn import_unreadable(&self, file: &str, detail: &str) -> String;
+    fn import_fault(&self, file: &str, fault: &ImportFault) -> String;
+    fn import_note(&self, note: &ImportNote) -> String;
+    fn import_skipped(&self, name: &str, reason: &SkipReason) -> String;
+    fn import_already_saved(&self) -> &'static str;
+    fn import_user(&self) -> &'static str;
+    fn import_passwords(&self) -> &'static str;
+    fn import_dbeaver_passwords(&self) -> &'static str;
+    fn import_untyped(&self, count: usize) -> String;
+    fn import_local_message(&self, names: &str) -> String;
     fn environment_name(&self, environment: Environment) -> &'static str;
     fn draft_error(&self, error: DraftError) -> &'static str;
     fn transport(&self, transport: Transport) -> &'static str;

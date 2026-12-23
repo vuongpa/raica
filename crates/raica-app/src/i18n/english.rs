@@ -1,6 +1,6 @@
 use raica_domain::{
-    CertificateFault, Environment, Error, PasswordHome, Refusal, RowEffect, SshFault, SslMode,
-    Transport, Uncounted, UrlFault, sql::Hazard,
+    CertificateFault, Environment, Error, ImportFault, ImportNote, PasswordHome, Refusal,
+    RowEffect, SkipReason, SshFault, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
 };
 
 use super::Strings;
@@ -1280,6 +1280,98 @@ impl Strings for English {
             UrlFault::SeveralHosts => "A URL with several hosts is not supported".into(),
             UrlFault::MissingPath => "The sqlite URL has no file path".into(),
         }
+    }
+
+    fn import_connections(&self) -> &'static str {
+        "Import connections"
+    }
+
+    fn import_short(&self) -> &'static str {
+        "Import"
+    }
+
+    fn import_count(&self, count: usize) -> String {
+        format!("Import {count}")
+    }
+
+    fn import_reading(&self) -> &'static str {
+        "Reading…"
+    }
+
+    fn import_no_dbeaver(&self) -> &'static str {
+        "No DBeaver workspace found. Choose its data-sources.json"
+    }
+
+    fn import_no_pgpass(&self) -> &'static str {
+        "No .pgpass file found. Choose one"
+    }
+
+    fn import_nothing(&self) -> &'static str {
+        "No connections in this file"
+    }
+
+    fn import_unreadable(&self, file: &str, detail: &str) -> String {
+        format!("Cannot read {file}: {detail}")
+    }
+
+    fn import_fault(&self, file: &str, fault: &ImportFault) -> String {
+        match fault {
+            ImportFault::Unreadable(detail) => format!("{file} is not valid JSON: {detail}"),
+            ImportFault::NotDataSources => format!("{file} holds no DBeaver connections"),
+        }
+    }
+
+    fn import_note(&self, note: &ImportNote) -> String {
+        match note {
+            ImportNote::ClientCertificate => "Client certificates are not supported".into(),
+            ImportNote::StoredCertificate => {
+                "The CA certificate is stored inside DBeaver. Choose a CA file".into()
+            }
+            ImportNote::Proxy => "The proxy is not imported".into(),
+            ImportNote::SshPassword => {
+                "SSH passwords are not supported. Use a key or ssh-agent".into()
+            }
+            ImportNote::JumpHosts => "Set the jump hosts as ProxyJump in ~/.ssh/config".into(),
+            ImportNote::MissingNetworkProfile(name) => {
+                format!("Network profile {name} is not in this file, so no tunnel or SSL from it")
+            }
+        }
+    }
+
+    fn import_skipped(&self, name: &str, reason: &SkipReason) -> String {
+        let why = match reason {
+            SkipReason::Database(kind) => format!("{kind} is not supported"),
+            SkipReason::Url(fault) => self.url_fault(fault),
+            SkipReason::Ssh(fault) => self.draft_error(DraftError::Ssh(*fault)).into(),
+            SkipReason::AnyHost => "a line for any host names no server".into(),
+        };
+        format!("Not imported, {name}: {why}")
+    }
+
+    fn import_already_saved(&self) -> &'static str {
+        "Already saved"
+    }
+
+    fn import_user(&self) -> &'static str {
+        "User where missing"
+    }
+
+    fn import_passwords(&self) -> &'static str {
+        "Also import the passwords"
+    }
+
+    fn import_dbeaver_passwords(&self) -> &'static str {
+        "Passwords saved in DBeaver are not read. Add them after importing"
+    }
+
+    fn import_untyped(&self, count: usize) -> String {
+        format!("Ticked connections still without a type: {count}")
+    }
+
+    fn import_local_message(&self, names: &str) -> String {
+        format!(
+            "Marked Local but not on this computer: {names}. Writes to them get no warning and no protection."
+        )
     }
 
     fn draft_error(&self, error: DraftError) -> &'static str {

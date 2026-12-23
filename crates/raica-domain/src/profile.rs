@@ -213,6 +213,17 @@ pub struct ConnectionProfile {
 }
 
 impl ConnectionProfile {
+    pub fn already_covered_by(&self, saved: &ConnectionProfile) -> bool {
+        let port = |profile: &ConnectionProfile| profile.port.or(profile.engine.default_port());
+        let tunnel = |profile: &ConnectionProfile| profile.ssh.as_ref().map(|ssh| ssh.host.clone());
+        self.engine == saved.engine
+            && self.host.eq_ignore_ascii_case(&saved.host)
+            && port(self) == port(saved)
+            && self.database == saved.database
+            && (self.user.is_empty() || self.user == saved.user)
+            && tunnel(self) == tunnel(saved)
+    }
+
     pub fn is_remote(&self) -> bool {
         self.engine != Engine::Sqlite && (self.ssh.is_some() || !is_local_host(&self.host))
     }
@@ -299,5 +310,37 @@ mod tests {
             assert!(!is_local_host(host), "{host}");
             assert_eq!(SslMode::default_for(host), SslMode::Require, "{host}");
         }
+    }
+
+    #[test]
+    fn a_connection_is_recognised_as_already_saved_by_what_it_reaches() {
+        let saved = ConnectionProfile {
+            host: "db.example.com".into(),
+            port: Some(5432),
+            user: "app".into(),
+            database: "shop".into(),
+            ..ConnectionProfile::default()
+        };
+        let found = ConnectionProfile {
+            name: "another name".into(),
+            host: "DB.example.com".into(),
+            port: None,
+            user: String::new(),
+            ..saved.clone()
+        };
+        assert!(found.already_covered_by(&saved));
+        let elsewhere = ConnectionProfile {
+            database: "other".into(),
+            ..found.clone()
+        };
+        assert!(!elsewhere.already_covered_by(&saved));
+        let tunnelled = ConnectionProfile {
+            ssh: Some(SshTunnel {
+                host: "bastion".into(),
+                ..SshTunnel::default()
+            }),
+            ..found
+        };
+        assert!(!tunnelled.already_covered_by(&saved));
     }
 }

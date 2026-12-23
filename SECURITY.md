@@ -30,9 +30,11 @@ A keyring protects passwords at rest. It does not protect them from other progra
 
 After upgrading from 0.2, `secrets.json.bak` holds the old passwords (mode `0600`) until a later launch has read every one of them back from the keyring.
 
+Import reads DBeaver's `data-sources.json` or your `.pgpass` when you open the Import dialog. DBeaver's `credentials-config.json` is never read. Passwords from `.pgpass` are saved only if you tick the box for them.
+
 ## Other files
 
-`~/.config/raica` also holds your connections (host, port, user, database), your saved SQL scripts and the statement history. The history and the scripts are plain text, so a password typed into a statement such as `CREATE USER` stays there.
+`~/.config/raica` also holds your connections (host, port, user, database, SSH host and key file path), your saved SQL scripts and the statement history. The history and the scripts are plain text, so a password typed into a statement such as `CREATE USER` stays there.
 
 ## What Raica protects, and what it does not
 

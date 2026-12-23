@@ -82,6 +82,10 @@ A new connection to a host other than this machine starts at `require`. The stat
 
 Paste a `postgres://`, `postgresql://`, `mysql://`, `mariadb://` or `sqlite:` URL into the Paste URL box, or straight into Host. The TLS level a URL asks for is never lowered, a value Raica cannot honour is refused, and parameters it ignores are listed.
 
+## Import connections
+
+Import reads DBeaver's workspace (connections with their SSH tunnel, SSL and read-only settings) or `~/.pgpass`, and shows the list before anything is saved. Production becomes Prod and Test becomes Staging. A Development server on another machine, and every `.pgpass` line, wait for you to choose. Passwords saved in DBeaver are not read.
+
 ## SSH tunnel
 
 The SSH page of a connection sends it through your system `ssh`, so `~/.ssh/config`, ssh-agent and jump hosts work as they do in a terminal. Host and port on the Main page are then the address as the SSH machine sees it.

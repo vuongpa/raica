@@ -4,8 +4,9 @@ use std::{
 };
 
 use gpui::{
-    App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Styled as _, Subscription, Task, Window, div,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Subscription,
+    Task, Window, div,
 };
 use raica_domain::{
     ConnectionId, HistoryEntry, IDLE_WARNING, Language, SavedTab, ScriptId, TableKind, TableRef,
@@ -13,14 +14,15 @@ use raica_domain::{
     sql::{TemplateKind, statement_template},
 };
 use raica_ui::{
-    Menu, MenuItem, Pane, Split, TabStrip, Toast, WindowExt as _,
+    Button, IconName, Menu, MenuItem, Pane, Split, TabStrip, Toast, WindowExt as _,
     theme::{Appearance, set_appearance, size},
 };
 
 use crate::{
     connections::{
         ConnectionHub, HubEvent, SessionKey, TransactionOp, open_connection_dialog,
-        open_local_review, open_password_prompt, open_tunnel_failure,
+        open_import_dialog, open_local_review, open_password_prompt, open_tunnel_failure,
+        open_url_dialog,
     },
     dialogs::{self, Confirmation},
     export::Format,
@@ -1096,6 +1098,39 @@ impl Workbench {
             .or_else(|| self.current(cx))
     }
 
+    fn first_run(&self, cx: &mut Context<Self>) -> AnyElement {
+        let strings = tr(cx);
+        let (new, url, import) = (self.hub.clone(), self.hub.clone(), self.hub.clone());
+        div()
+            .flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap(size::GAP)
+            .child(
+                Button::new("first-new")
+                    .primary()
+                    .icon(IconName::Plus)
+                    .label(strings.new_connection())
+                    .on_click(move |_, window, cx| {
+                        open_connection_dialog(new.clone(), None, window, cx)
+                    }),
+            )
+            .child(
+                Button::new("first-url")
+                    .icon(IconName::Link)
+                    .label(strings.paste_url())
+                    .on_click(move |_, window, cx| open_url_dialog(url.clone(), window, cx)),
+            )
+            .child(
+                Button::new("first-import")
+                    .icon(IconName::Download)
+                    .label(strings.import_short())
+                    .on_click(move |_, window, cx| open_import_dialog(import.clone(), window, cx)),
+            )
+            .into_any_element()
+    }
+
     fn tab_strip(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let hub = self.hub.read(cx);
         let tabs: Vec<_> = self.tabs.iter().map(|tab| tab.header(hub, cx)).collect();
@@ -1135,6 +1170,7 @@ impl Render for Workbench {
         let body = match self.tabs.get(self.active) {
             Some(WorkTab::Sql(tab)) => tab.clone().into_any_element(),
             Some(WorkTab::Table(tab)) => tab.clone().into_any_element(),
+            None if self.hub.read(cx).profiles().is_empty() => self.first_run(cx),
             None => div().into_any_element(),
         };
         let caret = match self.tabs.get(self.active) {

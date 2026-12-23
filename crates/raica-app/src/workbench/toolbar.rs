@@ -9,7 +9,9 @@ use raica_ui::{
 };
 
 use crate::{
-    connections::{LinkState, SessionKey, TransactionOp, open_connection_dialog},
+    connections::{
+        LinkState, SessionKey, TransactionOp, open_connection_dialog, open_import_dialog,
+    },
     i18n::{self, tr},
     workbench::{Workbench, environment_tone, work_tab::WorkTab},
 };
@@ -250,6 +252,14 @@ impl Workbench {
                 strings.new_connection_hint(),
                 true,
                 |shell, window, cx| open_connection_dialog(shell.hub.clone(), None, window, cx),
+            ))
+            .child(tool(
+                &shell,
+                "import-connections",
+                IconName::Download,
+                strings.import_connections(),
+                true,
+                |shell, window, cx| open_import_dialog(shell.hub.clone(), window, cx),
             ))
             .child(connect)
             .child(Separator::new().surface(Surface::Toolbar))

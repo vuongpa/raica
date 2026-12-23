@@ -1,6 +1,6 @@
 use raica_domain::{
-    CertificateFault, Environment, Error, PasswordHome, Refusal, RowEffect, SshFault, SslMode,
-    Transport, Uncounted, UrlFault, sql::Hazard,
+    CertificateFault, Environment, Error, ImportFault, ImportNote, PasswordHome, Refusal,
+    RowEffect, SkipReason, SshFault, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
 };
 
 use super::Strings;
@@ -1361,6 +1361,96 @@ impl Strings for Vietnamese {
             UrlFault::SeveralHosts => "Không hỗ trợ URL có nhiều host".into(),
             UrlFault::MissingPath => "URL sqlite không có đường dẫn file".into(),
         }
+    }
+
+    fn import_connections(&self) -> &'static str {
+        "Nhập kết nối"
+    }
+
+    fn import_short(&self) -> &'static str {
+        "Nhập"
+    }
+
+    fn import_count(&self, count: usize) -> String {
+        format!("Nhập {count}")
+    }
+
+    fn import_reading(&self) -> &'static str {
+        "Đang đọc…"
+    }
+
+    fn import_no_dbeaver(&self) -> &'static str {
+        "Không thấy workspace DBeaver. Chọn file data-sources.json"
+    }
+
+    fn import_no_pgpass(&self) -> &'static str {
+        "Không thấy file .pgpass. Chọn một file"
+    }
+
+    fn import_nothing(&self) -> &'static str {
+        "File này không có kết nối nào"
+    }
+
+    fn import_unreadable(&self, file: &str, detail: &str) -> String {
+        format!("Không đọc được {file}: {detail}")
+    }
+
+    fn import_fault(&self, file: &str, fault: &ImportFault) -> String {
+        match fault {
+            ImportFault::Unreadable(detail) => format!("{file} không phải JSON hợp lệ: {detail}"),
+            ImportFault::NotDataSources => format!("{file} không chứa kết nối DBeaver"),
+        }
+    }
+
+    fn import_note(&self, note: &ImportNote) -> String {
+        match note {
+            ImportNote::ClientCertificate => "Không hỗ trợ chứng chỉ client".into(),
+            ImportNote::StoredCertificate => {
+                "Chứng chỉ CA nằm trong DBeaver. Hãy chọn file CA".into()
+            }
+            ImportNote::Proxy => "Không nhập cấu hình proxy".into(),
+            ImportNote::SshPassword => "Không hỗ trợ mật khẩu SSH. Dùng khoá hoặc ssh-agent".into(),
+            ImportNote::JumpHosts => "Khai jump host bằng ProxyJump trong ~/.ssh/config".into(),
+            ImportNote::MissingNetworkProfile(name) => {
+                format!("File thiếu network profile {name}, nên không có tunnel và SSL của nó")
+            }
+        }
+    }
+
+    fn import_skipped(&self, name: &str, reason: &SkipReason) -> String {
+        let why = match reason {
+            SkipReason::Database(kind) => format!("chưa hỗ trợ {kind}"),
+            SkipReason::Url(fault) => self.url_fault(fault),
+            SkipReason::Ssh(fault) => self.draft_error(DraftError::Ssh(*fault)).into(),
+            SkipReason::AnyHost => "dòng dành cho mọi host không chỉ ra máy chủ nào".into(),
+        };
+        format!("Không nhập {name}: {why}")
+    }
+
+    fn import_already_saved(&self) -> &'static str {
+        "Đã có sẵn"
+    }
+
+    fn import_user(&self) -> &'static str {
+        "User khi còn thiếu"
+    }
+
+    fn import_passwords(&self) -> &'static str {
+        "Nhập cả mật khẩu"
+    }
+
+    fn import_dbeaver_passwords(&self) -> &'static str {
+        "Không đọc mật khẩu đã lưu trong DBeaver. Điền sau khi nhập"
+    }
+
+    fn import_untyped(&self, count: usize) -> String {
+        format!("Số kết nối đã tick còn thiếu loại: {count}")
+    }
+
+    fn import_local_message(&self, names: &str) -> String {
+        format!(
+            "Đánh dấu Local nhưng không nằm trên máy này: {names}. Lệnh ghi vào đó không được cảnh báo hay bảo vệ."
+        )
     }
 
     fn draft_error(&self, error: DraftError) -> &'static str {
