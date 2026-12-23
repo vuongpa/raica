@@ -474,6 +474,20 @@ fn postgres_tries_writes_before_committing_them() {
 }
 
 #[test]
+fn postgres_code_after_a_carriage_return_is_guarded() {
+    let bench = Bench::new(Engine::Postgres);
+    for hidden in [
+        "-- note\rdelete from {s}.child",
+        "with one as (select 1) --\r, two as (delete from {s}.child returning 1)\nselect * from one",
+    ] {
+        let statement = bench.sql(hidden);
+        let error = block_on(bench.prod.execute(None, &statement, 10)).unwrap_err();
+        assert_eq!(error, Error::Refused(Refusal::NeedsSafeRun), "{hidden:?}");
+    }
+    assert_eq!(bench.children(), 3);
+}
+
+#[test]
 fn mysql_tries_writes_before_committing_them() {
     let bench = Bench::new(Engine::Mysql);
     everything(&bench, "select sleep(20)");

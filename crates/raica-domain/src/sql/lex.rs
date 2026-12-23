@@ -72,7 +72,11 @@ impl<'a> Lexer<'a> {
     fn comment(&mut self) -> bool {
         let rest = self.rest();
         if self.starts_line_comment(rest) {
-            self.position += rest.find('\n').unwrap_or(rest.len());
+            let end = match self.engine {
+                Engine::Postgres => rest.find(['\n', '\r']),
+                Engine::Mysql | Engine::Sqlite => rest.find('\n'),
+            };
+            self.position += end.unwrap_or(rest.len());
         } else if self.engine == Engine::Mysql && rest.starts_with("/*!") {
             let digits = rest[3..].chars().take_while(char::is_ascii_digit).count();
             self.position += 3 + digits;

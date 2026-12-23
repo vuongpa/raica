@@ -350,6 +350,14 @@ mod tests {
     }
 
     #[test]
+    fn a_carriage_return_ends_a_postgres_line_comment_only() {
+        let statement = "-- note\rdelete from t";
+        check(Risk::Destructive, Engine::Postgres, &[statement]);
+        check(Risk::Read, Engine::Mysql, &[statement]);
+        check(Risk::Read, Engine::Sqlite, &[statement]);
+    }
+
+    #[test]
     fn destructive() {
         check(
             Risk::Destructive,
