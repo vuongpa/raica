@@ -152,6 +152,10 @@ impl Connector for PostgresConnector {
             tls::rejection(&failed, &self.host).unwrap_or_else(|| error::connection(failed))
         })?;
         tokio::spawn(connection);
+        client
+            .batch_execute("SET standard_conforming_strings = on")
+            .await
+            .map_err(error::connection)?;
         let interrupter = Arc::new(PostgresInterrupter {
             token: client.cancel_token(),
             tls,

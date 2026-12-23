@@ -489,6 +489,33 @@ fn switching_mode_or_read_only_commits_nothing_the_user_did_not() {
 }
 
 #[test]
+fn postgres_reads_quotes_the_way_the_guard_does_whatever_the_server_default() {
+    let bench = Bench::new(Engine::Postgres);
+    let role = &bench.schema;
+    for statement in [
+        "create role {s} login superuser password 'raica'",
+        "alter role {s} set standard_conforming_strings = off",
+    ] {
+        exec(&bench.plain, &bench.sql(statement));
+    }
+    let prod = connect(
+        &ConnectionProfile {
+            user: role.clone(),
+            environment: Environment::Prod,
+            ..bench.profile.clone()
+        },
+        bench.password,
+    )
+    .unwrap();
+    let statement = bench.sql("select 'a\\' ; '; delete from {s}.child; --'");
+    let _ = block_on(prod.execute(None, &statement, 10));
+    let left = bench.children();
+    drop(prod);
+    exec(&bench.plain, &bench.sql("drop role {s}"));
+    assert_eq!(left, 3);
+}
+
+#[test]
 fn postgres_tries_writes_before_committing_them() {
     let bench = Bench::new(Engine::Postgres);
     everything(&bench, "select pg_sleep(20)");
