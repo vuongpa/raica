@@ -116,6 +116,38 @@ pub trait ProfileStore: Send + Sync {
     fn password_home(&self) -> Result<PasswordHome>;
 }
 
+pub fn duplicate_connection(
+    store: &dyn ProfileStore,
+    source: &ConnectionProfile,
+    name: String,
+) -> Result<()> {
+    let password = if source.ask_password {
+        None
+    } else {
+        store.password(source.id)?
+    };
+    let copy = ConnectionProfile {
+        id: ConnectionId::new(),
+        name,
+        ..source.clone()
+    };
+    store.save(
+        &copy,
+        &password.map_or(PasswordUpdate::Keep, PasswordUpdate::Set),
+    )
+}
+
+pub fn unused_name(wanted: String, taken: &[ConnectionProfile]) -> String {
+    let used = |name: &str| taken.iter().any(|profile| profile.name == name);
+    if !used(&wanted) {
+        return wanted;
+    }
+    let numbered = (2..)
+        .map(|number| format!("{wanted} {number}"))
+        .find(|name| !used(name));
+    numbered.unwrap_or(wanted)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoryEntry {
     pub connection: ConnectionId,

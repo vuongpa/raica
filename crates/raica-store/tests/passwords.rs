@@ -8,6 +8,7 @@ use std::{
 
 use raica_domain::{
     ConnectionId, ConnectionProfile, Error, PasswordHome, PasswordUpdate, ProfileStore, Refusal,
+    duplicate_connection, unused_name,
 };
 use raica_store::{FileStore, Keyring, KeyringError};
 
@@ -312,4 +313,44 @@ fn a_password_deleted_while_the_keyring_was_locked_is_removed_later() {
         .change(|inside| inside.state = State::Working);
     scratch.launch().settle_passwords().unwrap();
     assert!(scratch.keyring.passwords().is_empty());
+}
+
+fn shop() -> ConnectionProfile {
+    ConnectionProfile {
+        name: "shop".into(),
+        host: "db.example.com".into(),
+        user: "app".into(),
+        ..ConnectionProfile::default()
+    }
+}
+
+#[test]
+fn a_duplicate_keeps_the_settings_and_the_password_under_its_own_id() {
+    let scratch = Scratch::new();
+    let store = scratch.launch();
+    let original = shop();
+    store.save(&original, &set("s3cret")).unwrap();
+    let name = unused_name("shop copy".into(), &store.profiles().unwrap());
+    duplicate_connection(&store, &original, name).unwrap();
+    let saved = store.profiles().unwrap();
+    let copy = saved.iter().find(|found| found.id != original.id).unwrap();
+    assert_eq!(copy.name, "shop copy");
+    assert_eq!(copy.host, original.host);
+    assert_eq!(password(&store, copy.id).as_deref(), Some("s3cret"));
+    assert_eq!(password(&store, original.id).as_deref(), Some("s3cret"));
+    assert_eq!(scratch.keyring.passwords(), ["s3cret", "s3cret"]);
+    assert_eq!(unused_name("shop copy".into(), &saved), "shop copy 2");
+}
+
+#[test]
+fn a_connection_whose_password_cannot_be_read_is_not_duplicated() {
+    let scratch = Scratch::new();
+    let store = scratch.launch();
+    let original = shop();
+    store.save(&original, &set("s3cret")).unwrap();
+    scratch
+        .keyring
+        .change(|inside| inside.state = State::Locked);
+    locked(duplicate_connection(&store, &original, "shop copy".into()));
+    assert_eq!(store.profiles().unwrap().len(), 1);
 }

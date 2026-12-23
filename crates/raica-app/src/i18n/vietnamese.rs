@@ -1363,6 +1363,14 @@ impl Strings for Vietnamese {
         }
     }
 
+    fn duplicate(&self) -> &'static str {
+        "Nhân bản"
+    }
+
+    fn duplicate_of(&self, name: &str) -> String {
+        format!("{name} (bản sao)")
+    }
+
     fn import_connections(&self) -> &'static str {
         "Nhập kết nối"
     }

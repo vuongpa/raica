@@ -233,6 +233,8 @@ pub trait Strings: Sync {
     fn url_applied(&self) -> &'static str;
     fn url_not_applied(&self, parameters: &str) -> String;
     fn url_fault(&self, fault: &UrlFault) -> String;
+    fn duplicate(&self) -> &'static str;
+    fn duplicate_of(&self, name: &str) -> String;
     fn import_connections(&self) -> &'static str;
     fn import_short(&self) -> &'static str;
     fn import_count(&self, count: usize) -> String;

@@ -10,6 +10,7 @@ use gpui::{App, Context, EventEmitter, Task};
 use raica_domain::{
     CommitMode, ConnectionId, ConnectionProfile, Engine, Error, HistoryEntry, PasswordHome,
     PasswordUpdate, Refusal, Result, Session, SessionState, TableRef, TableStructure, Transport,
+    duplicate_connection, unused_name,
 };
 
 use crate::{connections::Catalog, services::Services};
@@ -618,6 +619,29 @@ impl ConnectionHub {
                 reload.await;
             }
             written
+        })
+    }
+
+    pub fn duplicate_profile(
+        &mut self,
+        id: ConnectionId,
+        wanted: String,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<()>> {
+        let Some(source) = self.profile(id).cloned() else {
+            return Task::ready(Ok(()));
+        };
+        let name = unused_name(wanted, &self.profiles);
+        let store = self.services.profiles.clone();
+        let write = cx
+            .background_executor()
+            .spawn(async move { duplicate_connection(store.as_ref(), &source, name) });
+        cx.spawn(async move |this, cx| {
+            write.await?;
+            if let Ok(reload) = this.update(cx, |hub, cx| hub.reload(cx)) {
+                reload.await;
+            }
+            Ok(())
         })
     }
 

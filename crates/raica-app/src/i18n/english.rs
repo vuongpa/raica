@@ -1282,6 +1282,14 @@ impl Strings for English {
         }
     }
 
+    fn duplicate(&self) -> &'static str {
+        "Duplicate"
+    }
+
+    fn duplicate_of(&self, name: &str) -> String {
+        format!("{name} copy")
+    }
+
     fn import_connections(&self) -> &'static str {
         "Import connections"
     }

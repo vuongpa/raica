@@ -88,6 +88,7 @@ An `ssh` left behind by a killed app is closed at the next launch. This was chec
 | Moving from the old file loses no password, even if the keyring fails halfway | `a_migration_that_fails_midway_loses_no_password`, `the_old_file_is_backed_up_and_the_backup_goes_on_a_later_launch`, `the_backup_stays_while_the_keyring_cannot_give_it_back` |
 | A locked keyring gets nothing written to a file and nothing overwritten | `a_locked_keyring_gets_nothing_written_to_a_file_and_nothing_overwritten`, `a_machine_that_used_its_keyring_does_not_fall_back_to_a_file` |
 | Without a keyring the password file is readable only by your account | `without_a_keyring_passwords_stay_in_a_private_file` |
+| A duplicate gets its own copy of the password, or is not made when the password cannot be read | `a_duplicate_keeps_the_settings_and_the_password_under_its_own_id`, `a_connection_whose_password_cannot_be_read_is_not_duplicated` |
 | Deleting a connection deletes its password | `saves_updates_and_deletes_profiles_with_private_secrets`, `a_password_deleted_while_the_keyring_was_locked_is_removed_later` |
 | Settings from a newer version are not overwritten; older ones are backed up before upgrading | `refuses_to_touch_files_written_by_a_newer_version`, `backs_up_files_of_an_older_version_before_upgrading_them` |
 

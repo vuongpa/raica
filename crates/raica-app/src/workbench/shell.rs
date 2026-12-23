@@ -593,6 +593,7 @@ impl Workbench {
                 let profile = self.hub.read(cx).profile(*connection).cloned();
                 open_connection_dialog(self.hub.clone(), profile, window, cx);
             }
+            NavigatorEvent::Duplicate(connection) => self.duplicate(*connection, window, cx),
             NavigatorEvent::Delete(connection) => self.confirm_delete(*connection, window, cx),
             NavigatorEvent::Disconnect(connection) => self.disconnect(*connection, window, cx),
         }
@@ -715,6 +716,23 @@ impl Workbench {
                 })
             },
         );
+    }
+
+    fn duplicate(&mut self, connection: ConnectionId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(profile) = self.hub.read(cx).profile(connection) else {
+            return;
+        };
+        let wanted = tr(cx).duplicate_of(&profile.name);
+        let duplicate = self
+            .hub
+            .update(cx, |hub, cx| hub.duplicate_profile(connection, wanted, cx));
+        cx.spawn_in(window, async move |_, cx| {
+            if let Err(error) = duplicate.await {
+                cx.update(|window, cx| window.toast(Toast::error(tr(cx).error(&error)), cx))
+                    .ok();
+            }
+        })
+        .detach();
     }
 
     fn delete_connection(

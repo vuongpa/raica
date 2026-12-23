@@ -45,6 +45,7 @@ pub enum NavigatorEvent {
     RecentScript(ConnectionId, String),
     ScriptPicker(ConnectionId, String),
     Edit(ConnectionId),
+    Duplicate(ConnectionId),
     Delete(ConnectionId),
     Disconnect(ConnectionId),
 }
@@ -56,6 +57,7 @@ enum Command {
     Disconnect,
     Refresh,
     Edit,
+    Duplicate,
     Delete,
     NewScript,
     RecentScript,
@@ -301,6 +303,7 @@ impl NavigatorPanel {
                 })
             }
             Command::Edit => cx.emit(NavigatorEvent::Edit(connection)),
+            Command::Duplicate => cx.emit(NavigatorEvent::Duplicate(connection)),
             Command::Delete => cx.emit(NavigatorEvent::Delete(connection)),
             Command::NewScript => cx.emit(NavigatorEvent::NewScript(connection, database)),
             Command::RecentScript => cx.emit(NavigatorEvent::RecentScript(connection, database)),
@@ -413,6 +416,7 @@ fn context_menu(
                         .icon(IconName::Edit)
                         .shortcut("F4"),
                 )
+                .item(entry(strings.duplicate(), Command::Duplicate).icon(IconName::Plus))
                 .item(if open {
                     entry(strings.disconnect(), Command::Disconnect).icon(IconName::Unplug)
                 } else {
