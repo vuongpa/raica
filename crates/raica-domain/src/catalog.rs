@@ -15,6 +15,24 @@ pub enum TableKind {
     MaterializedView,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ObjectKind {
+    Function,
+    Procedure,
+    Sequence,
+    Trigger,
+    Type,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SchemaObject {
+    pub kind: ObjectKind,
+    pub schema: String,
+    pub name: String,
+    pub detail: Option<String>,
+    pub oid: Option<u32>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TableSummary {
     pub table: TableRef,

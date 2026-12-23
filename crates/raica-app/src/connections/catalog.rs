@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use raica_domain::{Error, TableRef, TableStructure, TableSummary};
+use raica_domain::{Error, SchemaObject, TableRef, TableStructure, TableSummary};
 
 #[derive(Default)]
 pub struct Catalog {
@@ -8,6 +8,7 @@ pub struct Catalog {
     pub schemas: Vec<String>,
     pub tables: BTreeMap<String, Vec<TableSummary>>,
     pub structures: HashMap<TableRef, TableStructure>,
+    pub objects: BTreeMap<String, Vec<SchemaObject>>,
     pub loading: bool,
     pub error: Option<Error>,
 }

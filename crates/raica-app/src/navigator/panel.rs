@@ -5,7 +5,7 @@ use gpui::{
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, WeakEntity,
     Window, div,
 };
-use raica_domain::{ConnectionId, Engine, TableKind, TableRef, sql::TemplateKind};
+use raica_domain::{ConnectionId, Engine, SchemaObject, TableKind, TableRef, sql::TemplateKind};
 use raica_ui::{
     IconName, InputEvent, InputState, Menu, MenuItem, Panel, TextField, TreeEvent, TreeView,
     theme::{Surface, size},
@@ -40,6 +40,11 @@ pub enum NavigatorEvent {
         table: TableRef,
         template: Option<TemplateKind>,
     },
+    Definition {
+        connection: ConnectionId,
+        database: String,
+        object: SchemaObject,
+    },
     Selected(ConnectionId),
     NewScript(ConnectionId, String),
     RecentScript(ConnectionId, String),
@@ -64,6 +69,7 @@ enum Command {
     ScriptPicker,
     ViewObject,
     ViewData,
+    ViewDefinition,
     Export(Format),
     Generate(Option<TemplateKind>),
     CopyName,
@@ -260,6 +266,7 @@ impl NavigatorPanel {
         match self.model.node(&id) {
             Some(NodeRef::Connection(_)) => self.run(Command::Edit, &id, cx),
             Some(NodeRef::Table { .. }) => self.run(Command::ViewObject, &id, cx),
+            Some(NodeRef::Object { .. }) => self.run(Command::ViewDefinition, &id, cx),
             _ => {}
         }
     }
@@ -278,6 +285,7 @@ impl NavigatorPanel {
         let database = node.database();
         let command = match (command, &node) {
             (Command::Activate, NodeRef::Table { .. }) => Command::ViewObject,
+            (Command::Activate, NodeRef::Object { .. }) => Command::ViewDefinition,
             _ => command,
         };
         match command {
@@ -319,6 +327,15 @@ impl NavigatorPanel {
                     });
                 }
             }
+            Command::ViewDefinition => {
+                if let NodeRef::Object { object, .. } = node {
+                    cx.emit(NavigatorEvent::Definition {
+                        connection,
+                        database,
+                        object,
+                    });
+                }
+            }
             Command::Export(format) => {
                 if let NodeRef::Table { summary, .. } = node {
                     cx.emit(NavigatorEvent::Export {
@@ -347,6 +364,13 @@ impl NavigatorPanel {
                             Some(format!("{}.{}", summary.table.schema, summary.table.name))
                         } else {
                             Some(summary.table.name)
+                        }
+                    }
+                    NodeRef::Object { object, .. } => {
+                        if matches!(command, Command::CopyFullName) {
+                            Some(format!("{}.{}", object.schema, object.name))
+                        } else {
+                            Some(object.name)
                         }
                     }
                     NodeRef::Schema { schema, .. } => Some(schema),
@@ -466,6 +490,13 @@ fn context_menu(
         NodeRef::Databases(_) | NodeRef::Schemas { .. } | NodeRef::Folder { .. } => {
             menu.item(refresh)
         }
+        NodeRef::Object { .. } => menu
+            .item(entry(strings.view_definition(), Command::ViewDefinition).shortcut("F4"))
+            .separator()
+            .item(entry(strings.copy(), Command::CopyName).icon(IconName::Copy))
+            .item(entry(strings.copy_full_name(), Command::CopyFullName))
+            .separator()
+            .item(refresh),
         NodeRef::Column { .. } => {
             menu.item(entry(strings.copy_name(), Command::CopyName).icon(IconName::Copy))
         }

@@ -1,7 +1,10 @@
 use std::collections::{HashMap, HashSet};
 
 use gpui::SharedString;
-use raica_domain::{ConnectionId, ConnectionProfile, Engine, TableKind, TableRef, TableSummary};
+use raica_domain::{
+    ConnectionId, ConnectionProfile, Engine, ObjectKind, SchemaObject, TableKind, TableRef,
+    TableSummary,
+};
 use raica_ui::{IconName, TreeNode, theme::Tone};
 
 use crate::{
@@ -40,6 +43,11 @@ pub enum NodeRef {
         connection: ConnectionId,
         name: String,
     },
+    Object {
+        connection: ConnectionId,
+        database: String,
+        object: SchemaObject,
+    },
     Note(ConnectionId, String),
 }
 
@@ -52,7 +60,8 @@ impl NodeRef {
             | NodeRef::Schema { connection, .. }
             | NodeRef::Folder { connection, .. }
             | NodeRef::Table { connection, .. }
-            | NodeRef::Column { connection, .. } => *connection,
+            | NodeRef::Column { connection, .. }
+            | NodeRef::Object { connection, .. } => *connection,
         }
     }
 
@@ -62,7 +71,8 @@ impl NodeRef {
             | NodeRef::Schemas { database, .. }
             | NodeRef::Schema { database, .. }
             | NodeRef::Folder { database, .. }
-            | NodeRef::Table { database, .. } => database.clone(),
+            | NodeRef::Table { database, .. }
+            | NodeRef::Object { database, .. } => database.clone(),
             _ => String::new(),
         }
     }
@@ -453,7 +463,7 @@ impl NavigatorModel {
         else {
             return Vec::new();
         };
-        [
+        let mut folders: Vec<TreeNode> = [
             (
                 TableKind::Table,
                 scope.strings.tables_folder(),
@@ -494,7 +504,121 @@ impl NavigatorModel {
                 leaves,
             ))
         })
+        .collect();
+        folders.extend(self.object_folders(scope, key, database, schema));
+        folders
+    }
+
+    fn object_folders(
+        &mut self,
+        scope: &Scope,
+        key: &SessionKey,
+        database: &str,
+        schema: &str,
+    ) -> Vec<TreeNode> {
+        let id = scope.profile.id;
+        let Some(objects) = scope
+            .hub
+            .catalog(key)
+            .and_then(|catalog| catalog.objects.get(schema))
+        else {
+            return Vec::new();
+        };
+        let strings = scope.strings;
+        [
+            (
+                "functions",
+                &[ObjectKind::Function, ObjectKind::Procedure][..],
+                strings.functions_folder(),
+                IconName::Function,
+            ),
+            (
+                "sequences",
+                &[ObjectKind::Sequence][..],
+                strings.sequences_folder(),
+                IconName::Hash,
+            ),
+            (
+                "triggers",
+                &[ObjectKind::Trigger][..],
+                strings.triggers_folder(),
+                IconName::Zap,
+            ),
+            (
+                "types",
+                &[ObjectKind::Type][..],
+                strings.types_folder(),
+                IconName::Braces,
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(slot, kinds, label, icon)| {
+            let leaves: Vec<TreeNode> = objects
+                .iter()
+                .filter(|object| {
+                    kinds.contains(&object.kind)
+                        && object.name.to_lowercase().contains(scope.needle)
+                })
+                .map(|object| self.object(id, database, object, icon))
+                .collect();
+            if leaves.is_empty() {
+                return None;
+            }
+            Some(self.branch(
+                scope,
+                join(&["o", &id.0.to_string(), database, schema, slot]),
+                label,
+                IconName::Folder,
+                NodeRef::Folder {
+                    connection: id,
+                    database: database.to_string(),
+                },
+                leaves,
+            ))
+        })
         .collect()
+    }
+
+    fn object(
+        &mut self,
+        id: ConnectionId,
+        database: &str,
+        object: &SchemaObject,
+        icon: IconName,
+    ) -> TreeNode {
+        let extra = object.detail.as_deref().unwrap_or_default();
+        let node_id = join(&[
+            "O",
+            &id.0.to_string(),
+            database,
+            &object.schema,
+            &format!("{:?}", object.kind),
+            &object.name,
+            extra,
+        ]);
+        self.register(
+            &node_id,
+            NodeRef::Object {
+                connection: id,
+                database: database.to_string(),
+                object: object.clone(),
+            },
+        );
+        let detail = match object.kind {
+            ObjectKind::Function => object.detail.as_ref().map(|args| format!("({args})")),
+            ObjectKind::Procedure => Some(match &object.detail {
+                Some(args) => format!("procedure ({args})"),
+                None => "procedure".to_string(),
+            }),
+            _ => object.detail.clone(),
+        };
+        let node = TreeNode::new(node_id, object.name.clone())
+            .icon(icon)
+            .opens();
+        match detail {
+            Some(detail) => node.detail(detail),
+            None => node,
+        }
     }
 
     fn table(

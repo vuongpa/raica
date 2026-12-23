@@ -4,7 +4,7 @@ use std::{sync::Arc, thread, time::Duration};
 
 use raica_domain::{
     Cell, ColumnKind, CommitMode, ConnectionId, ConnectionProfile, ConstraintKind, Engine, Error,
-    ErrorAt, Outcome, Refusal, RowChange, Session, SslMode, TransactionState,
+    ErrorAt, ObjectKind, Outcome, Refusal, RowChange, Session, SslMode, TransactionState,
 };
 use support::*;
 
@@ -50,6 +50,40 @@ impl Drop for Fixture {
         let cleaner = connect(&profile(), PASSWORD).unwrap();
         exec(&cleaner, &format!("drop database {}", self.schema));
     }
+}
+
+#[test]
+fn catalog_lists_functions_procedures_and_triggers() {
+    let fixture = Fixture::new();
+    let schema = &fixture.schema;
+    for statement in [
+        format!("create function {schema}.one() returns int deterministic no sql return 1"),
+        format!("create procedure {schema}.tidy() select 1"),
+        format!(
+            "create trigger {schema}.parent_touch before update on {schema}.parent for each row set new.name = new.name"
+        ),
+    ] {
+        exec(&fixture.session, &statement);
+    }
+
+    let found = objects(&fixture.session, schema);
+    let listed: Vec<_> = found
+        .iter()
+        .map(|object| (object.kind, object.name.as_str(), object.detail.as_deref()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (ObjectKind::Function, "one", None),
+            (ObjectKind::Trigger, "parent_touch", Some("parent")),
+            (ObjectKind::Procedure, "tidy", None),
+        ]
+    );
+
+    let text = |name: &str| definition(&fixture.session, &found, name);
+    assert!(text("one").contains("FUNCTION `one`"));
+    assert!(text("parent_touch").contains("set new.name = new.name"));
+    assert!(text("tidy").contains("PROCEDURE `tidy`"));
 }
 
 #[test]

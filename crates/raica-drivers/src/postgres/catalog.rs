@@ -1,6 +1,6 @@
 use raica_domain::{
-    ColumnDetail, Constraint, ConstraintKind, Engine, ForeignKey, IndexInfo, Reference, TableKind,
-    TableRef, TableStructure, TableSummary,
+    ColumnDetail, Constraint, ConstraintKind, Engine, ForeignKey, IndexInfo, ObjectKind, Reference,
+    SchemaObject, TableKind, TableRef, TableStructure, TableSummary,
     sql::{qualified_name, quote_identifier},
 };
 use tokio_postgres::{Client, Error};
@@ -89,6 +89,115 @@ SELECT datname::text FROM pg_catalog.pg_database
 WHERE datname = current_database()
   OR ($1 AND datallowconn AND NOT datistemplate AND pg_catalog.has_database_privilege(oid, 'CONNECT'))
 ORDER BY datname <> current_database(), datname";
+
+const OBJECTS: &str = "
+SELECT kind, oid, name, detail FROM (
+  SELECT CASE p.prokind WHEN 'p' THEN 'p' ELSE 'f' END AS kind, p.oid, p.proname::text AS name,
+    pg_catalog.pg_get_function_identity_arguments(p.oid) AS detail
+  FROM pg_catalog.pg_proc p
+  JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = $1 AND p.prokind <> 'a' AND NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_depend d
+    WHERE d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass AND d.objid = p.oid AND d.deptype = 'i')
+  UNION ALL
+  SELECT 's', c.oid, c.relname::text, NULL
+  FROM pg_catalog.pg_class c
+  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = $1 AND c.relkind = 'S'
+  UNION ALL
+  SELECT 't', t.oid, t.tgname::text, c.relname::text
+  FROM pg_catalog.pg_trigger t
+  JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = $1 AND NOT t.tgisinternal
+  UNION ALL
+  SELECT 'y', t.oid, t.typname::text,
+    CASE t.typtype WHEN 'e' THEN 'enum' WHEN 'd' THEN 'domain' WHEN 'r' THEN 'range' ELSE 'composite' END
+  FROM pg_catalog.pg_type t
+  JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+  LEFT JOIN pg_catalog.pg_class c ON c.oid = t.typrelid
+  WHERE n.nspname = $1 AND (t.typtype IN ('e', 'd', 'r') OR (t.typtype = 'c' AND c.relkind = 'c'))
+) AS object
+ORDER BY name, detail";
+
+const ROUTINE_DEFINITION: &str = "SELECT pg_catalog.pg_get_functiondef($1)";
+
+const TRIGGER_DEFINITION: &str = "SELECT pg_catalog.pg_get_triggerdef($1, true)";
+
+const SEQUENCE_DEFINITION: &str = "
+SELECT pg_catalog.format(
+  'CREATE SEQUENCE %I.%I AS %s INCREMENT BY %s MINVALUE %s MAXVALUE %s START WITH %s CACHE %s%s',
+  n.nspname, c.relname, pg_catalog.format_type(s.seqtypid, NULL), s.seqincrement, s.seqmin,
+  s.seqmax, s.seqstart, s.seqcache, CASE WHEN s.seqcycle THEN ' CYCLE' ELSE '' END)
+FROM pg_catalog.pg_sequence s
+JOIN pg_catalog.pg_class c ON c.oid = s.seqrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE s.seqrelid = $1";
+
+const TYPE_DEFINITION: &str = "
+SELECT CASE t.typtype
+  WHEN 'e' THEN pg_catalog.format('CREATE TYPE %I.%I AS ENUM (%s)', n.nspname, t.typname,
+    (SELECT pg_catalog.string_agg(pg_catalog.quote_literal(e.enumlabel), ', ' ORDER BY e.enumsortorder)
+     FROM pg_catalog.pg_enum e WHERE e.enumtypid = t.oid))
+  WHEN 'd' THEN pg_catalog.concat(
+    pg_catalog.format('CREATE DOMAIN %I.%I AS %s', n.nspname, t.typname,
+      pg_catalog.format_type(t.typbasetype, t.typtypmod)),
+    CASE WHEN t.typnotnull THEN ' NOT NULL' END,
+    ' DEFAULT ' || t.typdefault,
+    (SELECT pg_catalog.string_agg(pg_catalog.format(' CONSTRAINT %I %s', k.conname,
+       pg_catalog.pg_get_constraintdef(k.oid, true)), '' ORDER BY k.conname)
+     FROM pg_catalog.pg_constraint k WHERE k.contypid = t.oid AND k.contype = 'c'))
+  WHEN 'r' THEN pg_catalog.format('CREATE TYPE %I.%I AS RANGE (SUBTYPE = %s)', n.nspname, t.typname,
+    (SELECT pg_catalog.format_type(r.rngsubtype, NULL) FROM pg_catalog.pg_range r WHERE r.rngtypid = t.oid))
+  ELSE pg_catalog.format('CREATE TYPE %I.%I AS (%s)', n.nspname, t.typname,
+    (SELECT pg_catalog.string_agg(pg_catalog.format('%I %s', a.attname,
+       pg_catalog.format_type(a.atttypid, a.atttypmod)), ', ' ORDER BY a.attnum)
+     FROM pg_catalog.pg_attribute a WHERE a.attrelid = t.typrelid AND a.attnum > 0 AND NOT a.attisdropped))
+END
+FROM pg_catalog.pg_type t
+JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+WHERE t.oid = $1";
+
+pub(super) async fn objects(client: &Client, schema: &str) -> Result<Vec<SchemaObject>, Error> {
+    let rows = client.query(OBJECTS, &[&schema]).await?;
+    rows.iter()
+        .map(|row| {
+            let kind = match row.try_get::<_, String>(0)?.as_str() {
+                "f" => ObjectKind::Function,
+                "p" => ObjectKind::Procedure,
+                "s" => ObjectKind::Sequence,
+                "t" => ObjectKind::Trigger,
+                _ => ObjectKind::Type,
+            };
+            Ok(SchemaObject {
+                kind,
+                schema: schema.to_string(),
+                oid: Some(row.try_get(1)?),
+                name: row.try_get(2)?,
+                detail: row.try_get(3)?,
+            })
+        })
+        .collect()
+}
+
+pub(super) async fn definition(
+    client: &Client,
+    object: &SchemaObject,
+) -> Result<Option<String>, Error> {
+    let Some(oid) = object.oid else {
+        return Ok(None);
+    };
+    let sql = match object.kind {
+        ObjectKind::Function | ObjectKind::Procedure => ROUTINE_DEFINITION,
+        ObjectKind::Sequence => SEQUENCE_DEFINITION,
+        ObjectKind::Trigger => TRIGGER_DEFINITION,
+        ObjectKind::Type => TYPE_DEFINITION,
+    };
+    match client.query_opt(sql, &[&oid]).await? {
+        Some(row) => row.try_get(0),
+        None => Ok(None),
+    }
+}
 
 pub(super) async fn databases(client: &Client, show_all: bool) -> Result<Vec<String>, Error> {
     let rows = client.query(DATABASES, &[&show_all]).await?;

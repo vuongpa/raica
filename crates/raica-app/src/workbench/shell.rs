@@ -9,8 +9,8 @@ use gpui::{
     Task, Window, WindowAppearance, div,
 };
 use raica_domain::{
-    ConnectionId, HistoryEntry, IDLE_WARNING, Language, SavedTab, ScriptId, TableKind, TableRef,
-    ThemeChoice, Workspace,
+    ConnectionId, HistoryEntry, IDLE_WARNING, Language, SavedTab, SchemaObject, ScriptId,
+    TableKind, TableRef, ThemeChoice, Workspace,
     sql::{TemplateKind, statement_template},
 };
 use raica_ui::{
@@ -635,6 +635,11 @@ impl Workbench {
                 window,
                 cx,
             ),
+            NavigatorEvent::Definition {
+                connection,
+                database,
+                object,
+            } => self.definition((*connection, database.clone()), object.clone(), window, cx),
             NavigatorEvent::Selected(connection) => {
                 self.selected = Some(*connection);
                 cx.notify();
@@ -709,6 +714,30 @@ impl Workbench {
                         None => window.toast(Toast::warning(tr(cx).no_ddl()), cx),
                     }
                 }
+                Err(error) => window.toast(Toast::error(tr(cx).error(&error)), cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn definition(
+        &mut self,
+        (connection, database): (ConnectionId, String),
+        object: SchemaObject,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = self.hub.read(cx).key(connection, &database);
+        let name = object.name.clone();
+        let definition = self
+            .hub
+            .update(cx, |hub, cx| hub.definition(&key, object, cx));
+        cx.spawn_in(window, async move |_, cx| {
+            let definition = definition.await;
+            cx.update(|window, cx| match definition {
+                Ok(Some(sql)) => dialogs::show_sql(name, vec![sql], window, cx),
+                Ok(None) => window.toast(Toast::warning(tr(cx).no_definition()), cx),
                 Err(error) => window.toast(Toast::error(tr(cx).error(&error)), cx),
             })
             .ok();

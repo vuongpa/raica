@@ -12,7 +12,8 @@ use mysql_async::{
 };
 use raica_domain::{
     ConnectionProfile, Driver, Engine, Error, ErrorAt, NoUndo, Outcome, Result, Reversed, RowSink,
-    Session, SslMode, TableRef, TableStructure, TableSummary, Transport, UndoColumn, UndoTable,
+    SchemaObject, Session, SslMode, TableRef, TableStructure, TableSummary, Transport, UndoColumn,
+    UndoTable,
     sql::{Risk, WriteTarget, quote_identifier, risk_of, statements, text_literal},
 };
 
@@ -348,6 +349,18 @@ impl Link for MysqlLink {
                     table.schema, table.name
                 ))
             })
+    }
+
+    async fn objects(&mut self, schema: &str) -> Result<Vec<SchemaObject>> {
+        catalog::objects(&mut self.connection, schema)
+            .await
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn definition(&mut self, object: &SchemaObject) -> Result<Option<String>> {
+        catalog::definition(&mut self.connection, object)
+            .await
+            .map_err(|error| self.failure(error))
     }
 
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {

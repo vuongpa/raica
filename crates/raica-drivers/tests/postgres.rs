@@ -9,7 +9,7 @@ use std::{
 
 use raica_domain::{
     Cell, ColumnKind, CommitMode, ConnectionId, ConnectionProfile, ConstraintKind, Engine, Error,
-    ErrorAt, Outcome, PageRequest, Refusal, RowChange, Session, SslMode, TableKind,
+    ErrorAt, ObjectKind, Outcome, PageRequest, Refusal, RowChange, Session, SslMode, TableKind,
     TransactionState,
 };
 use support::*;
@@ -57,6 +57,62 @@ impl Drop for Fixture {
         let cleaner = connect(&profile(), PASSWORD).unwrap();
         exec(&cleaner, &format!("drop schema {} cascade", self.schema));
     }
+}
+
+#[test]
+fn catalog_lists_functions_sequences_triggers_and_types() {
+    let fixture = Fixture::new();
+    let schema = &fixture.schema;
+    for statement in [
+        format!("create function {schema}.pick(a int) returns int language sql as 'select a'"),
+        format!("create function {schema}.pick(a text) returns text language sql as 'select a'"),
+        format!("create procedure {schema}.tidy() language sql as 'select 1'"),
+        format!("create sequence {schema}.counter start 5 increment 2"),
+        format!(
+            "create function {schema}.touch() returns trigger language plpgsql as 'begin return new; end'"
+        ),
+        format!(
+            "create trigger parent_touch before update on {schema}.parent for each row execute function {schema}.touch()"
+        ),
+        format!("create type {schema}.mood as enum ('calm', 'it''s')"),
+        format!("create domain {schema}.positive as int not null default 1 check (value > 0)"),
+        format!("create type {schema}.pair as (a int, b text)"),
+        format!("create type {schema}.span as range (subtype = int4)"),
+    ] {
+        exec(&fixture.session, &statement);
+    }
+
+    let found = objects(&fixture.session, schema);
+    let listed: Vec<_> = found
+        .iter()
+        .map(|object| (object.kind, object.name.as_str(), object.detail.as_deref()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (ObjectKind::Sequence, "counter", None),
+            (ObjectKind::Type, "mood", Some("enum")),
+            (ObjectKind::Type, "pair", Some("composite")),
+            (ObjectKind::Trigger, "parent_touch", Some("parent")),
+            (ObjectKind::Function, "pick", Some("a integer")),
+            (ObjectKind::Function, "pick", Some("a text")),
+            (ObjectKind::Type, "positive", Some("domain")),
+            (ObjectKind::Type, "span", Some("range")),
+            (ObjectKind::Procedure, "tidy", Some("")),
+            (ObjectKind::Function, "touch", Some("")),
+        ]
+    );
+
+    let text = |name: &str| definition(&fixture.session, &found, name);
+    assert!(text("counter").contains("INCREMENT BY 2"));
+    assert!(text("counter").contains("START WITH 5"));
+    assert!(text("mood").ends_with("AS ENUM ('calm', 'it''s')"));
+    assert!(text("pair").ends_with("AS (a integer, b text)"));
+    assert!(text("parent_touch").starts_with("CREATE TRIGGER parent_touch"));
+    assert!(text("pick").contains("select a"));
+    assert!(text("positive").contains("NOT NULL DEFAULT 1 CONSTRAINT"));
+    assert!(text("span").ends_with("AS RANGE (SUBTYPE = integer)"));
+    assert!(text("tidy").contains("PROCEDURE"));
 }
 
 #[test]

@@ -6,8 +6,8 @@ use std::{
 use async_trait::async_trait;
 use raica_domain::{
     Catalog, CommitMode, ConnectionProfile, Engine, Error, Execution, Outcome, PageRequest,
-    Refusal, Result, ResultSet, RowChange, RowSink, SafeRun, Session, SessionState, TableRef,
-    TableStructure, TableSummary, TransactionControl, TransactionState, Transport, Work,
+    Refusal, Result, ResultSet, RowChange, RowSink, SafeRun, SchemaObject, Session, SessionState,
+    TableRef, TableStructure, TableSummary, TransactionControl, TransactionState, Transport, Work,
     sql::{
         Effect, Risk, Safety, can_rerun, count_query, page_query, risk_of, safety_of, statements,
         write_targets,
@@ -324,6 +324,30 @@ impl Catalog for ManagedSession {
             let mut lease = core.lease(ticket).await?;
             let shielded = lease.shield().await?;
             let result = lease.link()?.structure(&table).await;
+            lease.conclude(shielded, result).await
+        })
+        .await
+    }
+
+    async fn objects(&self, schema: &str) -> Result<Vec<SchemaObject>> {
+        let (core, ticket) = self.begin();
+        let schema = schema.to_string();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            let shielded = lease.shield().await?;
+            let result = lease.link()?.objects(&schema).await;
+            lease.conclude(shielded, result).await
+        })
+        .await
+    }
+
+    async fn definition(&self, object: &SchemaObject) -> Result<Option<String>> {
+        let (core, ticket) = self.begin();
+        let object = object.clone();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            let shielded = lease.shield().await?;
+            let result = lease.link()?.definition(&object).await;
             lease.conclude(shielded, result).await
         })
         .await

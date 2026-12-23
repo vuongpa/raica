@@ -438,6 +438,13 @@ pub trait Strings: Sync {
     fn explain_hint(&self) -> &'static str;
     fn nothing_to_explain(&self) -> &'static str;
     fn plan_title(&self) -> &'static str;
+
+    fn functions_folder(&self) -> &'static str;
+    fn sequences_folder(&self) -> &'static str;
+    fn triggers_folder(&self) -> &'static str;
+    fn types_folder(&self) -> &'static str;
+    fn view_definition(&self) -> &'static str;
+    fn no_definition(&self) -> &'static str;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {

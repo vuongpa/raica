@@ -9,8 +9,8 @@ use futures::{
 use gpui::{App, Context, EventEmitter, Task};
 use raica_domain::{
     CommitMode, ConnectionId, ConnectionProfile, Engine, Error, HistoryEntry, PasswordHome,
-    PasswordUpdate, Refusal, Result, Session, SessionState, TableRef, TableStructure, Transport,
-    UndoId, duplicate_connection, unused_name,
+    PasswordUpdate, Refusal, Result, SchemaObject, Session, SessionState, TableRef, TableStructure,
+    Transport, UndoId, duplicate_connection, unused_name,
 };
 
 use crate::{connections::Catalog, services::Services};
@@ -453,6 +453,7 @@ impl ConnectionHub {
                             catalog.databases = databases;
                             catalog.schemas = schemas.clone();
                             catalog.tables.retain(|schema, _| schemas.contains(schema));
+                            catalog.objects.retain(|schema, _| schemas.contains(schema));
                         }
                         cx.notify();
                     })
@@ -471,7 +472,7 @@ impl ConnectionHub {
                     return;
                 }
             };
-            for schema in schemas {
+            for schema in schemas.clone() {
                 let lister = session.clone();
                 let name = schema.clone();
                 let tables = cx
@@ -483,6 +484,26 @@ impl ConnectionHub {
                         match tables {
                             Ok(tables) => {
                                 catalog.tables.insert(schema, tables);
+                            }
+                            Err(error) => catalog.error = Some(error),
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }
+            for schema in schemas {
+                let lister = session.clone();
+                let name = schema.clone();
+                let objects = cx
+                    .background_executor()
+                    .spawn(async move { lister.objects(&name).await })
+                    .await;
+                this.update(cx, |hub, cx| {
+                    if let Some(catalog) = hub.catalogs.get_mut(&key) {
+                        match objects {
+                            Ok(objects) => {
+                                catalog.objects.insert(schema, objects);
                             }
                             Err(error) => catalog.error = Some(error),
                         }
@@ -531,6 +552,21 @@ impl ConnectionHub {
             })
             .ok();
             Ok(structure)
+        })
+    }
+
+    pub fn definition(
+        &mut self,
+        key: &SessionKey,
+        object: SchemaObject,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<Option<String>>> {
+        let session = self.session(key, cx);
+        cx.spawn(async move |_, cx| {
+            let session = session.await?;
+            cx.background_executor()
+                .spawn(async move { session.definition(&object).await })
+                .await
         })
     }
 

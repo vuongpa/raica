@@ -1858,4 +1858,28 @@ impl Strings for Vietnamese {
     fn plan_title(&self) -> &'static str {
         "Kế hoạch"
     }
+
+    fn functions_folder(&self) -> &'static str {
+        "Hàm"
+    }
+
+    fn sequences_folder(&self) -> &'static str {
+        "Sequence"
+    }
+
+    fn triggers_folder(&self) -> &'static str {
+        "Trigger"
+    }
+
+    fn types_folder(&self) -> &'static str {
+        "Kiểu dữ liệu"
+    }
+
+    fn view_definition(&self) -> &'static str {
+        "Xem định nghĩa"
+    }
+
+    fn no_definition(&self) -> &'static str {
+        "Server không trả về định nghĩa của đối tượng này"
+    }
 }

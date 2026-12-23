@@ -1719,4 +1719,28 @@ impl Strings for English {
     fn plan_title(&self) -> &'static str {
         "Plan"
     }
+
+    fn functions_folder(&self) -> &'static str {
+        "Functions"
+    }
+
+    fn sequences_folder(&self) -> &'static str {
+        "Sequences"
+    }
+
+    fn triggers_folder(&self) -> &'static str {
+        "Triggers"
+    }
+
+    fn types_folder(&self) -> &'static str {
+        "Types"
+    }
+
+    fn view_definition(&self) -> &'static str {
+        "View definition"
+    }
+
+    fn no_definition(&self) -> &'static str {
+        "The server returns no definition for this object"
+    }
 }

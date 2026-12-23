@@ -108,6 +108,7 @@ icons! {
     More => "ellipsis",
     Dot => "circle-dot",
     Braces => "braces",
+    Zap => "zap",
     Cut => "scissors",
     Paste => "clipboard-paste",
     Language => "languages",

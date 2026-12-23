@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use crate::{
     Cell, Column, CommitMode, ConnectionId, ConnectionProfile, Engine, Error, Execution, Language,
-    PageRequest, Refusal, Result, ResultSet, RowChange, SafeRun, SessionState, TableKind, TableRef,
-    TableStructure, TableSummary, Transport, UndoId, UndoRecord, Work,
+    PageRequest, Refusal, Result, ResultSet, RowChange, SafeRun, SchemaObject, SessionState,
+    TableKind, TableRef, TableStructure, TableSummary, Transport, UndoId, UndoRecord, Work,
 };
 
 #[async_trait]
@@ -17,6 +17,8 @@ pub trait Catalog: Send + Sync {
     async fn schemas(&self) -> Result<Vec<String>>;
     async fn tables(&self, schema: &str) -> Result<Vec<TableSummary>>;
     async fn structure(&self, table: &TableRef) -> Result<TableStructure>;
+    async fn objects(&self, schema: &str) -> Result<Vec<SchemaObject>>;
+    async fn definition(&self, object: &SchemaObject) -> Result<Option<String>>;
 }
 
 #[async_trait]

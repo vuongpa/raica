@@ -17,8 +17,8 @@ use std::{
 use async_trait::async_trait;
 use raica_domain::{
     ConnectionProfile, Driver, Engine, Error, Impact, NoUndo, Outcome, Refusal, Result, Reversed,
-    RowEffect, RowSink, Session, SslMode, TableRef, TableStructure, TableSummary, Transport,
-    Uncounted, UndoColumn, UndoTable,
+    RowEffect, RowSink, SchemaObject, Session, SslMode, TableRef, TableStructure, TableSummary,
+    Transport, Uncounted, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, qualified_name, quote_identifier, risk_of, statements},
 };
 use tokio_postgres::{CancelToken, Client, Config, config, error::SqlState};
@@ -372,6 +372,18 @@ impl Link for PostgresLink {
                 table.schema, table.name
             ))
         })
+    }
+
+    async fn objects(&mut self, schema: &str) -> Result<Vec<SchemaObject>> {
+        catalog::objects(&self.client, schema)
+            .await
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn definition(&mut self, object: &SchemaObject) -> Result<Option<String>> {
+        catalog::definition(&self.client, object)
+            .await
+            .map_err(|error| self.failure(error))
     }
 
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {

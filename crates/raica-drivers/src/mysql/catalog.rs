@@ -1,7 +1,7 @@
 use mysql_async::{Conn, Error, Row, prelude::Queryable};
 use raica_domain::{
-    ColumnDetail, Constraint, ConstraintKind, Engine, ForeignKey, IndexInfo, Reference, TableKind,
-    TableRef, TableStructure, TableSummary, sql::qualified_name,
+    ColumnDetail, Constraint, ConstraintKind, Engine, ForeignKey, IndexInfo, ObjectKind, Reference,
+    SchemaObject, TableKind, TableRef, TableStructure, TableSummary, sql::qualified_name,
 };
 
 const SCHEMAS: &str = "
@@ -12,6 +12,12 @@ ORDER BY NOT (schema_name <=> DATABASE()), schema_name";
 const TABLES: &str = "
 SELECT table_name, table_type, table_rows FROM information_schema.tables
 WHERE table_schema = ? ORDER BY table_name";
+
+const OBJECTS: &str = "
+SELECT routine_type, routine_name, NULL FROM information_schema.routines WHERE routine_schema = ?
+UNION ALL
+SELECT 'TRIGGER', trigger_name, event_object_table FROM information_schema.triggers WHERE trigger_schema = ?
+ORDER BY 2";
 
 const COLUMNS: &str = "
 SELECT column_name, column_type, is_nullable, column_default, extra
@@ -94,6 +100,52 @@ pub(super) async fn tables(
             },
         )
         .await
+}
+
+pub(super) async fn objects(
+    connection: &mut Conn,
+    schema: &str,
+) -> Result<Vec<SchemaObject>, Error> {
+    connection
+        .exec_map(
+            OBJECTS,
+            (schema, schema),
+            |(kind, name, detail): (String, String, Option<String>)| SchemaObject {
+                kind: match kind.as_str() {
+                    "PROCEDURE" => ObjectKind::Procedure,
+                    "TRIGGER" => ObjectKind::Trigger,
+                    _ => ObjectKind::Function,
+                },
+                schema: schema.to_string(),
+                name,
+                detail,
+                oid: None,
+            },
+        )
+        .await
+}
+
+pub(super) async fn definition(
+    connection: &mut Conn,
+    object: &SchemaObject,
+) -> Result<Option<String>, Error> {
+    let keyword = match object.kind {
+        ObjectKind::Function => "FUNCTION",
+        ObjectKind::Procedure => "PROCEDURE",
+        ObjectKind::Trigger => "TRIGGER",
+        ObjectKind::Sequence | ObjectKind::Type => return Ok(None),
+    };
+    let target = TableRef {
+        schema: object.schema.clone(),
+        name: object.name.clone(),
+    };
+    let create: Option<Row> = connection
+        .query_first(format!(
+            "SHOW CREATE {keyword} {}",
+            qualified_name(Engine::Mysql, &target)
+        ))
+        .await?;
+    Ok(create.and_then(|row| row.get::<Option<String>, _>(2).flatten()))
 }
 
 pub(super) async fn structure(

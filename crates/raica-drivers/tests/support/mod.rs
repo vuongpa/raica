@@ -9,8 +9,8 @@ use std::{
 pub use futures_executor::block_on;
 use raica_domain::{
     Cell, Column, CommitMode, ConnectionProfile, ConstraintKind, Environment, Error, ErrorAt,
-    Outcome, PageRequest, Refusal, Result, ResultSet, RowChange, RowSink, Session, Sort, TableKind,
-    TableRef, TransactionState,
+    Outcome, PageRequest, Refusal, Result, ResultSet, RowChange, RowSink, SchemaObject, Session,
+    Sort, TableKind, TableRef, TransactionState,
 };
 use raica_drivers::registry;
 
@@ -712,4 +712,13 @@ pub fn failed_at(session: &Arc<dyn Session>, statement: &str) -> Option<ErrorAt>
         Err(Error::QueryAt { at, .. }) => Some(at),
         _ => None,
     }
+}
+
+pub fn objects(session: &Arc<dyn Session>, schema: &str) -> Vec<SchemaObject> {
+    block_on(session.objects(schema)).unwrap()
+}
+
+pub fn definition(session: &Arc<dyn Session>, objects: &[SchemaObject], name: &str) -> String {
+    let object = objects.iter().find(|object| object.name == name).unwrap();
+    block_on(session.definition(object)).unwrap().unwrap()
 }

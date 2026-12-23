@@ -1,6 +1,6 @@
 use raica_domain::{
-    ColumnDetail, Constraint, ConstraintKind, Engine, ForeignKey, IndexInfo, Reference, TableKind,
-    TableRef, TableStructure, TableSummary, sql::quote_identifier,
+    ColumnDetail, Constraint, ConstraintKind, Engine, ForeignKey, IndexInfo, ObjectKind, Reference,
+    SchemaObject, TableKind, TableRef, TableStructure, TableSummary, sql::quote_identifier,
 };
 use rusqlite::{Connection, Params, Result, Row};
 
@@ -46,6 +46,31 @@ pub(super) fn tables(connection: &Connection, schema: &str) -> Result<Vec<TableS
             estimated_rows: None,
         })
     })
+}
+
+pub(super) fn objects(connection: &Connection, schema: &str) -> Result<Vec<SchemaObject>> {
+    let sql = format!(
+        "SELECT name, tbl_name FROM {} WHERE type = 'trigger' ORDER BY name",
+        master(schema)
+    );
+    collect(connection, &sql, [], |row| {
+        Ok(SchemaObject {
+            kind: ObjectKind::Trigger,
+            schema: schema.to_string(),
+            name: row.get(0)?,
+            detail: row.get(1)?,
+            oid: None,
+        })
+    })
+}
+
+pub(super) fn definition(connection: &Connection, object: &SchemaObject) -> Result<Option<String>> {
+    let sql = format!(
+        "SELECT sql FROM {} WHERE type = 'trigger' AND name = ?1",
+        master(&object.schema)
+    );
+    let found = collect(connection, &sql, [&object.name], |row| row.get(0))?;
+    Ok(found.into_iter().next())
 }
 
 pub(super) fn structure(connection: &Connection, table: &TableRef) -> Result<TableStructure> {

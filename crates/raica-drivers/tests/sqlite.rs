@@ -4,7 +4,7 @@ use std::{fs, path::PathBuf, sync::Arc, time::Duration};
 
 use raica_domain::{
     Cell, ColumnKind, CommitMode, ConnectionId, ConnectionProfile, ConstraintKind, Engine, Error,
-    ErrorAt, Outcome, Refusal, RowChange, Session, TransactionState,
+    ErrorAt, ObjectKind, Outcome, Refusal, RowChange, Session, TransactionState,
 };
 use support::*;
 
@@ -54,6 +54,25 @@ impl Drop for Fixture {
 fn catalog_lists_schema_tables_and_structure() {
     let fixture = Fixture::new();
     catalog(&fixture.session, SCHEMA);
+}
+
+#[test]
+fn catalog_lists_triggers() {
+    let fixture = Fixture::new();
+    exec(
+        &fixture.session,
+        "create trigger parent_touch after update on parent begin select 1; end",
+    );
+    let found = objects(&fixture.session, SCHEMA);
+    let listed: Vec<_> = found
+        .iter()
+        .map(|object| (object.kind, object.name.as_str(), object.detail.as_deref()))
+        .collect();
+    assert_eq!(
+        listed,
+        [(ObjectKind::Trigger, "parent_touch", Some("parent"))]
+    );
+    assert!(definition(&fixture.session, &found, "parent_touch").starts_with("CREATE TRIGGER"));
 }
 
 #[test]

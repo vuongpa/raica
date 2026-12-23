@@ -7,8 +7,8 @@ use std::{sync::Arc, time::Duration};
 use async_trait::async_trait;
 use raica_domain::{
     Cell, Column, ColumnKind, ConnectionProfile, Driver, Engine, Error, ErrorAt, NoUndo, Outcome,
-    Refusal, Result, ResultSet, Reversed, RowSink, Session, TableRef, TableStructure, TableSummary,
-    UndoColumn, UndoTable,
+    Refusal, Result, ResultSet, Reversed, RowSink, SchemaObject, Session, TableRef, TableStructure,
+    TableSummary, UndoColumn, UndoTable,
     sql::{WriteTarget, statements},
 };
 use rusqlite::{
@@ -139,6 +139,14 @@ impl Link for SqliteLink {
             return Err(Error::Query(format!("no such table: {}", table.name)));
         }
         Ok(structure)
+    }
+
+    async fn objects(&mut self, schema: &str) -> Result<Vec<SchemaObject>> {
+        self.blocking(|connection| catalog::objects(connection, schema))
+    }
+
+    async fn definition(&mut self, object: &SchemaObject) -> Result<Option<String>> {
+        self.blocking(|connection| catalog::definition(connection, object))
     }
 
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
