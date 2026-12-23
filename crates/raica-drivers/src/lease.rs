@@ -525,8 +525,7 @@ impl<'a> Lease<'a> {
             return Err(refusal);
         }
         match self.core.ledger.transaction() {
-            TransactionState::Open { writes: 0 } => self.commit().await,
-            TransactionState::Failed { writes: 0 } => {
+            TransactionState::Open { writes: 0 } | TransactionState::Failed { writes: 0 } => {
                 self.roll_back().await;
                 Ok(())
             }

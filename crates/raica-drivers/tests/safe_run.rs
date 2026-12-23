@@ -468,6 +468,27 @@ fn a_safe_run_commit_cut_off_is_reported_as_unknown() {
 }
 
 #[test]
+fn switching_mode_or_read_only_commits_nothing_the_user_did_not() {
+    let bench = Bench::new(Engine::Postgres);
+    exec(
+        &bench.plain,
+        &bench.sql("create function {s}.tidy() returns int language sql as 'delete from {s}.child; select 1'"),
+    );
+    let call = bench.sql("select {s}.tidy()");
+    block_on(bench.prod.set_commit_mode(CommitMode::Manual)).unwrap();
+    exec(&bench.prod, &call);
+    block_on(bench.prod.set_commit_mode(CommitMode::Safe)).unwrap();
+    assert_eq!(bench.prod.state().transaction, TransactionState::Idle);
+    assert_eq!(bench.children(), 3);
+
+    block_on(bench.prod.set_commit_mode(CommitMode::Manual)).unwrap();
+    exec(&bench.prod, &call);
+    block_on(bench.prod.set_read_only(true)).unwrap();
+    assert_eq!(bench.prod.state().transaction, TransactionState::Idle);
+    assert_eq!(bench.children(), 3);
+}
+
+#[test]
 fn postgres_tries_writes_before_committing_them() {
     let bench = Bench::new(Engine::Postgres);
     everything(&bench, "select pg_sleep(20)");
