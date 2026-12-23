@@ -26,6 +26,7 @@ use raica_ui::{
     theme::{Surface, Theme, Tone, size},
 };
 
+mod explain;
 mod file;
 
 pub use file::read_script;
@@ -636,16 +637,7 @@ impl SqlTab {
             })
             .ok();
         });
-        let ticker = cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(200))
-                    .await;
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
-                }
-            }
-        });
+        let ticker = self.ticker(cx);
         self.running = Some(Running {
             started: Instant::now(),
             _ticker: ticker,
@@ -654,6 +646,19 @@ impl SqlTab {
             _task: task,
         });
         cx.notify();
+    }
+
+    fn ticker(&self, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(200))
+                    .await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
     }
 
     fn make_grid(
@@ -875,6 +880,7 @@ impl SqlTab {
             origin: (self.connection, self.database.clone()),
             limit: DEFAULT_FETCH as usize,
             pinned: false,
+            plan: false,
             execution: result,
             grid,
             filter,
@@ -883,6 +889,10 @@ impl SqlTab {
             repeated,
             _events: events,
         };
+        self.place(tab, slot, cx);
+    }
+
+    fn place(&mut self, tab: ResultTab, slot: Option<u64>, cx: &mut Context<Self>) {
         let tabs = self.results.iter().map(|tab| (tab.id, tab.pinned));
         match replaceable(tabs, slot) {
             Some(slot) => {
@@ -987,14 +997,15 @@ impl SqlTab {
         if self.running.is_some() {
             return;
         }
-        let Some((statement, grid)) = self
+        let Some((statement, grid, planned)) = self
             .results
             .get(index)
-            .and_then(|result| Some((result.statement.clone(), result.grid.clone()?)))
+            .and_then(|result| Some((result.statement.clone(), result.grid.clone()?, result.plan)))
         else {
             return;
         };
-        let query = match result_query(self.engine(cx), &statement, &filter, &sort) {
+        let engine = self.engine(cx);
+        let query = match result_query(engine, &statement, &filter, &sort) {
             Ok(query) => query,
             Err(error) => {
                 self.notice = Some(Message::error(error));
@@ -1019,6 +1030,10 @@ impl SqlTab {
                     .await
             }
             .await;
+            let result = match planned {
+                true => result.and_then(|execution| explain::as_plan(engine, execution)),
+                false => result,
+            };
             this.update(cx, |tab, cx| {
                 tab.running = None;
                 tab.replace_rows(&grid, limit, filter, sort, result, cx);
@@ -1213,6 +1228,17 @@ impl SqlTab {
                 RunScope::Script,
                 Placement::Script,
             ))
+            .child({
+                let tab = cx.entity();
+                Button::new("explain")
+                    .ghost()
+                    .square()
+                    .icon(IconName::Tree)
+                    .tooltip(strings.explain_hint())
+                    .on_click(move |_, window, cx| {
+                        tab.update(cx, |tab, cx| tab.explain(window, cx))
+                    })
+            })
     }
 
     fn message(&self, tone: Option<Tone>, text: String, cx: &App) -> gpui::AnyElement {

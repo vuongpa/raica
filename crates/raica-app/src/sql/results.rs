@@ -11,6 +11,7 @@ pub struct ResultTab {
     pub origin: (ConnectionId, String),
     pub limit: usize,
     pub pinned: bool,
+    pub plan: bool,
     pub execution: Result<Execution>,
     pub grid: Option<Entity<DataGrid>>,
     pub filter: Option<Entity<InputState>>,

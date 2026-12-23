@@ -1,5 +1,6 @@
 mod dialect;
 mod effect;
+mod explain;
 mod filter;
 mod hazard;
 mod highlight;
@@ -12,6 +13,7 @@ mod template;
 
 pub use dialect::*;
 pub use effect::*;
+pub use explain::*;
 pub use filter::*;
 pub use hazard::*;
 pub use highlight::*;

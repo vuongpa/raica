@@ -1707,4 +1707,16 @@ impl Strings for English {
     fn reopen_closed_tab(&self) -> &'static str {
         "Reopen closed tab"
     }
+
+    fn explain_hint(&self) -> &'static str {
+        "Explain the statement, without running it (Ctrl+Shift+E)"
+    }
+
+    fn nothing_to_explain(&self) -> &'static str {
+        "This statement has no plan to show: put the cursor in a query, INSERT, UPDATE or DELETE"
+    }
+
+    fn plan_title(&self) -> &'static str {
+        "Plan"
+    }
 }

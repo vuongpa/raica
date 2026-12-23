@@ -1846,4 +1846,16 @@ impl Strings for Vietnamese {
     fn reopen_closed_tab(&self) -> &'static str {
         "Mở lại tab vừa đóng"
     }
+
+    fn explain_hint(&self) -> &'static str {
+        "Xem kế hoạch của câu lệnh, không chạy nó (Ctrl+Shift+E)"
+    }
+
+    fn nothing_to_explain(&self) -> &'static str {
+        "Câu này không có kế hoạch để xem: đặt con trỏ vào một truy vấn, INSERT, UPDATE hoặc DELETE"
+    }
+
+    fn plan_title(&self) -> &'static str {
+        "Kế hoạch"
+    }
 }

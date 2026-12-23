@@ -1392,6 +1392,13 @@ impl Render for Workbench {
                 }
             }))
             .on_action(
+                cx.listener(|shell, _: &keymap::ExplainStatement, window, cx| {
+                    if let Some(WorkTab::Sql(tab)) = shell.tabs.get(shell.active) {
+                        tab.update(cx, |tab, cx| tab.explain(window, cx))
+                    }
+                }),
+            )
+            .on_action(
                 cx.listener(|shell, _: &keymap::ReopenTab, window, cx| {
                     shell.reopen_tab(window, cx)
                 }),

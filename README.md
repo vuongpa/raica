@@ -131,6 +131,7 @@ On the first launch the passwords in `secrets.json` are moved into the keyring a
 | `Ctrl+Enter` | Run the statement at the cursor or the selection; on the tree, open the recent script |
 | `Ctrl+\` | Run into a new result tab |
 | `Alt+X` | Run the whole script |
+| `Ctrl+Shift+E` | Show the plan of the statement as a tree, without running it |
 | `Ctrl+Shift+P` / `Ctrl+T` | Pin the result tab / show or hide results |
 | `Ctrl+Space` | Completion; after `JOIN`/`ON` it offers joins from foreign keys, right after `*` the column list |
 | `Ctrl`+click / `F4` | Open the table named or aliased in SQL |

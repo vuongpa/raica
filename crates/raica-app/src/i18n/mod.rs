@@ -434,6 +434,10 @@ pub trait Strings: Sync {
     fn totals(&self, totals: &Totals) -> String;
 
     fn reopen_closed_tab(&self) -> &'static str;
+
+    fn explain_hint(&self) -> &'static str;
+    fn nothing_to_explain(&self) -> &'static str;
+    fn plan_title(&self) -> &'static str;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {
