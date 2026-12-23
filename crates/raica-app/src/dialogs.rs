@@ -170,3 +170,31 @@ pub fn show_sql(
             )
     });
 }
+
+pub fn inform(
+    title: impl Into<SharedString>,
+    lines: Vec<SharedString>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let title = title.into();
+    window.open_dialog(cx, move |dialog: Dialog, _, cx| {
+        dialog
+            .title(title.clone())
+            .width(size::DIALOG_WIDTH)
+            .on_confirm(|_, _| true)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(size::GAP)
+                    .children(lines.iter().map(|line| div().child(line.clone()))),
+            )
+            .footer(
+                Button::new("inform-close")
+                    .primary()
+                    .label(tr(cx).close())
+                    .on_click(|_, window, cx| window.close_dialog(cx)),
+            )
+    });
+}

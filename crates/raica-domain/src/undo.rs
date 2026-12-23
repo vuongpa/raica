@@ -194,6 +194,8 @@ pub enum NoUndo {
     TooLarge,
     #[error("no row matches")]
     NoRows,
+    #[error("the statement changes no value")]
+    Unchanged,
     #[error("the rows read beforehand are not the rows the statement changed")]
     Mismatch,
     #[error("the statement also wrote somewhere else")]

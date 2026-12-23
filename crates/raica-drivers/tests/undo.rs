@@ -141,7 +141,14 @@ impl Bench {
             .start(Work::Undo(capture.clone()))
             .unwrap_or_else(|error| panic!("undo: {error}"));
         let found = match &run.report().undo {
-            Reversibility::Restores { restored, skipped } => (restored.rows.len(), skipped.clone()),
+            Reversibility::Restores {
+                restored,
+                statements,
+                skipped,
+            } => {
+                assert_eq!(statements.len(), restored.rows.len());
+                (restored.rows.len(), skipped.clone())
+            }
             other => panic!("{other:?}"),
         };
         settle(run, commit);
@@ -467,6 +474,26 @@ fn a_row_someone_else_changed_is_listed_and_not_overwritten() {
 }
 
 #[test]
+fn rows_the_statement_left_as_they_were_are_not_part_of_the_undo() {
+    for engine in Engine::ALL {
+        let bench = Bench::new(engine);
+        people(&bench);
+        bench.setup(&["update {s}.people set name = 'same' where id = 2"]);
+        bench.round_trip(
+            "update {s}.people set name = 'same' where id in (1, 2, 3)",
+            2,
+            "select id, name from {s}.people order by id",
+        );
+        bench.setup(&["update {s}.people set name = 'same'"]);
+        assert_eq!(
+            bench.refused("update {s}.people set name = 'same'"),
+            NoUndo::Unchanged,
+            "{engine:?}"
+        );
+    }
+}
+
+#[test]
 fn a_change_of_case_counts_as_someone_elses_change() {
     let bench = Bench::new(Engine::Mysql);
     bench.setup(&[
@@ -503,7 +530,7 @@ fn a_thousand_rows_can_be_undone_and_one_more_cannot() {
             NoUndo::TooManyRows(1000),
             "{engine:?}"
         );
-        bench.round_trip("update {s}.n set v = 0 where b < 1000", 1000, snapshot);
+        bench.round_trip("update {s}.n set v = -1 where b < 1000", 1000, snapshot);
         bench.round_trip("delete from {s}.n where b < 1000", 1000, snapshot);
     }
 }
@@ -855,17 +882,17 @@ fn postgres_still_runs_a_statement_whose_old_rows_cannot_be_read() {
         ..as_prod(&bench.profile)
     };
     let session = connect(&limited, Some("raica")).unwrap();
-    let script = || {
-        Work::Script(vec![
-            bench.sql("update {s}.people set name = 'z' where id = 1"),
-        ])
+    let script = |name: &str| {
+        Work::Script(vec![bench.sql(&format!(
+            "update {{s}}.people set name = '{name}' where id = 1"
+        ))])
     };
-    let run = block_on(session.safe_run(None, script(), 10, HOLD)).unwrap();
+    let run = block_on(session.safe_run(None, script("z"), 10, HOLD)).unwrap();
     let blind = run.report().undo.clone();
     settle(run, true);
     let written = listing(&bench);
     bench.setup(&[&format!("grant select on {{s}}.people to {role}")]);
-    let run = block_on(session.safe_run(None, script(), 10, HOLD)).unwrap();
+    let run = block_on(session.safe_run(None, script("y"), 10, HOLD)).unwrap();
     let sighted = run.report().undo.clone();
     settle(run, false);
     drop(session);

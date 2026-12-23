@@ -33,6 +33,7 @@ use crate::{
     services::Services,
     sql::{Placement, RunScope, SqlTab, SqlTabEvent},
     table::{TableTab, TableTabEvent, TableView},
+    undo,
     workbench::{pickers, status::status_bar, work_tab::WorkTab},
 };
 
@@ -1012,9 +1013,12 @@ impl Workbench {
         let panel = cx.new(|cx| HistoryPanel::new(hub, window, cx));
         self.history_subscription =
             Some(
-                cx.subscribe_in(&panel, window, |shell, _, event, window, cx| {
-                    let HistoryEvent::Open(entry) = event;
-                    shell.reuse_statement(entry, window, cx);
+                cx.subscribe_in(&panel, window, |shell, _, event, window, cx| match event {
+                    HistoryEvent::Open(entry) => shell.reuse_statement(entry, window, cx),
+                    HistoryEvent::Undo(id) => {
+                        window.close_sheet(cx);
+                        undo::run(shell.hub.clone(), *id, window, cx);
+                    }
                 }),
             );
         window.open_sheet(cx, move |sheet, _, cx| {

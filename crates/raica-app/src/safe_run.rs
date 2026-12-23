@@ -5,8 +5,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{App, AsyncWindowContext, IntoElement, ParentElement as _, Styled as _, Window, div};
-use raica_domain::{Engine, Outcome, Result, RunReport, SafeRun, Verdict, sql::hazards};
+use chrono::Utc;
+use gpui::{
+    AnyElement, App, AsyncWindowContext, IntoElement, ParentElement as _, Styled as _, Window, div,
+};
+use raica_domain::{
+    Capture, ConnectionId, Engine, Error, Outcome, Refusal, Result, Reversibility, RunReport,
+    SafeRun, Skipped, UNDO_DAYS, UndoId, UndoRecord, UndoStore, Verdict, sql::hazards,
+};
 use raica_ui::{
     Button, Dialog, Toast, WindowExt as _,
     theme::{Theme, Tone, size},
@@ -20,12 +26,28 @@ use crate::{
 
 const REDRAW: Duration = Duration::from_millis(500);
 const BLOCKED_SHOWN: usize = 3;
+const SKIPPED_SHOWN: usize = 5;
+const SAMPLE_ROWS: usize = 3;
+const SAMPLE_VALUES: usize = 6;
+
+pub struct Journal {
+    pub store: Arc<dyn UndoStore>,
+    pub connection: ConnectionId,
+    pub database: String,
+    pub statement: String,
+}
+
+pub struct Decision {
+    pub verdict: Result<Verdict>,
+    pub undo: Option<UndoId>,
+}
 
 struct Pending {
     target: Target,
     engine: Engine,
     statements: Vec<String>,
     run: Arc<dyn SafeRun>,
+    unsaved: Option<Error>,
     opened: Instant,
     open: Cell<bool>,
 }
@@ -65,6 +87,105 @@ fn counts(report: &RunReport, strings: &dyn Strings) -> Vec<String> {
     }
 }
 
+pub fn left_alone(skipped: &[Skipped], strings: &dyn Strings) -> Vec<String> {
+    let mut lines = vec![strings.undo_skipped(skipped.len() as u64)];
+    lines.extend(
+        skipped
+            .iter()
+            .take(SKIPPED_SHOWN)
+            .map(|skipped| strings.skipped_row(&skipped.key, skipped.why)),
+    );
+    if skipped.len() > SKIPPED_SHOWN {
+        lines.push(strings.more_rows((skipped.len() - SKIPPED_SHOWN) as u64));
+    }
+    lines
+}
+
+fn sample(capture: &Capture, backwards: bool, strings: &dyn Strings) -> Vec<String> {
+    let mut lines: Vec<String> = capture
+        .sample(SAMPLE_ROWS)
+        .into_iter()
+        .map(|row| {
+            let mut values: Vec<String> = row
+                .values
+                .iter()
+                .take(SAMPLE_VALUES)
+                .map(|value| {
+                    let column = &value.column;
+                    let before = &value.before;
+                    match &value.after {
+                        Some(after) if backwards => format!("{column}: {after} → {before}"),
+                        Some(after) => format!("{column}: {before} → {after}"),
+                        None => format!("{column}: {before}"),
+                    }
+                })
+                .collect();
+            if row.values.len() > SAMPLE_VALUES {
+                values.push("…".into());
+            }
+            format!("{}   {}", row.key, values.join(" · "))
+        })
+        .collect();
+    if capture.rows.len() > SAMPLE_ROWS {
+        lines.push(strings.more_rows((capture.rows.len() - SAMPLE_ROWS) as u64));
+    }
+    lines
+}
+
+fn reversal(pending: &Pending, cx: &App) -> Option<AnyElement> {
+    let strings = tr(cx);
+    let theme = Theme::of(cx);
+    let (notes, tone, rows) = match &pending.run.report().undo {
+        Reversibility::Nothing => return None,
+        Reversibility::Refused(reason) => (
+            vec![strings.undo_refused(reason)],
+            Some(Tone::Warning),
+            Vec::new(),
+        ),
+        Reversibility::Ready(capture) => match &pending.unsaved {
+            Some(error) => (
+                vec![strings.undo_not_saved(error)],
+                Some(Tone::Warning),
+                Vec::new(),
+            ),
+            None => (
+                vec![strings.undo_ready(UNDO_DAYS as u64)],
+                None,
+                sample(capture, false, strings),
+            ),
+        },
+        Reversibility::Restores {
+            restored, skipped, ..
+        } => {
+            let mut notes = vec![strings.undo_restores(restored.rows.len() as u64)];
+            if !skipped.is_empty() {
+                notes.extend(left_alone(skipped, strings));
+            }
+            let tone = (!skipped.is_empty()).then_some(Tone::Warning);
+            (notes, tone, sample(restored, true, strings))
+        }
+    };
+    let mut said = div().flex().flex_col();
+    if let Some(tone) = tone {
+        said = said.text_color(theme.ink(tone));
+    }
+    let mut block = div()
+        .flex()
+        .flex_col()
+        .gap(size::GAP)
+        .child(said.children(notes.into_iter().map(|note| div().child(note))));
+    if !rows.is_empty() {
+        block = block.child(
+            div()
+                .flex()
+                .flex_col()
+                .font_family(theme.code_font.clone())
+                .children(rows.into_iter().map(|row| div().child(row))),
+        );
+    }
+    Some(block.into_any_element())
+}
+
 fn body(pending: &Pending, cx: &App) -> impl IntoElement + use<> {
     let strings = tr(cx);
     let theme = Theme::of(cx);
@@ -94,16 +215,21 @@ fn body(pending: &Pending, cx: &App) -> impl IntoElement + use<> {
             .collect()
     });
     let left = report.hold.saturating_sub(pending.opened.elapsed());
+    let statements = match &report.undo {
+        Reversibility::Restores { statements, .. } => statements,
+        _ => &pending.statements,
+    };
     let seconds = left.as_secs() + u64::from(left.subsec_nanos() > 0);
     div()
         .flex()
         .flex_col()
         .gap(size::GAP)
         .child(target_line(&pending.target))
-        .child(preview(&pending.statements, cx))
+        .child(preview(statements, cx))
         .children((!dangers.is_empty()).then(|| lines(dangers, Some(Tone::Danger))))
         .child(lines(counts(report, strings), None))
         .children((!uncounted.is_empty()).then(|| lines(uncounted, Some(Tone::Warning))))
+        .children(reversal(pending, cx))
         .children(waiting.map(|waiting| lines(waiting, Some(Tone::Danger))))
         .child(lines(
             vec![strings.rolls_back_in(seconds)],
@@ -146,18 +272,43 @@ fn open(pending: Rc<Pending>, window: &mut Window, cx: &mut App) {
     });
 }
 
+async fn keep(
+    journal: Journal,
+    capture: &Capture,
+    cx: &mut AsyncWindowContext,
+) -> Result<(Arc<dyn UndoStore>, UndoId)> {
+    let record = UndoRecord {
+        id: UndoId::new(),
+        connection: journal.connection,
+        database: journal.database,
+        statement: journal.statement,
+        saved_at: Utc::now(),
+        capture: capture.clone(),
+    };
+    let store = journal.store;
+    cx.background_executor()
+        .spawn(async move { store.keep_undo(&record).map(|()| (store, record.id)) })
+        .await
+}
+
 pub async fn decide(
     target: Target,
     engine: Engine,
     statements: Vec<String>,
     run: Arc<dyn SafeRun>,
+    journal: Option<Journal>,
     cx: &mut AsyncWindowContext,
-) -> Result<Verdict> {
+) -> Decision {
+    let kept = match (journal, &run.report().undo) {
+        (Some(journal), Reversibility::Ready(capture)) => Some(keep(journal, capture, cx).await),
+        _ => None,
+    };
     let pending = Rc::new(Pending {
         target,
         engine,
         statements,
         run: run.clone(),
+        unsaved: kept.as_ref().and_then(|kept| kept.as_ref().err().cloned()),
         opened: Instant::now(),
         open: Cell::new(true),
     });
@@ -182,7 +333,25 @@ pub async fn decide(
     if pending.open.replace(false) {
         cx.update(|window, cx| window.close_dialog(cx)).ok();
     }
-    verdict
+    let may_have_committed = matches!(
+        verdict,
+        Ok(Verdict::Committed) | Err(Error::Refused(Refusal::CommitUnknown))
+    );
+    let undo = match kept {
+        Some(Ok((_, id))) if may_have_committed => Some(id),
+        Some(Ok((store, id))) => {
+            cx.background_executor()
+                .spawn(async move {
+                    if let Err(error) = store.forget_undo(id) {
+                        eprintln!("Could not delete undo data: {error}");
+                    }
+                })
+                .detach();
+            None
+        }
+        _ => None,
+    };
+    Decision { verdict, undo }
 }
 
 fn outcome_text(verdict: Verdict, strings: &dyn Strings) -> &'static str {

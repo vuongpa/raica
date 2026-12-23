@@ -21,6 +21,7 @@ pub enum Reversibility {
     Refused(NoUndo),
     Restores {
         restored: Arc<Capture>,
+        statements: Vec<String>,
         skipped: Vec<Skipped>,
     },
 }

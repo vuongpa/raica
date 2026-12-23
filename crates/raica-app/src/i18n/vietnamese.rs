@@ -1,6 +1,6 @@
 use raica_domain::{
     CertificateFault, Environment, Error, ImportFault, ImportNote, NoUndo, PasswordHome, Refusal,
-    RowEffect, SkipReason, SshFault, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
+    RowEffect, Skip, SkipReason, SshFault, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
 };
 
 use super::Strings;
@@ -197,6 +197,7 @@ impl Strings for Vietnamese {
             }
             NoUndo::TooLarge => "dữ liệu cũ quá lớn để giữ lại".into(),
             NoUndo::NoRows => "không dòng nào khớp".into(),
+            NoUndo::Unchanged => "câu lệnh không làm giá trị nào khác đi".into(),
             NoUndo::Mismatch => "dòng đọc trước đó không khớp với dòng câu lệnh đã đổi".into(),
             NoUndo::SideEffects => "câu lệnh còn ghi vào chỗ khác".into(),
             NoUndo::Uncounted => "máy chủ không cho biết bảng nào đã bị ghi".into(),
@@ -1294,6 +1295,68 @@ impl Strings for Vietnamese {
 
     fn rolls_back_in(&self, seconds: u64) -> String {
         format!("Tự rollback sau {seconds} giây")
+    }
+
+    fn undo_button(&self) -> &'static str {
+        "Hoàn tác"
+    }
+
+    fn undo_ready(&self, days: u64) -> String {
+        format!(
+            "Commit xong vẫn hoàn tác được từ Lịch sử trong {}. Dòng nào bị sửa tiếp sau đó sẽ được giữ nguyên.",
+            self.counted(days, "ngày")
+        )
+    }
+
+    fn undo_refused(&self, reason: &NoUndo) -> String {
+        format!(
+            "Commit rồi sẽ không hoàn tác được: {}",
+            self.no_undo(reason)
+        )
+    }
+
+    fn undo_not_saved(&self, error: &Error) -> String {
+        format!(
+            "Commit rồi sẽ không hoàn tác được vì không lưu được dòng cũ: {}",
+            self.error(error)
+        )
+    }
+
+    fn undo_restores(&self, rows: u64) -> String {
+        format!("Khôi phục {}", self.rows(rows))
+    }
+
+    fn undo_skipped(&self, rows: u64) -> String {
+        format!("Giữ nguyên: {}", self.rows(rows))
+    }
+
+    fn skipped_row(&self, key: &str, why: Skip) -> String {
+        let why = match why {
+            Skip::Changed => "đã bị sửa sau khi lệnh chạy",
+            Skip::Gone => "đã bị xoá sau khi lệnh chạy",
+            Skip::Present => "đã có lại một dòng mang khoá này",
+        };
+        format!("{key}: {why}")
+    }
+
+    fn more_rows(&self, rows: u64) -> String {
+        format!("… và {} nữa", self.rows(rows))
+    }
+
+    fn undo_preparing(&self) -> &'static str {
+        "Đang chuẩn bị hoàn tác…"
+    }
+
+    fn undo_gone(&self) -> &'static str {
+        "Dòng cũ không còn được lưu"
+    }
+
+    fn undo_nothing(&self) -> &'static str {
+        "Không có gì được khôi phục"
+    }
+
+    fn undo_failed(&self) -> &'static str {
+        "Chưa hoàn tác được"
     }
 
     fn safe_committed(&self) -> &'static str {

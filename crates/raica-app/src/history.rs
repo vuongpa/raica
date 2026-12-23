@@ -1,4 +1,4 @@
-use std::{ops::Range, time::Duration};
+use std::{collections::HashSet, ops::Range, time::Duration};
 
 use chrono::Local;
 use gpui::{
@@ -6,9 +6,9 @@ use gpui::{
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, uniform_list,
 };
-use raica_domain::{HistoryEntry, HistoryOutcome};
+use raica_domain::{HistoryEntry, HistoryOutcome, UndoId};
 use raica_ui::{
-    IconName, InputEvent, InputState, TextField, Tooltip,
+    Button, IconName, InputEvent, InputState, TextField, Tooltip,
     theme::{Theme, Tone, size},
 };
 
@@ -40,11 +40,13 @@ fn preview_of(statement: &str) -> String {
 
 pub enum HistoryEvent {
     Open(HistoryEntry),
+    Undo(UndoId),
 }
 
 pub struct HistoryPanel {
     hub: Entity<ConnectionHub>,
     entries: Vec<HistoryEntry>,
+    undoable: HashSet<UndoId>,
     visible: Vec<usize>,
     filter: Entity<InputState>,
     message: Message,
@@ -62,12 +64,17 @@ impl HistoryPanel {
             }
         });
         let store = hub.read(cx).services().history.clone();
+        let undo = hub.read(cx).services().undo.clone();
         let load = cx
             .background_executor()
-            .spawn(async move { store.recent(LIMIT) });
+            .spawn(async move { (store.recent(LIMIT), undo.undo_ids()) });
         cx.spawn(async move |this, cx| {
-            let loaded = load.await;
+            let (loaded, undoable) = load.await;
             this.update(cx, |panel, cx| {
+                match undoable {
+                    Ok(ids) => panel.undoable = ids.into_iter().collect(),
+                    Err(error) => eprintln!("Could not list undo data: {error}"),
+                }
                 match loaded {
                     Ok(entries) => {
                         panel.entries = entries;
@@ -83,6 +90,7 @@ impl HistoryPanel {
         Self {
             hub,
             entries: Vec::new(),
+            undoable: HashSet::new(),
             visible: Vec::new(),
             filter,
             message: Message::text(|strings| strings.loading()),
@@ -145,12 +153,25 @@ impl HistoryPanel {
             theme.palette.hint
         };
         let full = SharedString::from(preview_of(&entry.statement));
+        let undo = entry
+            .undo
+            .filter(|id| self.undoable.contains(id))
+            .filter(|_| self.hub.read(cx).profile(entry.connection).is_some())
+            .map(|id| {
+                Button::new(("history-undo", index))
+                    .label(strings.undo_button())
+                    .compact()
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.stop_propagation();
+                        cx.emit(HistoryEvent::Undo(id));
+                    }))
+            });
         let entry = entry.clone();
         div()
             .id(("history", index))
             .flex()
-            .flex_col()
-            .justify_center()
+            .items_center()
+            .gap(size::GAP)
             .w_full()
             .h(size::ROW * 2. + size::GAP)
             .px(size::PADDING)
@@ -160,12 +181,20 @@ impl HistoryPanel {
             .hover(|style| style.bg(theme.palette.cell_range))
             .child(
                 div()
-                    .w_full()
-                    .truncate()
-                    .font_family(theme.code_font.clone())
-                    .child(statement),
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .w_full()
+                            .truncate()
+                            .font_family(theme.code_font.clone())
+                            .child(statement),
+                    )
+                    .child(div().truncate().text_color(meta_color).child(meta)),
             )
-            .child(div().truncate().text_color(meta_color).child(meta))
+            .children(undo)
             .tooltip(Tooltip::text(full))
             .on_click(cx.listener(move |_, _, _, cx| {
                 cx.emit(HistoryEvent::Open(entry.clone()));

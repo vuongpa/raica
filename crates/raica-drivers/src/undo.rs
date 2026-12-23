@@ -269,7 +269,12 @@ async fn read_new(
         if after.is_some() != (write.reversed == Reversed::Update) {
             return Ok(Err(NoUndo::Mismatch));
         }
-        rows.push(UndoRow { before, after });
+        if after.as_ref() != Some(&before) {
+            rows.push(UndoRow { before, after });
+        }
+    }
+    if rows.is_empty() {
+        return Ok(Err(NoUndo::Unchanged));
     }
     Ok(Ok(Capture {
         reversed: write.reversed,
@@ -337,22 +342,19 @@ async fn unchanged_table(link: &mut dyn Link, capture: &Capture) -> Result<()> {
     }
 }
 
-fn restoring_statement(engine: Engine, table: &UndoTable, row: &UndoRow) -> Option<String> {
+fn restoring_statement(engine: Engine, table: &UndoTable, row: &UndoRow) -> String {
     let name = qualified_name(engine, &table.table);
     let columns = table
         .columns
         .iter()
         .map(|column| quote_identifier(engine, &column.name));
     let Some(after) = &row.after else {
-        return Some(format!(
+        return format!(
             "INSERT INTO {name} ({}) VALUES ({})",
             columns.collect::<Vec<_>>().join(", "),
             row.before.join(", ")
-        ));
+        );
     };
-    if *after == row.before {
-        return None;
-    }
     let assignments = columns
         .zip(&table.columns)
         .zip(row.before.iter().zip(after))
@@ -366,7 +368,7 @@ fn restoring_statement(engine: Engine, table: &UndoTable, row: &UndoRow) -> Opti
         .collect::<Vec<_>>()
         .join(", ");
     let key = matching_key(engine, table, &table.key_of(&row.before));
-    Some(format!("UPDATE {name} SET {assignments} WHERE {key}"))
+    format!("UPDATE {name} SET {assignments} WHERE {key}")
 }
 
 pub(crate) async fn restore(
@@ -405,7 +407,7 @@ pub(crate) async fn restore(
     let mut ran = Vec::new();
     for statement in rows
         .iter()
-        .filter_map(|row| restoring_statement(engine, table, row))
+        .map(|row| restoring_statement(engine, table, row))
     {
         if running.is_cancelled() {
             return Err(Error::Cancelled);

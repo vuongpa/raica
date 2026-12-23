@@ -7,7 +7,7 @@ pub use message::Message;
 use gpui::{App, Context, Global, Subscription, Window};
 use raica_domain::{
     CertificateFault, Environment, Error, ImportFault, ImportNote, Language, NoUndo, PasswordHome,
-    Refusal, RowEffect, SkipReason, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
+    Refusal, RowEffect, Skip, SkipReason, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
 };
 use raica_ui::{Labels, set_labels};
 
@@ -352,6 +352,18 @@ pub trait Strings: Sync {
     fn uncounted(&self, uncounted: &Uncounted) -> String;
     fn sessions_waiting(&self, sessions: u64) -> String;
     fn rolls_back_in(&self, seconds: u64) -> String;
+    fn undo_button(&self) -> &'static str;
+    fn undo_ready(&self, days: u64) -> String;
+    fn undo_refused(&self, reason: &NoUndo) -> String;
+    fn undo_not_saved(&self, error: &Error) -> String;
+    fn undo_restores(&self, rows: u64) -> String;
+    fn undo_skipped(&self, rows: u64) -> String;
+    fn skipped_row(&self, key: &str, why: Skip) -> String;
+    fn more_rows(&self, rows: u64) -> String;
+    fn undo_preparing(&self) -> &'static str;
+    fn undo_gone(&self) -> &'static str;
+    fn undo_nothing(&self) -> &'static str;
+    fn undo_failed(&self) -> &'static str;
     fn safe_committed(&self) -> &'static str;
     fn safe_rolled_back(&self) -> &'static str;
     fn safe_expired(&self) -> &'static str;

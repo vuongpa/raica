@@ -14,7 +14,7 @@ use gpui::{
 };
 use raica_domain::{
     CommitMode, ConnectionId, Engine, Error, Execution, Outcome, Refusal, Result, SAFE_RUN_HOLD,
-    ScriptId, ScriptInfo, Session, Verdict, Work,
+    ScriptId, ScriptInfo, Session, UndoId, Verdict, Work,
     sql::{
         Risk, Route, Safety, can_filter, filtered_query, risk_of, route, safety_of,
         script_statements,
@@ -110,6 +110,14 @@ async fn rehearse(
         .map(|segment| segment.text.clone())
         .collect();
     let script = statements.clone();
+    let Ok(journal) = this.read_with(cx, |tab, cx| safe_run::Journal {
+        store: tab.hub.read(cx).services().undo.clone(),
+        connection: tab.connection,
+        database: database.clone(),
+        statement: statements.join(";\n"),
+    }) else {
+        return;
+    };
     let started = Instant::now();
     let opened = cx
         .background_executor()
@@ -127,9 +135,10 @@ async fn rehearse(
     match opened {
         Ok(run) => {
             let executions = run.report().executions.clone();
-            let verdict = safe_run::decide(target, engine, statements, run, cx).await;
+            let decision =
+                safe_run::decide(target, engine, statements, run, Some(journal), cx).await;
             this.update_in(cx, |tab, window, cx| {
-                tab.settle(segments, slot, executions, verdict, window, cx)
+                tab.settle(segments, slot, executions, decision, window, cx)
             })
             .ok();
         }
@@ -692,11 +701,33 @@ impl SqlTab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.log(&segment, waited, &result, None, cx);
+        self.present(segment, slot, result, window, cx);
+    }
+
+    fn log(
+        &mut self,
+        segment: &Segment,
+        waited: Duration,
+        result: &Result<Execution>,
+        undo: Option<UndoId>,
+        cx: &mut Context<Self>,
+    ) {
         let elapsed = result
             .as_ref()
             .map_or(waited, |execution| execution.elapsed);
         let error = result.as_ref().err().map(Error::to_string);
-        self.record(segment.text.clone(), elapsed, error, cx);
+        self.record(segment.text.clone(), elapsed, error, undo, cx);
+    }
+
+    fn present(
+        &mut self,
+        segment: Segment,
+        slot: Option<u64>,
+        result: Result<Execution>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let engine = self.engine(cx);
         let key = self.key(cx);
         if result.is_ok()
@@ -765,35 +796,34 @@ impl SqlTab {
         segments: Vec<Segment>,
         mut slot: Option<u64>,
         executions: Vec<Execution>,
-        verdict: Result<Verdict>,
+        decision: safe_run::Decision,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match verdict {
+        let mut undo = decision.undo;
+        match decision.verdict {
             Ok(Verdict::Committed) => {
                 for (segment, execution) in segments.into_iter().zip(executions) {
-                    self.finish(
-                        segment,
-                        slot.take(),
-                        execution.elapsed,
-                        Ok(execution),
-                        window,
-                        cx,
-                    );
+                    let result = Ok(execution);
+                    self.log(&segment, Duration::ZERO, &result, undo.take(), cx);
+                    self.present(segment, slot.take(), result, window, cx);
                 }
                 safe_run::announce(Verdict::Committed, window, cx);
             }
             Ok(verdict) => {
                 let elapsed = executions.iter().map(|execution| execution.elapsed).sum();
                 if let Some(script) = joined(&segments) {
-                    self.record(script.text, elapsed, Some(Error::Cancelled.to_string()), cx);
+                    let cancelled = Some(Error::Cancelled.to_string());
+                    self.record(script.text, elapsed, cancelled, None, cx);
                 }
                 self.notice = Some(safe_run::announce(verdict, window, cx));
                 cx.notify();
             }
             Err(error) => {
                 if let Some(script) = joined(&segments) {
-                    self.finish(script, slot, Duration::ZERO, Err(error), window, cx);
+                    let result = Err(error);
+                    self.log(&script, Duration::ZERO, &result, undo, cx);
+                    self.present(script, slot, result, window, cx);
                 }
             }
         }
@@ -804,11 +834,13 @@ impl SqlTab {
         statement: String,
         elapsed: Duration,
         error: Option<String>,
+        undo: Option<UndoId>,
         cx: &mut Context<Self>,
     ) {
         let connection = self.connection;
         self.hub.update(cx, |hub, cx| {
-            hub.record(connection, statement, elapsed.as_millis() as u64, error, cx);
+            let millis = elapsed.as_millis() as u64;
+            hub.record(connection, statement, millis, error, undo, cx);
             cx.notify();
         });
     }

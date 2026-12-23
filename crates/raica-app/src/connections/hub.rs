@@ -10,7 +10,7 @@ use gpui::{App, Context, EventEmitter, Task};
 use raica_domain::{
     CommitMode, ConnectionId, ConnectionProfile, Engine, Error, HistoryEntry, PasswordHome,
     PasswordUpdate, Refusal, Result, Session, SessionState, TableRef, TableStructure, Transport,
-    duplicate_connection, unused_name,
+    UndoId, duplicate_connection, unused_name,
 };
 
 use crate::{connections::Catalog, services::Services};
@@ -707,6 +707,7 @@ impl ConnectionHub {
         statement: String,
         elapsed_ms: u64,
         error: Option<String>,
+        undo: Option<UndoId>,
         cx: &App,
     ) {
         let history = self.services.history.clone();
@@ -716,7 +717,7 @@ impl ConnectionHub {
             executed_at: Utc::now(),
             elapsed_ms,
             error,
-            undo: None,
+            undo,
         };
         cx.background_executor()
             .spawn(async move {

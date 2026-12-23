@@ -811,6 +811,7 @@ impl TableTab {
                     statement.clone(),
                     elapsed,
                     failure.clone(),
+                    None,
                     cx,
                 );
             }
@@ -937,7 +938,9 @@ impl TableTab {
                 })
                 .sum();
             let verdict =
-                safe_run::decide(target, engine, statements.clone(), run.clone(), cx).await;
+                safe_run::decide(target, engine, statements.clone(), run.clone(), None, cx)
+                    .await
+                    .verdict;
             let elapsed = started.elapsed().as_millis() as u64;
             this.update_in(cx, |tab, window, cx| match verdict {
                 Ok(Verdict::Committed) => tab.saved(&statements, elapsed, Ok(rows), window, cx),

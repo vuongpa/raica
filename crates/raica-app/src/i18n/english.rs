@@ -1,6 +1,6 @@
 use raica_domain::{
     CertificateFault, Environment, Error, ImportFault, ImportNote, NoUndo, PasswordHome, Refusal,
-    RowEffect, SkipReason, SshFault, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
+    RowEffect, Skip, SkipReason, SshFault, SslMode, Transport, Uncounted, UrlFault, sql::Hazard,
 };
 
 use super::Strings;
@@ -1161,6 +1161,65 @@ impl Strings for English {
 
     fn rolls_back_in(&self, seconds: u64) -> String {
         format!("Rolls back by itself in {seconds} s")
+    }
+
+    fn undo_button(&self) -> &'static str {
+        "Undo"
+    }
+
+    fn undo_ready(&self, days: u64) -> String {
+        format!(
+            "After commit, History can undo this for {}. Rows changed again by then are left alone.",
+            self.counted(days, "day", "days")
+        )
+    }
+
+    fn undo_refused(&self, reason: &NoUndo) -> String {
+        format!("Cannot be undone after commit: {}", self.no_undo(reason))
+    }
+
+    fn undo_not_saved(&self, error: &Error) -> String {
+        format!(
+            "Cannot be undone after commit, the old rows could not be saved: {}",
+            self.error(error)
+        )
+    }
+
+    fn undo_restores(&self, rows: u64) -> String {
+        format!("Restores {}", self.rows(rows))
+    }
+
+    fn undo_skipped(&self, rows: u64) -> String {
+        format!("Left as they are: {}", self.rows(rows))
+    }
+
+    fn skipped_row(&self, key: &str, why: Skip) -> String {
+        let why = match why {
+            Skip::Changed => "changed since the statement ran",
+            Skip::Gone => "deleted since the statement ran",
+            Skip::Present => "a row with this key exists again",
+        };
+        format!("{key}: {why}")
+    }
+
+    fn more_rows(&self, rows: u64) -> String {
+        format!("… and {}", self.counted(rows, "more row", "more rows"))
+    }
+
+    fn undo_preparing(&self) -> &'static str {
+        "Preparing the undo…"
+    }
+
+    fn undo_gone(&self) -> &'static str {
+        "The old rows are no longer kept"
+    }
+
+    fn undo_nothing(&self) -> &'static str {
+        "Nothing was restored"
+    }
+
+    fn undo_failed(&self) -> &'static str {
+        "The undo did not run"
     }
 
     fn safe_committed(&self) -> &'static str {

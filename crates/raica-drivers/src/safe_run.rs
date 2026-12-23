@@ -250,6 +250,7 @@ async fn attempt(lease: &mut Lease<'_>, request: &Request) -> Result<RunReport> 
             undo::wrote_only_these(&counted, ran.len())?;
             Reversibility::Restores {
                 restored: Arc::new(restored.capture),
+                statements: ran.iter().map(|ran| ran.statement.clone()).collect(),
                 skipped: restored.skipped,
             }
         }
