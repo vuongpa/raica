@@ -150,7 +150,9 @@ impl ManagedSession {
                 .link()?
                 .stream(&statement, own_transaction, sink.as_mut())
                 .await;
-            lease.conclude(shielded, result).await
+            let concluded = lease.conclude(shielded, result).await;
+            core.ledger.touch();
+            concluded
         })
         .await
     }

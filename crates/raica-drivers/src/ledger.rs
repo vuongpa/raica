@@ -62,6 +62,13 @@ impl Ledger {
         }
     }
 
+    pub fn touch(&self) {
+        let mut state = self.lock();
+        if is_open(state.transaction) {
+            state.touched = Some(Instant::now());
+        }
+    }
+
     pub fn add_rows(&self, rows: u64) {
         let mut state = self.lock();
         if is_open(state.transaction) {

@@ -264,6 +264,21 @@ fn exporting_every_row_reads_again_without_writing() {
 }
 
 #[test]
+fn exporting_counts_as_activity_in_a_pending_transaction() {
+    let fixture = Fixture::new();
+    block_on(fixture.session.set_commit_mode(CommitMode::Manual)).unwrap();
+    exec(
+        &fixture.session,
+        "insert into parent (name) values ('kept')",
+    );
+    let limit = Duration::from_secs(1);
+    std::thread::sleep(limit);
+    stream(&fixture.session, "select name from parent").unwrap();
+    assert_eq!(block_on(fixture.session.expire_idle(limit)).unwrap(), None);
+    assert_eq!(fixture.session.state().transaction.pending_writes(), 1);
+}
+
+#[test]
 fn points_at_the_byte_sqlite_complains_about() {
     let fixture = Fixture::new();
     let statement = "select 'ệ',\n  nope";
