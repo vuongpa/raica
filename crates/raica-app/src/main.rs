@@ -1,5 +1,6 @@
 mod app;
 mod connections;
+mod diagnostics;
 mod dialogs;
 mod export;
 mod format;

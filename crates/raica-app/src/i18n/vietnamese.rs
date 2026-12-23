@@ -1841,6 +1841,14 @@ impl Strings for Vietnamese {
         "Xem bản mới trên GitHub"
     }
 
+    fn copy_diagnostics(&self) -> &'static str {
+        "Chép thông tin chẩn đoán"
+    }
+
+    fn diagnostics_copied(&self) -> &'static str {
+        "Đã chép thông tin chẩn đoán"
+    }
+
     fn totals(&self, totals: &Totals) -> String {
         match &totals.numbers {
             Some(numbers) => format!(

@@ -1,0 +1,43 @@
+name: Bug report
+description: Something does not work, or does something it should not
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Leave out host names, passwords and real data. Use made-up values in SQL and screenshots.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: In Raica, open the Help menu (the i button, top right) and choose Copy diagnostics. If no window opens, paste what the terminal prints.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Database
+      options:
+        - PostgreSQL
+        - MySQL
+        - MariaDB
+        - SQLite
+        - Not about a database
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Server version
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and what happened
+    validations:
+      required: true

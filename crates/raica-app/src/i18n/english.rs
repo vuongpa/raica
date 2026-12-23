@@ -1702,6 +1702,14 @@ impl Strings for English {
         "Check for updates on GitHub"
     }
 
+    fn copy_diagnostics(&self) -> &'static str {
+        "Copy diagnostics"
+    }
+
+    fn diagnostics_copied(&self) -> &'static str {
+        "Diagnostics copied"
+    }
+
     fn totals(&self, totals: &Totals) -> String {
         match &totals.numbers {
             Some(numbers) => format!(

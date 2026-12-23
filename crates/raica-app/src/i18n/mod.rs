@@ -433,6 +433,8 @@ pub trait Strings: Sync {
 
     fn help(&self) -> &'static str;
     fn check_for_updates(&self) -> &'static str;
+    fn copy_diagnostics(&self) -> &'static str;
+    fn diagnostics_copied(&self) -> &'static str;
 
     fn totals(&self, totals: &Totals) -> String;
 
