@@ -233,3 +233,13 @@ fn an_interrupted_write_reports_the_lost_transaction() {
     block_on(session.rollback()).unwrap();
     assert!(rows(session, "select id from parent").rows.is_empty());
 }
+
+#[test]
+fn exporting_every_row_reads_again_without_writing() {
+    let fixture = Fixture::new();
+    streaming(&fixture.session, SCHEMA);
+    assert_eq!(
+        stream(&fixture.session, "pragma user_version = 3").err(),
+        Some(Error::Refused(Refusal::NotExportable))
+    );
+}

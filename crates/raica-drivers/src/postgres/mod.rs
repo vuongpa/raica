@@ -17,8 +17,8 @@ use std::{
 use async_trait::async_trait;
 use raica_domain::{
     ConnectionProfile, Driver, Engine, Error, Impact, NoUndo, Outcome, Refusal, Result, Reversed,
-    RowEffect, Session, SslMode, TableRef, TableStructure, TableSummary, Transport, Uncounted,
-    UndoColumn, UndoTable,
+    RowEffect, RowSink, Session, SslMode, TableRef, TableStructure, TableSummary, Transport,
+    Uncounted, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, qualified_name, quote_identifier, risk_of, statements},
 };
 use tokio_postgres::{CancelToken, Client, Config, config, error::SqlState};
@@ -40,6 +40,7 @@ const BEGIN_SAFE_RUN: &str = "BEGIN; \
 const TUPLE_COUNTS: &str = "SELECT relid::int8, schemaname::text, relname::text, \
     n_tup_ins, n_tup_upd, n_tup_del FROM pg_stat_xact_user_tables \
     ORDER BY schemaname, relname";
+const EXPORT_BATCH: usize = 1000;
 const BLOCKED: &str = "SELECT left(query, 300) FROM pg_stat_activity \
     WHERE $1 = ANY(pg_blocking_pids(pid))";
 
@@ -255,6 +256,56 @@ impl PostgresLink {
         })
     }
 
+    async fn pour(&mut self, statement: &str, sink: &mut dyn RowSink) -> Result<()> {
+        let prepared = self
+            .client
+            .prepare(statement)
+            .await
+            .map_err(|error| self.failure(error))?;
+        let cursor = matches!(
+            leading_keyword(statement).as_str(),
+            "SELECT" | "VALUES" | "TABLE" | "WITH"
+        );
+        let (fetch, limit) = if cursor {
+            let declare = format!("DECLARE raica_export NO SCROLL CURSOR FOR {statement}");
+            self.client
+                .batch_execute(&declare)
+                .await
+                .map_err(|error| self.failure(error))?;
+            (
+                format!("FETCH FORWARD {EXPORT_BATCH} FROM raica_export"),
+                EXPORT_BATCH,
+            )
+        } else {
+            (statement.to_string(), usize::MAX)
+        };
+        loop {
+            let outcome = rows::read(
+                &self.client,
+                &fetch,
+                rows::Described::of(&prepared),
+                usize::MAX,
+            )
+            .await
+            .map_err(|error| self.failure(error))?;
+            let Outcome::Rows(batch) = outcome else {
+                return Err(Error::Refused(Refusal::NotExportable));
+            };
+            let last = !cursor || batch.rows.len() < limit;
+            for row in batch.rows {
+                sink.row(&batch.columns, row)?;
+            }
+            if last {
+                sink.finish(&batch.columns)?;
+                break;
+            }
+        }
+        if cursor {
+            self.run("CLOSE raica_export").await?;
+        }
+        Ok(())
+    }
+
     async fn through_cursor(
         &mut self,
         statement: &str,
@@ -355,6 +406,28 @@ impl Link for PostgresLink {
             Outcome::Affected(affected) => Ok(affected),
             Outcome::Rows(_) => Ok(0),
         }
+    }
+
+    async fn stream(
+        &mut self,
+        statement: &str,
+        own_transaction: bool,
+        sink: &mut dyn RowSink,
+    ) -> Result<()> {
+        let Some(range) = statements(statement, Engine::Postgres).into_iter().next() else {
+            return Err(Error::Refused(Refusal::NotExportable));
+        };
+        let guard = if own_transaction {
+            "BEGIN READ ONLY"
+        } else {
+            "SET LOCAL transaction_read_only = on"
+        };
+        self.run(guard).await?;
+        let result = self.pour(&statement[range], sink).await;
+        if own_transaction {
+            let _ = self.client.batch_execute("ROLLBACK").await;
+        }
+        result
     }
 
     async fn begin_safe_run(&mut self) -> Result<()> {

@@ -1506,4 +1506,40 @@ impl Strings for English {
     fn ca_file_optional(&self) -> &'static str {
         "PEM file, empty uses the system certificates"
     }
+
+    fn export_fetched(&self, rows: u64) -> String {
+        format!("Fetched rows ({})", self.number(rows))
+    }
+
+    fn export_every(&self) -> &'static str {
+        "All rows"
+    }
+
+    fn export_rerun(&self) -> &'static str {
+        "Runs the query again on the server and writes rows to the file as they arrive. You can cancel."
+    }
+
+    fn export_prod_title(&self, environment: &str) -> String {
+        format!("Run this query again on {environment}?")
+    }
+
+    fn export_prod_message(&self) -> &'static str {
+        "Exporting all rows runs the query again and reads every row from the server."
+    }
+
+    fn export_run(&self) -> &'static str {
+        "Run and export"
+    }
+
+    fn exporting_title(&self) -> &'static str {
+        "Exporting all rows"
+    }
+
+    fn rows_written(&self, rows: u64) -> String {
+        format!("{} written", self.rows(rows))
+    }
+
+    fn export_cancelled(&self) -> &'static str {
+        "Export cancelled, no file was written"
+    }
 }

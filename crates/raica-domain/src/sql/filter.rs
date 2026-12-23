@@ -7,6 +7,25 @@ pub fn can_filter(engine: Engine, statement: &str) -> bool {
         && first_word(statement, engine).is_some_and(|word| word == "SELECT" || word == "WITH")
 }
 
+pub fn can_rerun(engine: Engine, statement: &str) -> bool {
+    statements(statement, engine).len() == 1
+        && risk_of(statement, engine) == Risk::Read
+        && first_word(statement, engine).is_some_and(|word| {
+            matches!(
+                word.trim_start_matches('('),
+                "" | "SELECT"
+                    | "WITH"
+                    | "VALUES"
+                    | "TABLE"
+                    | "SHOW"
+                    | "EXPLAIN"
+                    | "DESCRIBE"
+                    | "DESC"
+                    | "PRAGMA"
+            )
+        })
+}
+
 pub fn filtered_query(engine: Engine, statement: &str, filter: &str) -> Result<String> {
     let Some(filter) = condition(filter) else {
         return Ok(statement.to_string());
@@ -236,6 +255,31 @@ mod tests {
             "(b = 2 OR c = 3) AND a = 1"
         );
         assert_eq!(narrow_filter("a = 1", "a = 1"), "a = 1");
+    }
+
+    #[test]
+    fn only_a_single_read_that_returns_rows_can_be_run_again() {
+        for statement in [
+            "select * from t",
+            "  -- note\nwith x as (select 1) select * from x",
+            "(select 1) union (select 2)",
+            "show tables",
+        ] {
+            assert!(can_rerun(Engine::Mysql, statement), "{statement}");
+        }
+        for statement in [
+            "delete from t where id = 1 returning *",
+            "with gone as (delete from t returning *) select * from gone",
+            "select nextval('s')",
+            "select * into copy from t",
+            "explain analyze delete from t",
+            "select 1; select 2",
+            "begin",
+            "set search_path to a",
+            "call refresh()",
+        ] {
+            assert!(!can_rerun(Engine::Postgres, statement), "{statement}");
+        }
     }
 
     #[test]

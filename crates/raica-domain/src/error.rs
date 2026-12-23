@@ -113,6 +113,8 @@ pub enum Refusal {
     SshSettings(SshFault),
     #[error("COPY over STDIN/STDOUT is not supported, run a SELECT and export CSV")]
     ClientCopy,
+    #[error("Only a query that just reads can be run again to export every row")]
+    NotExportable,
     #[error("This write has to go through Safe run")]
     NeedsSafeRun,
     #[error(

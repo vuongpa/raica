@@ -8,7 +8,10 @@ use gpui::{
 use raica_domain::{
     Cell, CommitMode, ConnectionId, Engine, Error, Outcome, PageRequest, Refusal, Result,
     ResultSet, RowChange, SAFE_RUN_HOLD, Sort, TableKind, TableRef, TableStructure, Verdict, Work,
-    sql::{TemplateKind, change_statement, key_filter, narrow_filter, stable_order, value_filter},
+    sql::{
+        TemplateKind, change_statement, full_query, key_filter, narrow_filter, stable_order,
+        value_filter,
+    },
 };
 use raica_ui::{
     Breadcrumb, Button, IconName, InputEvent, InputState, MenuItem, Segmented, Separator, Spinner,
@@ -1138,7 +1141,30 @@ impl TableTab {
         self.commit_edit(cx);
         let grid = self.grid.read(cx);
         let (result, unsaved) = (grid.snapshot(cx), grid.pending(cx));
-        export::export(result, format, &self.table.name, unsaved, window, cx);
+        let rerun = self.rerun(cx);
+        export::export(result, format, &self.table.name, unsaved, rerun, window, cx);
+    }
+
+    fn rerun(&self, cx: &App) -> Option<export::Rerun> {
+        let mut request = self.request(0, 0);
+        request.sort = stable_order(&request.sort, &self.structure.as_ref()?.primary_key());
+        let engine = self.engine(cx);
+        let database = if engine == Engine::Mysql {
+            self.table.schema.clone()
+        } else {
+            self.database.clone()
+        };
+        Some(export::Rerun {
+            hub: self.hub.clone(),
+            key: self.key(cx),
+            database,
+            statement: full_query(engine, &request),
+            target: self
+                .hub
+                .read(cx)
+                .profile(self.connection)
+                .map(Target::from)?,
+        })
     }
 
     fn sub_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

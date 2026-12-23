@@ -424,3 +424,24 @@ fn every_statement_runs_in_the_database_its_tab_shows() {
         ["raica".to_string()]
     );
 }
+
+#[test]
+fn exporting_every_row_reads_again_without_writing() {
+    let fixture = Fixture::new();
+    streaming(&fixture.session, &fixture.schema);
+    let schema = &fixture.schema;
+    exec(
+        &fixture.session,
+        &format!(
+            "create function {schema}.sneaky() returns int reads sql data begin insert into {schema}.parent values (99999, 'x'); return 1; end"
+        ),
+    );
+    let error = stream(&fixture.session, &format!("select {schema}.sneaky()"))
+        .err()
+        .unwrap();
+    assert!(error.to_string().contains("READ ONLY"), "{error}");
+    let count = format!("select id from {schema}.parent where id = 99999");
+    assert!(rows(&fixture.session, &count).rows.is_empty());
+    let shown = stream(&fixture.session, "show variables like 'version'").unwrap();
+    assert_eq!(shown.rows.len(), 1);
+}

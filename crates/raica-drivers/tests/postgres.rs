@@ -516,3 +516,35 @@ fn a_connection_lost_during_commit_is_reported_as_unknown() {
             .is_empty()
     );
 }
+
+#[test]
+fn exporting_every_row_reads_again_without_writing() {
+    let fixture = Fixture::new();
+    streaming(&fixture.session, &fixture.schema);
+    let schema = &fixture.schema;
+    exec(
+        &fixture.session,
+        &format!(
+            "create function {schema}.sneaky() returns int language sql as 'insert into {schema}.parent values (99999, ''x'') returning id'"
+        ),
+    );
+    let hidden = format!("select {schema}.sneaky()");
+    let count = format!("select id from {schema}.parent where id = 99999");
+    let error = stream(&fixture.session, &hidden).err().unwrap();
+    assert!(error.to_string().contains("read-only"), "{error}");
+    block_on(fixture.session.set_commit_mode(CommitMode::Manual)).unwrap();
+    exec(
+        &fixture.session,
+        &format!("delete from {schema}.parent where id = 1"),
+    );
+    let error = stream(&fixture.session, &hidden).err().unwrap();
+    assert!(error.to_string().contains("read-only"), "{error}");
+    exec(
+        &fixture.session,
+        &format!("delete from {schema}.parent where id = 2"),
+    );
+    block_on(fixture.session.commit()).unwrap();
+    assert!(rows(&fixture.session, &count).rows.is_empty());
+    let shown = stream(&fixture.session, "show server_version").unwrap();
+    assert_eq!(shown.rows.len(), 1);
+}

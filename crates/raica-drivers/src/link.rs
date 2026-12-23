@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use raica_domain::{
-    Engine, Impact, NoUndo, Outcome, Result, Reversed, TableRef, TableStructure, TableSummary,
-    Transport, Uncounted, UndoColumn, UndoTable, sql::WriteTarget,
+    Engine, Impact, NoUndo, Outcome, Result, Reversed, RowSink, TableRef, TableStructure,
+    TableSummary, Transport, Uncounted, UndoColumn, UndoTable, sql::WriteTarget,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +40,12 @@ pub(crate) trait Link: Send {
     async fn structure(&mut self, table: &TableRef) -> Result<TableStructure>;
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome>;
     async fn run(&mut self, statement: &str) -> Result<u64>;
+    async fn stream(
+        &mut self,
+        statement: &str,
+        own_transaction: bool,
+        sink: &mut dyn RowSink,
+    ) -> Result<()>;
     async fn transaction_status(
         &mut self,
         expected: LinkTransaction,

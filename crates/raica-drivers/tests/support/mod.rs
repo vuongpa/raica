@@ -1,15 +1,16 @@
 #![allow(dead_code)]
 
 use std::{
-    sync::Arc,
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
 
 pub use futures_executor::block_on;
 use raica_domain::{
-    Cell, CommitMode, ConnectionProfile, ConstraintKind, Environment, Error, Outcome, PageRequest,
-    Refusal, Result, ResultSet, RowChange, Session, Sort, TableKind, TableRef, TransactionState,
+    Cell, Column, CommitMode, ConnectionProfile, ConstraintKind, Environment, Error, Outcome,
+    PageRequest, Refusal, Result, ResultSet, RowChange, RowSink, Session, Sort, TableKind,
+    TableRef, TransactionState,
 };
 use raica_drivers::registry;
 
@@ -597,4 +598,108 @@ pub fn references(session: &Arc<dyn Session>, schema: &str) {
             .any(|constraint| constraint.kind == ConstraintKind::PrimaryKey
                 && constraint.columns == ["id"])
     );
+}
+
+#[derive(Default)]
+pub struct Poured {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Cell>>,
+}
+
+#[derive(Clone, Default)]
+pub struct Collector {
+    pub poured: Arc<Mutex<Poured>>,
+    pub stop_after: Option<usize>,
+}
+
+impl RowSink for Collector {
+    fn row(&mut self, _columns: &[Column], cells: Vec<Cell>) -> Result<()> {
+        let mut poured = self.poured.lock().unwrap();
+        if Some(poured.rows.len()) == self.stop_after {
+            return Err(Error::Cancelled);
+        }
+        poured.rows.push(cells);
+        Ok(())
+    }
+
+    fn finish(&mut self, columns: &[Column]) -> Result<()> {
+        self.poured.lock().unwrap().columns =
+            columns.iter().map(|column| column.name.clone()).collect();
+        Ok(())
+    }
+}
+
+pub fn stream(session: &Arc<dyn Session>, statement: &str) -> Result<Poured> {
+    let collector = Collector::default();
+    block_on(session.stream(None, statement, Box::new(collector.clone())))?;
+    Ok(std::mem::take(&mut *collector.poured.lock().unwrap()))
+}
+
+pub fn streaming(session: &Arc<dyn Session>, schema: &str) {
+    seed(session, schema, 700);
+    exec(
+        session,
+        &format!(
+            "insert into {schema}.parent select id + 700, name from {schema}.parent order by id"
+        ),
+    );
+    exec(
+        session,
+        &format!(
+            "insert into {schema}.parent select id + 1400, name from {schema}.parent order by id"
+        ),
+    );
+    let query = format!("select id, name from {schema}.parent order by id; -- all");
+    let all = stream(session, &query).unwrap();
+    assert_eq!(all.columns, ["id", "name"]);
+    assert_eq!(all.rows.len(), 2800);
+    assert_eq!(all.rows[0][0], Cell::text("1"));
+    assert_eq!(all.rows[2799][0], Cell::text("2800"));
+
+    let none = stream(
+        session,
+        &format!("select id, name from {schema}.parent where id < 0"),
+    )
+    .unwrap();
+    assert_eq!((none.columns.len(), none.rows.len()), (2, 0));
+
+    for write in [
+        format!("delete from {schema}.parent"),
+        format!("update {schema}.parent set name = 'x' where id = 1"),
+        format!("select 1; delete from {schema}.parent"),
+    ] {
+        assert_eq!(
+            stream(session, &write).err(),
+            Some(Error::Refused(Refusal::NotExportable)),
+            "{write}"
+        );
+    }
+    assert_eq!(rows(session, &query).rows.len(), 1000);
+
+    let stopped = Collector {
+        stop_after: Some(1500),
+        ..Default::default()
+    };
+    let error = block_on(session.stream(None, &query, Box::new(stopped))).unwrap_err();
+    assert_eq!(error, Error::Cancelled);
+    assert_eq!(texts(&rows(session, "select 1"), 0), ["1"]);
+
+    block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
+    exec(
+        session,
+        &format!("delete from {schema}.parent where id > 2"),
+    );
+    assert_eq!(stream(session, &query).unwrap().rows.len(), 2);
+    assert!(stream(session, "select * from definitely_missing_table").is_err());
+    assert_eq!(
+        session.state().transaction,
+        TransactionState::Open { writes: 1 }
+    );
+    exec(
+        session,
+        &format!("delete from {schema}.parent where id = 2"),
+    );
+    assert_eq!(stream(session, &query).unwrap().rows.len(), 1);
+    block_on(session.rollback()).unwrap();
+    block_on(session.set_commit_mode(CommitMode::Auto)).unwrap();
 }

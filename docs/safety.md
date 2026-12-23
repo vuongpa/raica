@@ -59,6 +59,8 @@ A safe run of one plain `UPDATE` or `DELETE` can be undone from History for 7 da
 | A read-only connection refuses writes, in the app and on the server | `enforces_read_only` |
 | Saving grid edits changes all rows or none when a row no longer matches | `applies_changes_and_rolls_back_conflicts` |
 | Losing a connection with uncommitted work is reported, not silently retried | `a_lost_connection_with_pending_work_is_reported` |
+| Exporting all rows runs only a single query that reads, again, inside a read-only transaction | `only_a_single_read_that_returns_rows_can_be_run_again`, the three `exporting_every_row_reads_again_without_writing` tests |
+| On Prod, exporting all rows asks before it runs the query again | by hand |
 | MySQL statements that would commit your pending work by themselves are refused | `mysql_statements_that_would_commit_pending_work_are_refused`, `refuses_to_commit_pending_work_as_a_side_effect` |
 
 ## Choosing the connection type
@@ -126,7 +128,7 @@ The Linux keyring is also tested against a real, private `gnome-keyring-daemon` 
 
 **Undo keeps production values on your disk.** The files are not encrypted. They are removed after 7 days while Raica is running, or the next time it starts.
 
-**Reads are not held back.** A `SELECT` that calls a function which writes is classified as a read and runs straight away.
+**Reads are not held back.** A `SELECT` that calls a function which writes is classified as a read and runs straight away. Exporting all rows is stricter, because the server refuses the write inside its read-only transaction, except on MySQL while you have a transaction of your own open.
 
 **A rollback does not undo everything.** PostgreSQL sequences and MySQL auto-increment counters keep their new values. Triggers, functions and procedures that reach outside the transaction (`dblink`, a request to another service, a table without transactions) have already acted. MySQL reports the last case and Raica shows it; the others are invisible.
 

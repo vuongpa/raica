@@ -375,6 +375,16 @@ pub trait Strings: Sync {
     fn rolls_back_when_idle(&self, left: &str) -> String;
     fn idle_warning(&self, connection: &str) -> String;
     fn idle_rolled_back(&self, connection: &str, rows: u64) -> String;
+
+    fn export_fetched(&self, rows: u64) -> String;
+    fn export_every(&self) -> &'static str;
+    fn export_rerun(&self) -> &'static str;
+    fn export_prod_title(&self, environment: &str) -> String;
+    fn export_prod_message(&self) -> &'static str;
+    fn export_run(&self) -> &'static str;
+    fn exporting_title(&self) -> &'static str;
+    fn rows_written(&self, rows: u64) -> String;
+    fn export_cancelled(&self) -> &'static str;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {

@@ -16,7 +16,7 @@ use raica_domain::{
     CommitMode, ConnectionId, Engine, Error, Execution, Outcome, Refusal, Result, SAFE_RUN_HOLD,
     ScriptId, ScriptInfo, Session, UndoId, Verdict, Work,
     sql::{
-        Risk, Route, Safety, can_filter, filtered_query, risk_of, route, safety_of,
+        Risk, Route, Safety, can_filter, can_rerun, filtered_query, risk_of, route, safety_of,
         script_statements,
     },
 };
@@ -1026,7 +1026,35 @@ impl SqlTab {
             return;
         };
         let result = grid.read(cx).snapshot(cx);
-        export::export(result, format, tr(cx).result_file_stem(), 0, window, cx);
+        let rerun = self.rerun(cx);
+        export::export(
+            result,
+            format,
+            tr(cx).result_file_stem(),
+            0,
+            rerun,
+            window,
+            cx,
+        );
+    }
+
+    fn rerun(&self, cx: &App) -> Option<export::Rerun> {
+        let result = self.results.get(self.shown)?;
+        let engine = self.engine(cx);
+        if !self.ran_here(result) || !can_rerun(engine, &result.statement) {
+            return None;
+        }
+        Some(export::Rerun {
+            hub: self.hub.clone(),
+            key: self.key(cx),
+            database: self.database.clone(),
+            statement: filtered_query(engine, &result.statement, &result.applied).ok()?,
+            target: self
+                .hub
+                .read(cx)
+                .profile(self.connection)
+                .map(Target::from)?,
+        })
     }
 
     fn rail(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

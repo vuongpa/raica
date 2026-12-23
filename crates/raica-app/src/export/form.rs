@@ -5,15 +5,22 @@ use gpui::{
     Render, SharedString, Styled as _, Window, div,
 };
 use raica_ui::{
-    Button, Dialog, InputState, TextField, WindowExt as _,
+    Button, Dialog, InputState, Segmented, TextField, WindowExt as _,
     theme::{Theme, Tone, size},
 };
 
 use super::{folder_shortcuts, moved_to};
 use crate::i18n::{Message, tr};
 
+pub struct Every {
+    pub fetched: String,
+    pub note: String,
+}
+
 struct ExportForm {
     note: SharedString,
+    every: Option<Every>,
+    all: bool,
     file_name: String,
     path: Entity<InputState>,
     problem: Option<Message>,
@@ -94,7 +101,25 @@ impl Render for ExportForm {
             .flex()
             .flex_col()
             .gap(size::GAP)
-            .child(div().child(self.note.clone()))
+            .children(self.every.as_ref().map(|every| {
+                let form = form.clone();
+                div().flex().child(
+                    Segmented::new("export-scope")
+                        .item(every.fetched.clone())
+                        .item(tr(cx).export_every())
+                        .selected(usize::from(self.all))
+                        .on_select(move |index, _, cx| {
+                            form.update(cx, |form, cx| {
+                                form.all = index == 1;
+                                cx.notify();
+                            })
+                        }),
+                )
+            }))
+            .child(div().child(match &self.every {
+                Some(every) if self.all => every.note.clone().into(),
+                _ => self.note.clone(),
+            }))
             .child(TextField::new(&self.path))
             .children(
                 self.replaces(cx)
@@ -133,20 +158,24 @@ impl Render for ExportForm {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn open(
     title: String,
     note: String,
+    every: Option<Every>,
     path: String,
     file_name: String,
     window: &mut Window,
     cx: &mut App,
-    on_ok: impl Fn(String, &mut Window, &mut App) + 'static,
+    on_ok: impl Fn(String, bool, &mut Window, &mut App) + 'static,
 ) {
     let title = SharedString::from(title);
     let end = path.len();
     let input = cx.new(|cx| InputState::new(window, cx).default_value(path));
     let form = cx.new(|_| ExportForm {
         note: note.into(),
+        all: every.is_some(),
+        every,
         file_name,
         path: input.clone(),
         problem: None,
@@ -160,7 +189,8 @@ pub fn open(
             let Some(path) = target.update(cx, |form, cx| form.accept(cx)) else {
                 return false;
             };
-            on_ok(path, window, cx);
+            let all = target.read(cx).all;
+            on_ok(path, all, window, cx);
             true
         });
         let entered = submit.clone();

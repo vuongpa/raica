@@ -3,7 +3,7 @@ use mysql_async::{
     consts::{ColumnFlags, ColumnType},
     prelude::Queryable,
 };
-use raica_domain::{Cell, Column, ColumnKind, Outcome, ResultSet};
+use raica_domain::{Cell, Column, ColumnKind, Outcome, ResultSet, RowSink};
 
 const BINARY_CHARSET: u16 = 63;
 
@@ -118,4 +118,23 @@ pub(super) async fn read(
         Some(result) => Outcome::Rows(result),
         None => Outcome::Affected(affected),
     })
+}
+
+pub(super) async fn pour(
+    connection: &mut Conn,
+    statement: &str,
+    sink: &mut dyn RowSink,
+) -> Result<raica_domain::Result<()>, Error> {
+    let mut response = connection.query_iter(statement).await?;
+    let shapes: Vec<Shape> = response
+        .columns()
+        .map(|sent| sent.iter().map(shape).collect())
+        .unwrap_or_default();
+    let columns: Vec<Column> = shapes.iter().map(|shape| shape.column.clone()).collect();
+    while let Some(row) = response.next().await? {
+        if let Err(error) = sink.row(&columns, cells(&row, &shapes)) {
+            return Ok(Err(error));
+        }
+    }
+    Ok(sink.finish(&columns))
 }

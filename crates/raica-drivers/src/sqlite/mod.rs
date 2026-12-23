@@ -7,11 +7,13 @@ use std::{sync::Arc, time::Duration};
 use async_trait::async_trait;
 use raica_domain::{
     Cell, Column, ColumnKind, ConnectionProfile, Driver, Engine, Error, NoUndo, Outcome, Refusal,
-    Result, ResultSet, Reversed, Session, TableRef, TableStructure, TableSummary, UndoColumn,
-    UndoTable,
+    Result, ResultSet, Reversed, RowSink, Session, TableRef, TableStructure, TableSummary,
+    UndoColumn, UndoTable,
     sql::{WriteTarget, statements},
 };
-use rusqlite::{Connection, ErrorCode, InterruptHandle, OpenFlags, types::ValueRef};
+use rusqlite::{
+    Connection, ErrorCode, InterruptHandle, OpenFlags, Row, Statement, types::ValueRef,
+};
 use tokio::task::block_in_place;
 
 use crate::{
@@ -159,6 +161,18 @@ impl Link for SqliteLink {
         })
     }
 
+    async fn stream(
+        &mut self,
+        statement: &str,
+        _own_transaction: bool,
+        sink: &mut dyn RowSink,
+    ) -> Result<()> {
+        let Some(range) = statements(statement, Engine::Sqlite).into_iter().next() else {
+            return Err(Error::Refused(Refusal::NotExportable));
+        };
+        self.blocking(|connection| pour(connection, &statement[range], sink))?
+    }
+
     async fn transaction_status(
         &mut self,
         _expected: LinkTransaction,
@@ -242,7 +256,42 @@ fn run_one(connection: &Connection, sql: &str, max_rows: usize) -> rusqlite::Res
             0
         }));
     }
-    let mut columns: Vec<Column> = statement
+    let mut columns = described(&statement);
+    let mut result = ResultSet::default();
+    let mut rows = statement.raw_query();
+    while let Some(row) = rows.next()? {
+        if result.rows.len() == max_rows {
+            result.truncated = true;
+            break;
+        }
+        result.rows.push(read_row(row, &mut columns)?);
+    }
+    result.columns = columns;
+    Ok(Outcome::Rows(result))
+}
+
+fn pour(
+    connection: &Connection,
+    sql: &str,
+    sink: &mut dyn RowSink,
+) -> rusqlite::Result<Result<()>> {
+    let mut statement = connection.prepare(sql)?;
+    if !statement.readonly() || statement.column_count() == 0 {
+        return Ok(Err(Error::Refused(Refusal::NotExportable)));
+    }
+    let mut columns = described(&statement);
+    let mut rows = statement.raw_query();
+    while let Some(row) = rows.next()? {
+        let cells = read_row(row, &mut columns)?;
+        if let Err(error) = sink.row(&columns, cells) {
+            return Ok(Err(error));
+        }
+    }
+    Ok(sink.finish(&columns))
+}
+
+fn described(statement: &Statement<'_>) -> Vec<Column> {
+    statement
         .columns()
         .map(|column| {
             let declared = column.decl_type().unwrap_or_default().to_string();
@@ -252,26 +301,19 @@ fn run_one(connection: &Connection, sql: &str, max_rows: usize) -> rusqlite::Res
                 type_name: declared,
             }
         })
-        .collect();
-    let mut result = ResultSet::default();
-    let mut rows = statement.raw_query();
-    while let Some(row) = rows.next()? {
-        if result.rows.len() == max_rows {
-            result.truncated = true;
-            break;
+        .collect()
+}
+
+fn read_row(row: &Row<'_>, columns: &mut [Column]) -> rusqlite::Result<Vec<Cell>> {
+    let mut cells = Vec::with_capacity(columns.len());
+    for (index, column) in columns.iter_mut().enumerate() {
+        let value = row.get_ref(index)?;
+        if column.type_name.is_empty() && column.kind == ColumnKind::Other {
+            column.kind = stored_kind(value);
         }
-        let mut cells = Vec::with_capacity(width);
-        for (index, column) in columns.iter_mut().enumerate() {
-            let value = row.get_ref(index)?;
-            if column.type_name.is_empty() && column.kind == ColumnKind::Other {
-                column.kind = stored_kind(value);
-            }
-            cells.push(cell(value));
-        }
-        result.rows.push(cells);
+        cells.push(cell(value));
     }
-    result.columns = columns;
-    Ok(Outcome::Rows(result))
+    Ok(cells)
 }
 
 fn declared_kind(declared: &str) -> ColumnKind {

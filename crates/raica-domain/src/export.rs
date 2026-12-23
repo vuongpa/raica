@@ -1,7 +1,9 @@
+use std::io::{self, Write};
+
 use serde::de::IgnoredAny;
 
 use crate::{
-    Cell, ColumnKind, Engine, Error, Refusal, Result, ResultSet, TableRef,
+    Cell, Column, ColumnKind, Engine, Error, Refusal, Result, ResultSet, TableRef,
     sql::{qualified_name, quote_identifier, text_literal},
 };
 
@@ -77,57 +79,118 @@ fn sql_value(engine: Engine, kind: ColumnKind, value: &str) -> String {
 }
 
 pub fn to_csv(result: &ResultSet) -> String {
-    delimited(result, ',')
+    rendered(result, TextFormat::Csv)
 }
 
 pub fn to_tsv(result: &ResultSet) -> String {
-    delimited(result, '\t')
+    rendered(result, TextFormat::Tsv)
 }
 
 pub fn to_json(result: &ResultSet) -> String {
-    let keys = unique_keys(result);
-    let rows: Vec<String> = result
-        .rows
-        .iter()
-        .map(|row| {
-            let fields: Vec<String> = keys
-                .iter()
-                .zip(&result.columns)
-                .zip(row)
-                .map(|((key, column), cell)| format!("{key}: {}", json_value(column.kind, cell)))
-                .collect();
-            format!("  {{{}}}", fields.join(", "))
-        })
-        .collect();
-    if rows.is_empty() {
-        "[]\n".to_string()
-    } else {
-        format!("[\n{}\n]\n", rows.join(",\n"))
+    rendered(result, TextFormat::Json)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextFormat {
+    Csv,
+    Tsv,
+    Json,
+}
+
+impl TextFormat {
+    fn delimiter(self) -> Option<char> {
+        match self {
+            TextFormat::Csv => Some(','),
+            TextFormat::Tsv => Some('\t'),
+            TextFormat::Json => None,
+        }
     }
 }
 
-fn delimited(result: &ResultSet, delimiter: char) -> String {
-    let separator = delimiter.to_string();
-    let header: Vec<String> = result
-        .columns
-        .iter()
-        .map(|column| field(&column.name, delimiter))
-        .collect();
-    let mut output = header.join(&separator);
-    output.push('\n');
-    for row in &result.rows {
-        let fields: Vec<String> = row
-            .iter()
-            .map(|cell| match cell {
-                Cell::Null => String::new(),
-                Cell::Text(value) => field(value, delimiter),
-                Cell::Binary(length) => binary_label(*length),
-            })
-            .collect();
-        output.push_str(&fields.join(&separator));
-        output.push('\n');
+pub struct TextWriter<W> {
+    out: W,
+    format: TextFormat,
+    keys: Option<Vec<String>>,
+    rows: u64,
+}
+
+impl<W: Write> TextWriter<W> {
+    pub fn new(out: W, format: TextFormat) -> Self {
+        Self {
+            out,
+            format,
+            keys: None,
+            rows: 0,
+        }
     }
-    output
+
+    pub fn row(&mut self, columns: &[Column], cells: &[Cell]) -> io::Result<()> {
+        self.start(columns)?;
+        match self.format.delimiter() {
+            Some(delimiter) => {
+                let fields: Vec<String> = cells
+                    .iter()
+                    .map(|cell| match cell {
+                        Cell::Null => String::new(),
+                        Cell::Text(value) => field(value, delimiter),
+                        Cell::Binary(length) => binary_label(*length),
+                    })
+                    .collect();
+                writeln!(self.out, "{}", fields.join(&delimiter.to_string()))?;
+            }
+            None => {
+                let fields: Vec<String> = self
+                    .keys
+                    .iter()
+                    .flatten()
+                    .zip(columns)
+                    .zip(cells)
+                    .map(|((key, column), cell)| {
+                        format!("{key}: {}", json_value(column.kind, cell))
+                    })
+                    .collect();
+                let separator = if self.rows == 0 { "[\n" } else { ",\n" };
+                write!(self.out, "{separator}  {{{}}}", fields.join(", "))?;
+            }
+        }
+        self.rows += 1;
+        Ok(())
+    }
+
+    pub fn finish(mut self, columns: &[Column]) -> io::Result<W> {
+        self.start(columns)?;
+        if self.format == TextFormat::Json {
+            let end = if self.rows == 0 { "[]\n" } else { "\n]\n" };
+            self.out.write_all(end.as_bytes())?;
+        }
+        self.out.flush()?;
+        Ok(self.out)
+    }
+
+    fn start(&mut self, columns: &[Column]) -> io::Result<()> {
+        if self.keys.is_some() {
+            return Ok(());
+        }
+        if let Some(delimiter) = self.format.delimiter() {
+            let header: Vec<String> = columns
+                .iter()
+                .map(|column| field(&column.name, delimiter))
+                .collect();
+            writeln!(self.out, "{}", header.join(&delimiter.to_string()))?;
+        }
+        self.keys = Some(unique_keys(columns));
+        Ok(())
+    }
+}
+
+fn rendered(result: &ResultSet, format: TextFormat) -> String {
+    let mut writer = TextWriter::new(Vec::new(), format);
+    let written = result
+        .rows
+        .iter()
+        .try_for_each(|row| writer.row(&result.columns, row))
+        .and_then(|()| writer.finish(&result.columns));
+    String::from_utf8_lossy(&written.unwrap_or_default()).into_owned()
 }
 
 fn field(value: &str, delimiter: char) -> String {
@@ -146,9 +209,9 @@ fn binary_label(length: usize) -> String {
     format!("<{length} bytes>")
 }
 
-fn unique_keys(result: &ResultSet) -> Vec<String> {
-    let mut names: Vec<String> = Vec::with_capacity(result.columns.len());
-    for column in &result.columns {
+fn unique_keys(columns: &[Column]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::with_capacity(columns.len());
+    for column in columns {
         let mut name = column.name.clone();
         let mut suffix = 1;
         while names.contains(&name) {
@@ -192,7 +255,6 @@ fn typed_json(kind: ColumnKind, value: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Column;
 
     fn result() -> ResultSet {
         let column = |name: &str, kind| Column {
@@ -284,5 +346,25 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.as_array().map(Vec::len), Some(2));
         assert_eq!(to_json(&ResultSet::default()), "[]\n");
+    }
+
+    #[test]
+    fn rows_written_one_at_a_time_read_back_like_a_whole_result() {
+        let result = result();
+        for (format, whole) in [
+            (TextFormat::Csv, to_csv(&result)),
+            (TextFormat::Json, to_json(&result)),
+        ] {
+            let mut writer = TextWriter::new(Vec::new(), format);
+            for row in &result.rows {
+                writer.row(&result.columns, row).unwrap();
+            }
+            let written = writer.finish(&result.columns).unwrap();
+            assert_eq!(String::from_utf8(written).unwrap(), whole);
+        }
+        let empty = TextWriter::new(Vec::new(), TextFormat::Csv)
+            .finish(&result.columns)
+            .unwrap();
+        assert_eq!(empty, b"id,id,ok,doc,blob\n");
     }
 }

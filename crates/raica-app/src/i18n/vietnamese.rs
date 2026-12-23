@@ -136,6 +136,9 @@ impl Strings for Vietnamese {
             Refusal::ClientCopy => {
                 "COPY qua STDIN/STDOUT chưa được hỗ trợ, hãy chạy SELECT rồi xuất CSV".into()
             }
+            Refusal::NotExportable => {
+                "Chỉ câu chỉ đọc mới chạy lại được để xuất tất cả dòng".into()
+            }
             Refusal::NeedsSafeRun => "Câu ghi này phải đi qua Safe run".into(),
             Refusal::OwnTransaction => {
                 "Safe run tự mở transaction, hãy bỏ BEGIN và COMMIT hoặc chuyển sang Commit thủ công"
@@ -1638,5 +1641,41 @@ impl Strings for Vietnamese {
 
     fn ca_file_optional(&self) -> &'static str {
         "File PEM, để trống thì dùng chứng chỉ của hệ điều hành"
+    }
+
+    fn export_fetched(&self, rows: u64) -> String {
+        format!("Dòng đã nạp ({})", self.number(rows))
+    }
+
+    fn export_every(&self) -> &'static str {
+        "Tất cả dòng"
+    }
+
+    fn export_rerun(&self) -> &'static str {
+        "Chạy lại câu truy vấn trên máy chủ và ghi dần từng dòng ra file. Có thể huỷ."
+    }
+
+    fn export_prod_title(&self, environment: &str) -> String {
+        format!("Chạy lại câu này trên {environment}?")
+    }
+
+    fn export_prod_message(&self) -> &'static str {
+        "Xuất tất cả dòng sẽ chạy lại câu truy vấn và đọc mọi dòng từ máy chủ."
+    }
+
+    fn export_run(&self) -> &'static str {
+        "Chạy và xuất"
+    }
+
+    fn exporting_title(&self) -> &'static str {
+        "Đang xuất tất cả dòng"
+    }
+
+    fn rows_written(&self, rows: u64) -> String {
+        format!("Đã ghi {}", self.rows(rows))
+    }
+
+    fn export_cancelled(&self) -> &'static str {
+        "Đã huỷ xuất, không ghi file nào"
     }
 }

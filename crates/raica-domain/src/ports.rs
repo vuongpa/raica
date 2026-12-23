@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    CommitMode, ConnectionId, ConnectionProfile, Engine, Error, Execution, Language, PageRequest,
-    Refusal, Result, ResultSet, RowChange, SafeRun, SessionState, TableKind, TableRef,
+    Cell, Column, CommitMode, ConnectionId, ConnectionProfile, Engine, Error, Execution, Language,
+    PageRequest, Refusal, Result, ResultSet, RowChange, SafeRun, SessionState, TableKind, TableRef,
     TableStructure, TableSummary, Transport, UndoId, UndoRecord, Work,
 };
 
@@ -27,6 +27,11 @@ pub trait TransactionControl: Send + Sync {
     async fn commit(&self) -> Result<()>;
     async fn rollback(&self) -> Result<()>;
     async fn expire_idle(&self, limit: Duration) -> Result<Option<u64>>;
+}
+
+pub trait RowSink: Send {
+    fn row(&mut self, columns: &[Column], cells: Vec<Cell>) -> Result<()>;
+    fn finish(&mut self, columns: &[Column]) -> Result<()>;
 }
 
 #[async_trait]
@@ -55,6 +60,12 @@ pub trait Session: Catalog + TransactionControl {
         max_rows: usize,
         hold: Duration,
     ) -> Result<Arc<dyn SafeRun>>;
+    async fn stream(
+        &self,
+        database: Option<&str>,
+        statement: &str,
+        sink: Box<dyn RowSink>,
+    ) -> Result<()>;
     async fn fetch_page(&self, request: &PageRequest) -> Result<ResultSet>;
     async fn count_rows(&self, request: &PageRequest) -> Result<u64>;
     async fn apply(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64>;

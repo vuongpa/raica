@@ -6,10 +6,10 @@ use std::{
 use async_trait::async_trait;
 use raica_domain::{
     Catalog, CommitMode, ConnectionProfile, Engine, Error, Execution, Outcome, PageRequest,
-    Refusal, Result, ResultSet, RowChange, SafeRun, Session, SessionState, TableRef,
+    Refusal, Result, ResultSet, RowChange, RowSink, SafeRun, Session, SessionState, TableRef,
     TableStructure, TableSummary, TransactionControl, TransactionState, Transport, Work,
     sql::{
-        Effect, Risk, Safety, count_query, page_query, risk_of, safety_of, statements,
+        Effect, Risk, Safety, can_rerun, count_query, page_query, risk_of, safety_of, statements,
         write_targets,
     },
 };
@@ -118,6 +118,39 @@ impl ManagedSession {
                 elapsed,
                 switched,
             })
+        })
+        .await
+    }
+
+    async fn pour(
+        &self,
+        database: Option<&str>,
+        statement: &str,
+        mut sink: Box<dyn RowSink>,
+    ) -> Result<()> {
+        if !can_rerun(self.core.engine, statement) {
+            return Err(Error::Refused(Refusal::NotExportable));
+        }
+        let (core, ticket) = self.begin();
+        let statement = statement.to_string();
+        let database = self.database_for(database);
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            if let Some(refusal) = core.ledger.refusal() {
+                return Err(refusal);
+            }
+            if matches!(core.ledger.transaction(), TransactionState::Failed { .. }) {
+                return Err(Error::Refused(Refusal::FailedTransaction));
+            }
+            let parts = parts(&statement, core.engine);
+            lease.enter(database.as_deref(), parts.iter()).await?;
+            let own_transaction = !core.ledger.is_open();
+            let shielded = lease.shield().await?;
+            let result = lease
+                .link()?
+                .stream(&statement, own_transaction, sink.as_mut())
+                .await;
+            lease.conclude(shielded, result).await
         })
         .await
     }
@@ -448,6 +481,15 @@ impl Session for ManagedSession {
         };
         let held = safe_run::start(core, ticket, request).await?;
         Ok(Arc::new(held))
+    }
+
+    async fn stream(
+        &self,
+        database: Option<&str>,
+        statement: &str,
+        sink: Box<dyn RowSink>,
+    ) -> Result<()> {
+        self.pour(database, statement, sink).await
     }
 
     async fn fetch_page(&self, request: &PageRequest) -> Result<ResultSet> {

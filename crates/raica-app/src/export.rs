@@ -1,39 +1,30 @@
 mod form;
+mod rerun;
 
 use std::path::{Path, PathBuf};
 
 use gpui::{App, Window};
-use raica_domain::{ResultSet, to_csv, to_json};
+use raica_domain::{ResultSet, to_csv, to_json, to_tsv};
 use raica_ui::{Toast, WindowExt as _};
 
 use crate::i18n::{Strings, tr};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Format {
-    Csv,
-    Json,
+pub use raica_domain::TextFormat as Format;
+pub use rerun::Rerun;
+
+fn extension(format: Format) -> &'static str {
+    match format {
+        Format::Csv => "csv",
+        Format::Tsv => "tsv",
+        Format::Json => "json",
+    }
 }
 
-impl Format {
-    fn extension(self) -> &'static str {
-        match self {
-            Format::Csv => "csv",
-            Format::Json => "json",
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Format::Csv => "CSV",
-            Format::Json => "JSON",
-        }
-    }
-
-    fn render(self, result: &ResultSet) -> String {
-        match self {
-            Format::Csv => to_csv(result),
-            Format::Json => to_json(result),
-        }
+fn render(format: Format, result: &ResultSet) -> String {
+    match format {
+        Format::Csv => to_csv(result),
+        Format::Tsv => to_tsv(result),
+        Format::Json => to_json(result),
     }
 }
 
@@ -69,7 +60,7 @@ fn write(
     let target = path.clone();
     let saved = cx
         .background_executor()
-        .spawn(async move { std::fs::write(&target, format.render(&result)) });
+        .spawn(async move { std::fs::write(&target, render(format, &result)) });
     window
         .spawn(cx, async move |cx| {
             let outcome = saved.await;
@@ -117,6 +108,15 @@ fn moved_to(path: &str, directory: &Path, fallback: &str) -> String {
     directory.join(name).display().to_string()
 }
 
+fn every_note(strings: &dyn Strings, unsaved: usize) -> String {
+    let scope = strings.export_rerun().to_string();
+    if unsaved == 0 {
+        scope
+    } else {
+        format!("{scope}\n{}", strings.export_unsaved(unsaved as u64))
+    }
+}
+
 fn scope_note(strings: &dyn Strings, rows: usize, truncated: bool, unsaved: usize) -> String {
     let scope = if truncated {
         strings.export_partial(rows as u64)
@@ -135,14 +135,16 @@ pub fn export(
     format: Format,
     stem: &str,
     unsaved: usize,
+    rerun: Option<Rerun>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let name = format!("{stem}.{}", format.extension());
+    let name = format!("{stem}.{}", extension(format));
     let directory = default_directory();
     let fallback = directory.join(&name).display().to_string();
-    if unsaved > 0 {
-        ask_path(result, format, fallback, name, unsaved, window, cx);
+    let rerun = rerun.filter(|_| result.truncated);
+    if unsaved > 0 || rerun.is_some() {
+        ask_path(result, format, fallback, name, unsaved, rerun, window, cx);
         return;
     }
     let chosen = cx.prompt_for_new_path(&directory, Some(&name));
@@ -152,40 +154,54 @@ pub fn export(
             cx.update(|window, cx| match outcome {
                 Ok(Ok(Some(path))) => write(result, format, path, unsaved, window, cx),
                 Ok(Ok(None)) => {}
-                _ => ask_path(result, format, fallback, name, unsaved, window, cx),
+                _ => ask_path(result, format, fallback, name, unsaved, None, window, cx),
             })
             .ok();
         })
         .detach();
 }
 
+#[allow(clippy::too_many_arguments)]
 fn ask_path(
     result: ResultSet,
     format: Format,
     path: String,
     file_name: String,
     unsaved: usize,
+    rerun: Option<Rerun>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let title = tr(cx).export_title(format.label());
-    let note = scope_note(tr(cx), result.rows.len(), result.truncated, unsaved);
+    let strings = tr(cx);
+    let title = strings.export_title(&extension(format).to_ascii_uppercase());
+    let note = scope_note(strings, result.rows.len(), result.truncated, unsaved);
+    let every = rerun.as_ref().map(|_| form::Every {
+        fetched: strings.export_fetched(result.rows.len() as u64),
+        note: every_note(strings, unsaved),
+    });
     form::open(
         title,
         note,
+        every,
         path,
         file_name,
         window,
         cx,
-        move |path, window, cx| {
-            write(
+        move |path, every, window, cx| match (&rerun, every) {
+            (Some(rerun), true) => {
+                let rerun = rerun.clone();
+                window.defer(cx, move |window, cx| {
+                    rerun::confirm_and_run(rerun, format, PathBuf::from(path), window, cx)
+                });
+            }
+            _ => write(
                 result.clone(),
                 format,
                 PathBuf::from(path),
                 unsaved,
                 window,
                 cx,
-            )
+            ),
         },
     )
 }

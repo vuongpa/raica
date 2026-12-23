@@ -11,8 +11,8 @@ use mysql_async::{
     prelude::Queryable,
 };
 use raica_domain::{
-    ConnectionProfile, Driver, Engine, Error, NoUndo, Outcome, Result, Reversed, Session, SslMode,
-    TableRef, TableStructure, TableSummary, Transport, UndoColumn, UndoTable,
+    ConnectionProfile, Driver, Engine, Error, NoUndo, Outcome, Result, Reversed, RowSink, Session,
+    SslMode, TableRef, TableStructure, TableSummary, Transport, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, quote_identifier, risk_of, statements, text_literal},
 };
 
@@ -359,6 +359,25 @@ impl Link for MysqlLink {
             }
         }
         Ok(None)
+    }
+
+    async fn stream(
+        &mut self,
+        statement: &str,
+        own_transaction: bool,
+        sink: &mut dyn RowSink,
+    ) -> Result<()> {
+        if own_transaction {
+            self.command("START TRANSACTION READ ONLY").await?;
+        }
+        let poured = rows::pour(&mut self.connection, statement, sink)
+            .await
+            .map_err(|error| self.failure(error))
+            .and_then(|written| written);
+        if own_transaction && self.command("ROLLBACK").await.is_err() {
+            self.broken = true;
+        }
+        poured
     }
 
     async fn begin_safe_run(&mut self) -> Result<()> {

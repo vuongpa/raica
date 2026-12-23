@@ -44,7 +44,7 @@ pub fn count_query(engine: Engine, request: &PageRequest) -> String {
     selection(engine, "COUNT(*)", request)
 }
 
-pub fn page_query(engine: Engine, request: &PageRequest) -> String {
+pub fn full_query(engine: Engine, request: &PageRequest) -> String {
     let mut query = selection(engine, "*", request);
     if !request.sort.is_empty() {
         let order: Vec<String> = request
@@ -57,6 +57,11 @@ pub fn page_query(engine: Engine, request: &PageRequest) -> String {
             .collect();
         query.push_str(&format!("\nORDER BY {}", order.join(", ")));
     }
+    query
+}
+
+pub fn page_query(engine: Engine, request: &PageRequest) -> String {
+    let mut query = full_query(engine, request);
     query.push_str(&format!(
         "\nLIMIT {} OFFSET {}",
         request.limit, request.offset
