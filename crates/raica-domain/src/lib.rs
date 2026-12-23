@@ -11,6 +11,7 @@ mod result;
 mod safe_run;
 pub mod sql;
 mod transaction;
+mod undo;
 mod url;
 
 pub use catalog::*;
@@ -25,4 +26,5 @@ pub use profile::*;
 pub use result::*;
 pub use safe_run::*;
 pub use transaction::*;
+pub use undo::*;
 pub use url::*;
