@@ -9,8 +9,8 @@ use raica_domain::{
     Refusal, Result, ResultSet, RowChange, RowSink, SafeRun, SchemaObject, Session, SessionState,
     TableRef, TableStructure, TableSummary, TransactionControl, TransactionState, Transport, Work,
     sql::{
-        Effect, Risk, Safety, can_rerun, count_query, page_query, risk_of, safety_of, statements,
-        write_targets,
+        Effect, Risk, Safety, can_rerun, count_query, first_word, page_query, risk_of, safety_of,
+        statements, write_targets,
     },
 };
 
@@ -230,13 +230,9 @@ async fn guard(lease: &mut Lease<'_>, parts: &[Part], confirmed: bool) -> Result
 }
 
 pub(crate) fn heads(script: &str, engine: Engine) -> impl Iterator<Item = String> {
-    statements(script, engine).into_iter().map(|range| {
-        script[range]
-            .chars()
-            .take_while(char::is_ascii_alphabetic)
-            .collect::<String>()
-            .to_ascii_uppercase()
-    })
+    statements(script, engine)
+        .into_iter()
+        .filter_map(move |range| first_word(&script[range], engine))
 }
 
 fn may_move(engine: Engine, script: &str) -> bool {

@@ -488,6 +488,16 @@ fn postgres_code_after_a_carriage_return_is_guarded() {
 }
 
 #[test]
+fn mysql_code_the_server_skips_is_not_unwrapped_and_run() {
+    let bench = Bench::new(Engine::Mysql);
+    let run = bench
+        .start(&["select 1;\n/*!99999 delete from {s}.child */;\nselect 2"])
+        .unwrap();
+    assert_eq!(settle(run, true), Verdict::Committed);
+    assert_eq!(bench.children(), 3);
+}
+
+#[test]
 fn mysql_tries_writes_before_committing_them() {
     let bench = Bench::new(Engine::Mysql);
     everything(&bench, "select sleep(20)");

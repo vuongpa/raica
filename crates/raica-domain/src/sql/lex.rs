@@ -33,6 +33,29 @@ pub(crate) fn scan(script: &str, engine: Engine) -> Vec<Token> {
     .collect()
 }
 
+pub(crate) enum Gate {
+    Opens(u32),
+    Closes,
+    MariaDb(u32),
+}
+
+pub(crate) fn gate(comment: &str, engine: Engine) -> Option<Gate> {
+    if engine != Engine::Mysql {
+        return None;
+    }
+    let version = |rest: &str| {
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().unwrap_or(0)
+    };
+    if let Some(rest) = comment.strip_prefix("/*!") {
+        Some(Gate::Opens(version(rest)))
+    } else if let Some(rest) = comment.strip_prefix("/*M!") {
+        Some(Gate::MariaDb(version(rest).max(1)))
+    } else {
+        (comment == "*/").then_some(Gate::Closes)
+    }
+}
+
 struct Lexer<'a> {
     script: &'a str,
     engine: Engine,

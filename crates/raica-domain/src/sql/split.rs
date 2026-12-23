@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use super::lex::{Kind, Token, scan};
+use super::lex::{Gate, Kind, Token, gate, scan};
 use crate::Engine;
 
 pub fn statements(script: &str, engine: Engine) -> Vec<Range<usize>> {
@@ -15,7 +15,12 @@ fn split(script: &str, engine: Engine, at_blank_lines: bool) -> Vec<Range<usize>
     let tokens = significant(script, engine);
     let mut ranges = Vec::new();
     let mut statement = Statement::default();
-    for (index, (token, after_blank_line)) in tokens.iter().enumerate() {
+    for (index, significant) in tokens.iter().enumerate() {
+        let Significant {
+            token,
+            span,
+            after_blank_line,
+        } = significant;
         if at_blank_lines && *after_blank_line && statement.can_break(engine) {
             ranges.extend(std::mem::take(&mut statement).range);
         }
@@ -25,23 +30,50 @@ fn split(script: &str, engine: Engine, at_blank_lines: bool) -> Vec<Range<usize>
         }
         let next = tokens
             .get(index + 1)
-            .map(|(next, _)| script[next.range.clone()].to_ascii_uppercase());
-        statement.push(script, engine, token, next.as_deref());
+            .map(|next| script[next.token.range.clone()].to_ascii_uppercase());
+        statement.push(script, engine, token, span, next.as_deref());
     }
     ranges.extend(statement.range);
     ranges
 }
 
-fn significant(script: &str, engine: Engine) -> Vec<(Token, bool)> {
+struct Significant {
+    token: Token,
+    span: Range<usize>,
+    after_blank_line: bool,
+}
+
+fn significant(script: &str, engine: Engine) -> Vec<Significant> {
     let mut end = 0;
     let mut blank_line = false;
-    let mut significant = Vec::new();
+    let mut opened = None;
+    let mut significant: Vec<Significant> = Vec::new();
     for token in scan(script, engine) {
         blank_line |= script[end..token.range.start].matches('\n').count() > 1;
         end = token.range.end;
-        if token.kind != Kind::Comment {
-            significant.push((token, std::mem::take(&mut blank_line)));
+        let text = &script[token.range.clone()];
+        let gate = (token.kind == Kind::Comment)
+            .then(|| gate(text, engine))
+            .flatten();
+        match gate {
+            Some(Gate::Opens(_)) => {
+                opened.get_or_insert(token.range.start);
+                continue;
+            }
+            Some(Gate::Closes) => {
+                if let (None, Some(last)) = (opened.take(), significant.last_mut()) {
+                    last.span.end = token.range.end;
+                }
+                continue;
+            }
+            _ if token.kind == Kind::Comment => continue,
+            _ => {}
         }
+        significant.push(Significant {
+            span: opened.take().unwrap_or(token.range.start)..token.range.end,
+            after_blank_line: std::mem::take(&mut blank_line),
+            token,
+        });
     }
     significant
 }
@@ -64,18 +96,20 @@ const CONTINUATIONS: [&str; 15] = [
     "HAVING",
 ];
 
-pub(super) fn first_word(script: &str, engine: Engine) -> Option<String> {
-    let (token, _) = significant(script, engine).into_iter().next()?;
-    Some(script[token.range].to_ascii_uppercase())
+pub fn first_word(script: &str, engine: Engine) -> Option<String> {
+    let first = significant(script, engine).into_iter().next()?;
+    Some(script[first.token.range].to_ascii_uppercase())
 }
 
 pub fn continuation_after(script: &str, engine: Engine, end: usize) -> Option<String> {
-    let (token, after_blank_line) = significant(script, engine)
+    let next = significant(script, engine)
         .into_iter()
-        .find(|(token, _)| token.range.start >= end)?;
-    let word = script[token.range].to_ascii_uppercase();
-    (after_blank_line && token.kind == Kind::Word && CONTINUATIONS.contains(&word.as_str()))
-        .then_some(word)
+        .find(|next| next.span.start >= end)?;
+    let word = script[next.token.range].to_ascii_uppercase();
+    (next.after_blank_line
+        && next.token.kind == Kind::Word
+        && CONTINUATIONS.contains(&word.as_str()))
+    .then_some(word)
 }
 
 pub fn statement_at(script: &str, engine: Engine, cursor: usize) -> Option<Range<usize>> {
@@ -122,10 +156,17 @@ impl Statement {
         self.parentheses == 0 && self.can_end(engine) && !header_without_body
     }
 
-    fn push(&mut self, script: &str, engine: Engine, token: &Token, next: Option<&str>) {
+    fn push(
+        &mut self,
+        script: &str,
+        engine: Engine,
+        token: &Token,
+        span: &Range<usize>,
+        next: Option<&str>,
+    ) {
         let first = self.range.is_none();
-        let start = self.range.as_ref().map_or(token.range.start, |r| r.start);
-        self.range = Some(start..token.range.end);
+        let start = self.range.as_ref().map_or(span.start, |r| r.start);
+        self.range = Some(start..span.end);
         match token.kind {
             Kind::Symbol('(') => {
                 self.parentheses += 1;
@@ -191,6 +232,26 @@ mod tests {
             .into_iter()
             .map(|range| &script[range])
             .collect()
+    }
+
+    #[test]
+    fn a_statement_keeps_the_wrapper_of_code_a_server_may_skip() {
+        for (script, expected) in [
+            (
+                "select 1;\n/*!99999 delete from t */;\nselect 2",
+                vec!["select 1", "/*!99999 delete from t */", "select 2"],
+            ),
+            (
+                "set x = 1 /*!99999 , y = 2 */;",
+                vec!["set x = 1 /*!99999 , y = 2 */"],
+            ),
+        ] {
+            let found: Vec<&str> = statements(script, Engine::Mysql)
+                .into_iter()
+                .map(|range| &script[range])
+                .collect();
+            assert_eq!(found, expected, "{script}");
+        }
     }
 
     #[test]

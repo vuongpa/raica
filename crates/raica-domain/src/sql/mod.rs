@@ -20,6 +20,5 @@ pub use highlight::*;
 pub use reversal::*;
 pub use risk::*;
 pub use route::*;
-use split::first_word;
 pub use split::*;
 pub use template::*;
