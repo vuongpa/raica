@@ -204,7 +204,7 @@ pub fn suggest(
     };
     let mut found: Vec<Suggestion> = Vec::new();
     let mut push = |label: &str, detail: &str, kind: SuggestionKind| {
-        if matches(label) && !found.iter().any(|item| item.label == label) {
+        if found.len() < LIMIT && matches(label) && !found.iter().any(|item| item.label == label) {
             found.push(Suggestion {
                 label: label.to_string(),
                 detail: detail.to_string(),
@@ -276,7 +276,6 @@ pub fn suggest(
             push(&keyword, "", SuggestionKind::Keyword);
         }
     }
-    found.truncate(LIMIT);
     found
 }
 
@@ -334,6 +333,23 @@ mod tests {
     fn a_keyword_after_the_table_is_not_an_alias() {
         let references = references("select * from orders where id = 1", &catalog());
         assert_eq!(references[0].alias, None);
+    }
+
+    #[test]
+    fn a_large_schema_offers_only_the_first_matches() {
+        let mut catalog = catalog();
+        let table = catalog.tables["demo"][0].clone();
+        let named = |number: usize| {
+            let mut summary = table.clone();
+            summary.table.name = format!("t_{number:04}");
+            summary
+        };
+        catalog
+            .tables
+            .insert("demo".into(), (1..=5000).map(named).collect());
+        let found = suggest(None, "t", &[], &catalog);
+        assert_eq!(found.len(), LIMIT);
+        assert_eq!(found[LIMIT - 1].label, format!("t_{LIMIT:04}"));
     }
 
     #[test]
