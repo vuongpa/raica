@@ -16,7 +16,7 @@ use raica_ui::{
 use crate::{
     connections::{
         ConnectionHub, HubEvent, SessionKey, TransactionOp, open_connection_dialog,
-        open_password_prompt,
+        open_local_review, open_password_prompt,
     },
     dialogs::{self, Confirmation},
     export::Format,
@@ -40,6 +40,7 @@ pub struct Workbench {
     selected: Option<ConnectionId>,
     pub(super) dark: bool,
     pub(super) language: Language,
+    local_reviewed: bool,
     last_view: TableView,
     focus: FocusHandle,
     restored: bool,
@@ -93,6 +94,7 @@ impl Workbench {
             selected: None,
             dark: false,
             language: Language::default(),
+            local_reviewed: false,
             last_view: TableView::default(),
             focus,
             restored: false,
@@ -122,6 +124,7 @@ impl Workbench {
                 Ok(workspace) => {
                     shell.apply_workspace(workspace, window, cx);
                     shell.restored = true;
+                    shell.review_local_connections(window, cx);
                 }
                 Err(error) => window.toast(Toast::error(tr(cx).restore_failed(&error)), cx),
             })
@@ -141,6 +144,7 @@ impl Workbench {
         self.language = workspace.language;
         i18n::apply(self.language, cx);
         self.persisted = workspace.clone();
+        self.local_reviewed = workspace.local_reviewed;
         let mut active = 0;
         for (index, saved) in workspace.tabs.into_iter().enumerate() {
             let connection = match &saved {
@@ -184,6 +188,25 @@ impl Workbench {
             active: self.active,
             dark_theme: self.dark,
             language: self.language,
+            local_reviewed: self.local_reviewed,
+        }
+    }
+
+    fn review_local_connections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.local_reviewed {
+            return;
+        }
+        let this = cx.entity().downgrade();
+        let opened = open_local_review(self.hub.clone(), window, cx, move |cx| {
+            this.update(cx, |shell, cx| {
+                shell.local_reviewed = true;
+                shell.schedule_persist(cx);
+            })
+            .ok();
+        });
+        if !opened {
+            self.local_reviewed = true;
+            self.schedule_persist(cx);
         }
     }
 

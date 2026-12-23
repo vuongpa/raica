@@ -196,6 +196,7 @@ pub struct Workspace {
     pub active: usize,
     pub dark_theme: bool,
     pub language: Language,
+    pub local_reviewed: bool,
 }
 
 pub trait WorkspaceStore: Send + Sync {

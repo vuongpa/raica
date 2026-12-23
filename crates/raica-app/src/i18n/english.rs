@@ -658,6 +658,36 @@ impl Strings for English {
         }
     }
 
+    fn environment_placeholder(&self) -> &'static str {
+        "Choose one"
+    }
+
+    fn local_remote_title(&self) -> &'static str {
+        "Not this computer"
+    }
+
+    fn local_remote_message(&self, host: &str) -> String {
+        format!(
+            "{host} is another machine. Marked Local, writes to it get no warning and no protection."
+        )
+    }
+
+    fn keep_local(&self) -> &'static str {
+        "Keep as Local"
+    }
+
+    fn review_title(&self) -> &'static str {
+        "Check your Local connections"
+    }
+
+    fn review_message(&self) -> &'static str {
+        "These point at other machines but are marked Local, so writes to them get no protection."
+    }
+
+    fn review_keep(&self) -> &'static str {
+        "Leave as they are"
+    }
+
     fn password_asked_every_time(&self) -> &'static str {
         "The password of this connection is not saved"
     }
@@ -1069,6 +1099,7 @@ impl Strings for English {
             DraftError::MissingSqlitePath => "Enter the SQLite file path",
             DraftError::InvalidPort => "Port must be a number from 1 to 65535",
             DraftError::MissingRootCertificate => "verify-ca needs a CA certificate file",
+            DraftError::MissingEnvironment => "Choose the connection type",
         }
     }
 

@@ -201,6 +201,13 @@ pub trait Strings: Sync {
     fn password_not_saved(&self) -> &'static str;
     fn password_home(&self, home: PasswordHome) -> &'static str;
     fn password_asked_every_time(&self) -> &'static str;
+    fn environment_placeholder(&self) -> &'static str;
+    fn local_remote_title(&self) -> &'static str;
+    fn local_remote_message(&self, host: &str) -> String;
+    fn keep_local(&self) -> &'static str;
+    fn review_title(&self) -> &'static str;
+    fn review_message(&self) -> &'static str;
+    fn review_keep(&self) -> &'static str;
     fn database_file(&self) -> &'static str;
     fn choose_file(&self) -> &'static str;
     fn environment(&self) -> &'static str;

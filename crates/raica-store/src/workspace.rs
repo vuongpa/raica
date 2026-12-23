@@ -30,6 +30,7 @@ pub(crate) struct StoredWorkspace {
     active: usize,
     dark_theme: bool,
     language: Language,
+    local_reviewed: bool,
 }
 
 #[derive(Deserialize)]
@@ -99,6 +100,7 @@ impl StoredWorkspace {
             active: self.active,
             dark_theme: self.dark_theme,
             language: self.language,
+            local_reviewed: self.local_reviewed,
         })
     }
 }

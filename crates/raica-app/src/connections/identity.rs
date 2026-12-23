@@ -1,5 +1,5 @@
 use gpui::SharedString;
-use raica_domain::{ConnectionProfile, Engine, Environment, SslMode};
+use raica_domain::{ConnectionProfile, Engine, Environment, SslMode, is_local_host};
 
 #[derive(Clone)]
 pub struct Target {
@@ -33,6 +33,12 @@ pub fn unverified_risk(engine: Engine, environment: Environment, host: &str, ssl
         && !ssl.verifies()
 }
 
+pub fn claims_local_remotely(profile: &ConnectionProfile) -> bool {
+    profile.environment == Environment::Local
+        && profile.engine != Engine::Sqlite
+        && !is_local_host(&profile.host)
+}
+
 pub fn endpoint(profile: &ConnectionProfile) -> String {
     if profile.engine == Engine::Sqlite {
         return profile.database.clone();
@@ -49,9 +55,9 @@ pub fn endpoint(profile: &ConnectionProfile) -> String {
 
 #[cfg(test)]
 mod tests {
-    use raica_domain::{ConnectionProfile, Environment};
+    use raica_domain::{ConnectionProfile, Engine, Environment};
 
-    use super::reconnects;
+    use super::{claims_local_remotely, reconnects};
 
     #[test]
     fn only_a_change_to_how_the_session_is_opened_drops_it() {
@@ -76,5 +82,43 @@ mod tests {
             ..saved.clone()
         };
         assert!(reconnects(&saved, &promoted));
+    }
+
+    #[test]
+    fn only_a_server_elsewhere_marked_local_is_questioned() {
+        let profile = |engine, host: &str, environment| ConnectionProfile {
+            engine,
+            host: host.into(),
+            environment,
+            ..Default::default()
+        };
+        let questioned =
+            |engine, host, environment| claims_local_remotely(&profile(engine, host, environment));
+        assert!(questioned(
+            Engine::Postgres,
+            "db.internal",
+            Environment::Local
+        ));
+        assert!(questioned(Engine::Mysql, "10.1.2.3", Environment::Local));
+        assert!(!questioned(
+            Engine::Postgres,
+            "localhost",
+            Environment::Local
+        ));
+        assert!(!questioned(
+            Engine::Postgres,
+            "/run/postgresql",
+            Environment::Local
+        ));
+        assert!(!questioned(
+            Engine::Sqlite,
+            "db.internal",
+            Environment::Local
+        ));
+        assert!(!questioned(
+            Engine::Postgres,
+            "db.internal",
+            Environment::Dev
+        ));
     }
 }

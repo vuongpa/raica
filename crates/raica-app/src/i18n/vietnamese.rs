@@ -702,6 +702,36 @@ impl Strings for Vietnamese {
         }
     }
 
+    fn environment_placeholder(&self) -> &'static str {
+        "Chọn một loại"
+    }
+
+    fn local_remote_title(&self) -> &'static str {
+        "Không phải máy này"
+    }
+
+    fn local_remote_message(&self, host: &str) -> String {
+        format!(
+            "{host} là máy khác. Nếu để Local thì ghi vào đó sẽ không có cảnh báo hay bảo vệ nào."
+        )
+    }
+
+    fn keep_local(&self) -> &'static str {
+        "Vẫn để Local"
+    }
+
+    fn review_title(&self) -> &'static str {
+        "Xem lại các kết nối Local"
+    }
+
+    fn review_message(&self) -> &'static str {
+        "Các kết nối này trỏ tới máy khác nhưng đang đặt Local, nên ghi vào đó không được bảo vệ."
+    }
+
+    fn review_keep(&self) -> &'static str {
+        "Giữ nguyên"
+    }
+
     fn password_asked_every_time(&self) -> &'static str {
         "Kết nối này không lưu mật khẩu"
     }
@@ -1110,6 +1140,7 @@ impl Strings for Vietnamese {
             DraftError::MissingSqlitePath => "Chưa nhập đường dẫn file SQLite",
             DraftError::InvalidPort => "Port phải là số từ 1 đến 65535",
             DraftError::MissingRootCertificate => "verify-ca cần file chứng chỉ CA",
+            DraftError::MissingEnvironment => "Hãy chọn loại kết nối",
         }
     }
 

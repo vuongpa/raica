@@ -13,7 +13,7 @@ use raica_ui::{
 
 use crate::{
     connections::{
-        ConnectionHub, LinkState,
+        ConnectionHub, LinkState, claims_local_remotely,
         draft::{DEFAULT_HOST, ProfileDraft, password_update},
         reconnects, unverified_risk,
     },
@@ -60,6 +60,7 @@ pub fn open_connection_dialog(
         let strings = tr(cx);
         let state = form.read(cx);
         let busy = state.busy();
+        let unclassified = state.draft.environment.is_none();
         let testing = matches!(state.status, Status::Working(_));
         let confirm = form.clone();
         let heading = if editing {
@@ -115,7 +116,7 @@ pub fn open_connection_dialog(
                         Button::new("finish")
                             .primary()
                             .label(strings.finish())
-                            .disabled(busy)
+                            .disabled(busy || unclassified)
                             .on_click({
                                 let form = form.clone();
                                 move |_, window, cx| {
@@ -152,7 +153,7 @@ impl ConnectionForm {
                 ssl: Some(profile.ssl),
                 ssl_root_cert: profile.ssl_root_cert.clone(),
                 ask_password: profile.ask_password,
-                environment: profile.environment,
+                environment: Some(profile.environment),
                 read_only: profile.read_only,
                 show_all_databases: profile.show_all_databases,
                 name: profile.name.clone(),
@@ -255,7 +256,11 @@ impl ConnectionForm {
     }
 
     fn test(&mut self, cx: &mut Context<Self>) {
-        let Some((profile, password)) = self.collect(cx) else {
+        let chosen = self.draft.environment;
+        self.draft.environment = chosen.or(Some(Environment::Prod));
+        let collected = self.collect(cx);
+        self.draft.environment = chosen;
+        let Some((profile, password)) = collected else {
             return;
         };
         let password = Some(password).filter(|password| !password.is_empty());
@@ -306,6 +311,42 @@ impl ConnectionForm {
             self.stored_password.as_ref(),
             &password,
         );
+        let confirmed = self
+            .hub
+            .read(cx)
+            .profile(profile.id)
+            .is_some_and(|saved| claims_local_remotely(saved) && saved.host == profile.host);
+        if claims_local_remotely(&profile) && !confirmed {
+            let strings = tr(cx);
+            let form = cx.entity();
+            return dialogs::confirm(
+                Confirmation {
+                    target: Some((&profile).into()),
+                    title: strings.local_remote_title().into(),
+                    message: strings.local_remote_message(&profile.host).into(),
+                    statements: Vec::new(),
+                    ok_text: strings.keep_local().into(),
+                    danger: true,
+                },
+                window,
+                cx,
+                move |window, cx| {
+                    form.update(cx, |form, cx| {
+                        form.apply(profile.clone(), password.clone(), window, cx)
+                    })
+                },
+            );
+        }
+        self.apply(profile, password, window, cx)
+    }
+
+    fn apply(
+        &mut self,
+        profile: ConnectionProfile,
+        password: PasswordUpdate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let hub = self.hub.read(cx);
         let reconnect = hub
             .profile(profile.id)
@@ -439,8 +480,7 @@ impl Render for ConnectionForm {
         let environment = self.draft.environment;
         let environment_index = Environment::ALL
             .iter()
-            .position(|e| *e == environment)
-            .unwrap_or(0);
+            .position(|e| Some(*e) == environment);
         let host = self.host.read(cx).value().to_string();
         let ssl_mode = self
             .draft
@@ -467,10 +507,11 @@ impl Render for ConnectionForm {
         let environments = Select::new("environment")
             .fill()
             .options(Environment::ALL.map(|environment| strings.environment_name(environment)))
-            .selected(Some(environment_index))
+            .placeholder(strings.environment_placeholder())
+            .selected(environment_index)
             .on_select(move |index, _, cx| {
                 picked.update(cx, |form, cx| {
-                    form.draft.environment = Environment::ALL[index];
+                    form.draft.environment = Some(Environment::ALL[index]);
                     cx.notify();
                 });
             });
@@ -558,7 +599,14 @@ impl Render for ConnectionForm {
                     )),
             );
         }
-        let tone = environment_tone(environment);
+        let badge = environment.and_then(|environment| {
+            let tone = environment_tone(environment)?;
+            Some(
+                Badge::new(environment.label().to_uppercase())
+                    .tone(tone)
+                    .solid(),
+            )
+        });
         fields = fields
             .row(strings.connection_name(), TextField::new(&self.name))
             .row(
@@ -569,13 +617,11 @@ impl Render for ConnectionForm {
                     .items_center()
                     .gap(size::GAP)
                     .child(environments)
-                    .children(tone.map(|tone| {
-                        Badge::new(environment.label().to_uppercase())
-                            .tone(tone)
-                            .solid()
-                    })),
+                    .children(badge),
             );
-        if unverified_risk(engine, environment, &host, ssl_mode) {
+        if environment
+            .is_some_and(|environment| unverified_risk(engine, environment, &host, ssl_mode))
+        {
             fields = fields.unlabeled(div().text_color(palette.ink(Tone::Warning)).child(
                 if ssl_mode == SslMode::Disable {
                     strings.connection_not_encrypted()

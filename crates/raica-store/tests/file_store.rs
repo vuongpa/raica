@@ -149,6 +149,7 @@ fn round_trips_the_workspace_and_reports_corruption() {
         active: 0,
         dark_theme: true,
         language: Language::Vietnamese,
+        local_reviewed: true,
     };
     store.store(&workspace).unwrap();
     assert_eq!(store.load().unwrap(), workspace);

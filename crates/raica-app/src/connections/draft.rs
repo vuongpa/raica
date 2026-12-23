@@ -7,6 +7,7 @@ pub enum DraftError {
     MissingSqlitePath,
     InvalidPort,
     MissingRootCertificate,
+    MissingEnvironment,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -16,7 +17,7 @@ pub struct ProfileDraft {
     pub ssl: Option<SslMode>,
     pub ssl_root_cert: String,
     pub ask_password: bool,
-    pub environment: Environment,
+    pub environment: Option<Environment>,
     pub read_only: bool,
     pub show_all_databases: bool,
     pub name: String,
@@ -51,6 +52,7 @@ impl ProfileDraft {
         if networked && ssl == SslMode::VerifyCa && ssl_root_cert.is_empty() {
             return Err(DraftError::MissingRootCertificate);
         }
+        let environment = self.environment.ok_or(DraftError::MissingEnvironment)?;
         Ok(ConnectionProfile {
             id: self.id,
             name,
@@ -74,7 +76,7 @@ impl ProfileDraft {
                 String::new()
             },
             ask_password: networked && self.ask_password,
-            environment: self.environment,
+            environment,
             read_only: self.read_only,
             show_all_databases: self.show_all_databases && self.engine == Engine::Postgres,
         })
@@ -104,13 +106,14 @@ pub fn password_update(
 
 #[cfg(test)]
 mod tests {
-    use raica_domain::{Engine, PasswordUpdate, SslMode};
+    use raica_domain::{Engine, Environment, PasswordUpdate, SslMode};
 
     use super::{DraftError, ProfileDraft, password_update};
 
     fn networked(host: &str) -> ProfileDraft {
         ProfileDraft {
             engine: Engine::Postgres,
+            environment: Some(Environment::Dev),
             host: host.into(),
             ..Default::default()
         }
@@ -128,6 +131,16 @@ mod tests {
             ..networked("db.internal")
         };
         assert_eq!(chosen.build().unwrap().ssl, SslMode::Disable);
+    }
+
+    #[test]
+    fn a_connection_is_not_saved_before_its_type_is_chosen() {
+        let unclassified = ProfileDraft {
+            environment: None,
+            ..networked("db.internal")
+        };
+        assert_eq!(unclassified.build(), Err(DraftError::MissingEnvironment));
+        assert_eq!(ProfileDraft::default().environment, None);
     }
 
     #[test]
@@ -149,6 +162,7 @@ mod tests {
     fn an_untouched_host_means_localhost() {
         let draft = ProfileDraft {
             engine: Engine::Postgres,
+            environment: Some(Environment::Local),
             database: "app".into(),
             ..Default::default()
         };
