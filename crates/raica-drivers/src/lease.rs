@@ -64,7 +64,10 @@ impl Core {
     }
 
     pub async fn lease(&self, ticket: u64) -> Result<Lease<'_>> {
-        let mut slot = self.link.lock().await;
+        let mut slot = match self.link.try_lock() {
+            Ok(slot) => slot,
+            Err(_) => self.cancellation.wait(self.link.lock()).await?,
+        };
         let running = self.cancellation.enter(ticket)?;
         if let Some(link) = slot.as_mut()
             && !matches!(timeout(PING_TIMEOUT, link.is_alive()).await, Ok(true))

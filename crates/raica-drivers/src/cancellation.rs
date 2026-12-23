@@ -15,6 +15,7 @@ const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) struct Cancellation {
     requested: watch::Sender<u64>,
     running: watch::Sender<Option<u64>>,
+    waiting: watch::Sender<()>,
     interrupter: Mutex<Option<Arc<dyn Interrupter>>>,
 }
 
@@ -23,6 +24,7 @@ impl Default for Cancellation {
         Self {
             requested: watch::Sender::new(0),
             running: watch::Sender::new(None),
+            waiting: watch::Sender::new(()),
             interrupter: Mutex::new(None),
         }
     }
@@ -47,6 +49,14 @@ impl Cancellation {
             .clone()
     }
 
+    pub async fn wait<T>(&self, turn: impl Future<Output = T>) -> Result<T> {
+        let mut dropped = self.waiting.subscribe();
+        tokio::select! {
+            turn = turn => Ok(turn),
+            _ = dropped.changed() => Err(Error::Cancelled),
+        }
+    }
+
     pub fn enter(&self, ticket: u64) -> Result<Running<'_>> {
         self.running.send_replace(Some(ticket));
         let running = Running {
@@ -61,6 +71,10 @@ impl Cancellation {
     }
 
     pub async fn cancel(&self) {
+        if self.waiting.receiver_count() > 0 {
+            self.waiting.send_replace(());
+            return;
+        }
         self.requested.send_modify(|count| *count += 1);
         let cutoff = self.ticket();
         let mut running = self.running.subscribe();

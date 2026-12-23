@@ -442,6 +442,34 @@ fn a_failed_statement_keeps_the_transaction_honest() {
 }
 
 #[test]
+fn cancelling_what_is_waiting_leaves_the_running_statement_alone() {
+    let fixture = Fixture::new();
+    let (schema, session) = (&fixture.schema, &fixture.session);
+    block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
+    exec(
+        session,
+        &format!("insert into {schema}.parent values (1, 'a')"),
+    );
+    let start = |statement: &str| {
+        let session = session.clone();
+        let statement = statement.to_string();
+        let worker = thread::spawn(move || block_on(session.execute(None, &statement, 10)));
+        thread::sleep(Duration::from_millis(400));
+        worker
+    };
+    let running = start("select pg_sleep(3)");
+    let waiting = start("select 1");
+    block_on(session.cancel()).unwrap();
+    assert_eq!(waiting.join().unwrap().unwrap_err(), Error::Cancelled);
+    assert!(running.join().unwrap().is_ok());
+    assert_eq!(
+        session.state().transaction,
+        TransactionState::Open { writes: 1 }
+    );
+    block_on(session.rollback()).unwrap();
+}
+
+#[test]
 fn cancelling_inside_a_transaction_leaves_it_failed() {
     let fixture = Fixture::new();
     let (schema, session) = (&fixture.schema, &fixture.session);
