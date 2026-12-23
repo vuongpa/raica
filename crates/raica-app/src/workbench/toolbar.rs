@@ -13,7 +13,7 @@ use crate::{
         LinkState, SessionKey, TransactionOp, open_connection_dialog, open_import_dialog,
     },
     i18n::{self, tr},
-    workbench::{Workbench, environment_tone, work_tab::WorkTab},
+    workbench::{Workbench, environment_tone, help::help_button, work_tab::WorkTab},
 };
 
 type Handler = fn(&mut Workbench, &mut Window, &mut Context<Workbench>);
@@ -388,7 +388,8 @@ impl Workbench {
                                 ))
                             })
                         }),
-                ),
+                )
+                .child(help_button(strings.help())),
         )
     }
 }

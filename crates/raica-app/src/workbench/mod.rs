@@ -1,3 +1,4 @@
+mod help;
 mod pickers;
 mod scripts;
 mod shell;

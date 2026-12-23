@@ -1694,6 +1694,14 @@ impl Strings for English {
         "Dark"
     }
 
+    fn help(&self) -> &'static str {
+        "Help"
+    }
+
+    fn check_for_updates(&self) -> &'static str {
+        "Check for updates on GitHub"
+    }
+
     fn totals(&self, totals: &Totals) -> String {
         match &totals.numbers {
             Some(numbers) => format!(

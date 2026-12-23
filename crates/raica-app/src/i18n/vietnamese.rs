@@ -1833,6 +1833,14 @@ impl Strings for Vietnamese {
         "Tối"
     }
 
+    fn help(&self) -> &'static str {
+        "Trợ giúp"
+    }
+
+    fn check_for_updates(&self) -> &'static str {
+        "Xem bản mới trên GitHub"
+    }
+
     fn totals(&self, totals: &Totals) -> String {
         match &totals.numbers {
             Some(numbers) => format!(
