@@ -4,7 +4,7 @@ use std::{sync::Arc, thread, time::Duration};
 
 use raica_domain::{
     Cell, ColumnKind, CommitMode, ConnectionId, ConnectionProfile, ConstraintKind, Engine, Error,
-    Outcome, Refusal, RowChange, Session, SslMode, TransactionState,
+    ErrorAt, Outcome, Refusal, RowChange, Session, SslMode, TransactionState,
 };
 use support::*;
 
@@ -444,4 +444,13 @@ fn exporting_every_row_reads_again_without_writing() {
     assert!(rows(&fixture.session, &count).rows.is_empty());
     let shown = stream(&fixture.session, "show variables like 'version'").unwrap();
     assert_eq!(shown.rows.len(), 1);
+}
+
+#[test]
+fn reports_the_line_of_a_syntax_error() {
+    let fixture = Fixture::new();
+    assert_eq!(
+        failed_at(&fixture.session, "select 1,\n  2\nfrom from dual"),
+        Some(ErrorAt::Line(2))
+    );
 }

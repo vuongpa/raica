@@ -11,8 +11,8 @@ use mysql_async::{
     prelude::Queryable,
 };
 use raica_domain::{
-    ConnectionProfile, Driver, Engine, Error, NoUndo, Outcome, Result, Reversed, RowSink, Session,
-    SslMode, TableRef, TableStructure, TableSummary, Transport, UndoColumn, UndoTable,
+    ConnectionProfile, Driver, Engine, Error, ErrorAt, NoUndo, Outcome, Result, Reversed, RowSink,
+    Session, SslMode, TableRef, TableStructure, TableSummary, Transport, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, quote_identifier, risk_of, statements, text_literal},
 };
 
@@ -25,6 +25,8 @@ use crate::{
 };
 
 const READ_ONLY_VIOLATION: u16 = 1792;
+const PARSE_ERROR: u16 = 1064;
+const SYNTAX_ERROR: u16 = 1149;
 const NAME_THAT_TRIPS_THE_SKIP: &str = "NotValidForName";
 const CHANGES_NOT_UNDONE: u16 = 1196;
 const SAFE_RUN_LIMITS: &str = "SET SESSION innodb_lock_wait_timeout = 5, \
@@ -231,6 +233,17 @@ fn describe(error: &MysqlError) -> String {
     }
 }
 
+fn syntax_error_line(error: &MysqlError) -> Option<usize> {
+    let MysqlError::Server(server) = error else {
+        return None;
+    };
+    if server.code != PARSE_ERROR && server.code != SYNTAX_ERROR {
+        return None;
+    }
+    let (_, line) = server.message.rsplit_once(" at line ")?;
+    line.parse::<usize>().ok()?.checked_sub(1)
+}
+
 struct MysqlLink {
     connection: Conn,
     read_only: bool,
@@ -261,7 +274,16 @@ impl MysqlLink {
     async fn read(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
         rows::read(&mut self.connection, statement, max_rows)
             .await
-            .map_err(|error| self.failure(error))
+            .map_err(|error| {
+                let line = syntax_error_line(&error);
+                match (self.failure(error), line) {
+                    (Error::Query(message), Some(line)) => Error::QueryAt {
+                        message,
+                        at: ErrorAt::Line(line),
+                    },
+                    (failure, _) => failure,
+                }
+            })
     }
 
     async fn bounded(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {

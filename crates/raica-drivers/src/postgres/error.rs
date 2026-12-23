@@ -1,7 +1,7 @@
 use std::error::Error as _;
 
-use raica_domain::Error;
-use tokio_postgres::error::SqlState;
+use raica_domain::{Error, ErrorAt};
+use tokio_postgres::error::{ErrorPosition, SqlState};
 
 fn describe(error: &tokio_postgres::Error) -> String {
     if let Some(database) = error.as_db_error() {
@@ -34,5 +34,26 @@ pub(super) fn query(error: tokio_postgres::Error, read_only: bool) -> Error {
         connection(error)
     } else {
         Error::Query(describe(&error))
+    }
+}
+
+pub(super) fn located(
+    failure: Error,
+    position: Option<&ErrorPosition>,
+    sent: &str,
+    base: usize,
+) -> Error {
+    match (failure, position) {
+        (Error::Query(message), Some(ErrorPosition::Original(position))) => {
+            let offset = sent
+                .char_indices()
+                .nth((*position as usize).saturating_sub(1))
+                .map_or(sent.len(), |(offset, _)| offset);
+            Error::QueryAt {
+                message,
+                at: ErrorAt::Offset(base + offset),
+            }
+        }
+        (failure, _) => failure,
     }
 }

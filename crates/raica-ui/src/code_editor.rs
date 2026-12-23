@@ -2,14 +2,14 @@ use std::{ops::Range, rc::Rc};
 
 use gpui::{
     Anchor, App, AppContext as _, Context, Edges, Entity, EventEmitter, FocusHandle, Focusable,
-    Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement, Pixels, Render, ShapedLine,
-    Styled, Subscription, Task, TextRun, TextStyle, Window, actions, anchored, deferred, div,
-    point, prelude::FluentBuilder as _, px,
+    HighlightStyle, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement, Pixels,
+    Render, ShapedLine, Styled, Subscription, Task, TextRun, TextStyle, UnderlineStyle, Window,
+    actions, anchored, deferred, div, point, prelude::FluentBuilder as _, px,
 };
 use gpui_base::input::{
     Editor, EditorLineNumberRenderer, EditorState, Enter, Escape, IndentInline, InputEvent,
     LineDecoration, LineDecorationCollection, LineDecorationProvider, MoveDown, MoveUp, Paste,
-    Redo, Replace, Search, Undo,
+    Redo, Replace, Search, TextDecoration, TextDecorationCollection, Undo,
 };
 
 use crate::{
@@ -145,6 +145,7 @@ pub struct CodeEditor {
     marks: Marks,
     find: Option<find::Find>,
     decorations: LineDecorationCollection,
+    underline: TextDecorationCollection,
     _subscriptions: [Subscription; 2],
 }
 
@@ -163,9 +164,12 @@ impl CodeEditor {
                 .line_number(true)
                 .searchable(false)
         });
-        let decorations = state.update(cx, |state, cx| {
+        let (decorations, underline) = state.update(cx, |state, cx| {
             state.set_highlighter_factory(highlight::factory(Rc::new(highlighter)), cx);
-            state.create_line_decorations_collection(Rc::new(Marks::default()), cx)
+            (
+                state.create_line_decorations_collection(Rc::new(Marks::default()), cx),
+                state.create_decorations_collection(Vec::new(), cx),
+            )
         });
         let subscriptions = [
             cx.subscribe_in(&state, window, Self::on_input),
@@ -180,6 +184,7 @@ impl CodeEditor {
             marks: Marks::default(),
             find: None,
             decorations,
+            underline,
             _subscriptions: subscriptions,
         }
     }
@@ -200,7 +205,22 @@ impl CodeEditor {
         self.apply_marks(cx);
     }
 
-    pub fn set_error_line(&mut self, line: Option<usize>, cx: &mut Context<Self>) {
+    pub fn set_error(
+        &mut self,
+        line: Option<usize>,
+        underline: Option<Range<usize>>,
+        cx: &mut Context<Self>,
+    ) {
+        let style = HighlightStyle {
+            underline: Some(UnderlineStyle {
+                thickness: size::BORDER,
+                color: Some(Theme::of(cx).ink(Tone::Danger)),
+                wavy: true,
+            }),
+            ..Default::default()
+        };
+        let underlined = underline.map(|range| TextDecoration::new(range, style));
+        self.underline.set(underlined.into_iter().collect(), cx);
         if self.marks.error == line {
             return;
         }

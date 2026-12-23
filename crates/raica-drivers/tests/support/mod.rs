@@ -8,8 +8,8 @@ use std::{
 
 pub use futures_executor::block_on;
 use raica_domain::{
-    Cell, Column, CommitMode, ConnectionProfile, ConstraintKind, Environment, Error, Outcome,
-    PageRequest, Refusal, Result, ResultSet, RowChange, RowSink, Session, Sort, TableKind,
+    Cell, Column, CommitMode, ConnectionProfile, ConstraintKind, Environment, Error, ErrorAt,
+    Outcome, PageRequest, Refusal, Result, ResultSet, RowChange, RowSink, Session, Sort, TableKind,
     TableRef, TransactionState,
 };
 use raica_drivers::registry;
@@ -297,7 +297,10 @@ pub fn read_only(
 pub fn errors(session: &Arc<dyn Session>) {
     let error =
         block_on(session.execute(None, "select * from definitely_missing_table", 10)).unwrap_err();
-    assert!(matches!(error, Error::Query(_)), "{error:?}");
+    assert!(
+        matches!(error, Error::Query(_) | Error::QueryAt { .. }),
+        "{error:?}"
+    );
     assert!(
         error.to_string().contains("definitely_missing_table"),
         "{error}"
@@ -702,4 +705,11 @@ pub fn streaming(session: &Arc<dyn Session>, schema: &str) {
     assert_eq!(stream(session, &query).unwrap().rows.len(), 1);
     block_on(session.rollback()).unwrap();
     block_on(session.set_commit_mode(CommitMode::Auto)).unwrap();
+}
+
+pub fn failed_at(session: &Arc<dyn Session>, statement: &str) -> Option<ErrorAt> {
+    match block_on(session.execute(None, statement, 10)) {
+        Err(Error::QueryAt { at, .. }) => Some(at),
+        _ => None,
+    }
 }

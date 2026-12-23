@@ -50,9 +50,10 @@ impl Strings for Vietnamese {
 
     fn error(&self, error: &Error) -> String {
         match error {
-            Error::Connection(message) | Error::Query(message) | Error::Storage(message) => {
-                message.clone()
-            }
+            Error::Connection(message)
+            | Error::Query(message)
+            | Error::QueryAt { message, .. }
+            | Error::Storage(message) => message.clone(),
             Error::Cancelled => "Đã huỷ câu lệnh".into(),
             Error::ReadOnly => "Kết nối này đang ở chế độ chỉ đọc".into(),
             Error::Conflict(refusal) | Error::Refused(refusal) => self.refusal(refusal),

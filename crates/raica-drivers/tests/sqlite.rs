@@ -4,7 +4,7 @@ use std::{fs, path::PathBuf, sync::Arc, time::Duration};
 
 use raica_domain::{
     Cell, ColumnKind, CommitMode, ConnectionId, ConnectionProfile, ConstraintKind, Engine, Error,
-    Outcome, Refusal, RowChange, Session, TransactionState,
+    ErrorAt, Outcome, Refusal, RowChange, Session, TransactionState,
 };
 use support::*;
 
@@ -241,5 +241,15 @@ fn exporting_every_row_reads_again_without_writing() {
     assert_eq!(
         stream(&fixture.session, "pragma user_version = 3").err(),
         Some(Error::Refused(Refusal::NotExportable))
+    );
+}
+
+#[test]
+fn points_at_the_byte_sqlite_complains_about() {
+    let fixture = Fixture::new();
+    let statement = "select 'ệ',\n  nope";
+    assert_eq!(
+        failed_at(&fixture.session, statement),
+        statement.find("nope").map(ErrorAt::Offset)
     );
 }

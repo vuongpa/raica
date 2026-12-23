@@ -39,6 +39,7 @@ use crate::{
         highlighter,
         plan::{RunScope, Segment, plan},
         results::{ResultTab, is_drop_or_alter, replaceable, title_of},
+        spot::spot,
     },
     table::DEFAULT_FETCH,
 };
@@ -273,7 +274,7 @@ impl SqlTab {
         self.unsaved = true;
         self.notice = None;
         self.editor
-            .update(cx, |editor, cx| editor.set_error_line(None, cx));
+            .update(cx, |editor, cx| editor.set_error(None, None, cx));
         self.save_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_DELAY).await;
             this.update(cx, |tab, cx| tab.save_script(cx)).ok();
@@ -380,7 +381,7 @@ impl SqlTab {
         self.shown = 0;
         self.notice = None;
         self.editor
-            .update(cx, |editor, cx| editor.set_error_line(None, cx));
+            .update(cx, |editor, cx| editor.set_error(None, None, cx));
         self.install_completion(cx);
         self.activate(window, cx);
         cx.emit(SqlTabEvent::Retargeted);
@@ -517,7 +518,7 @@ impl SqlTab {
         self.notice = None;
         self.show_results = true;
         self.editor
-            .update(cx, |editor, cx| editor.set_error_line(None, cx));
+            .update(cx, |editor, cx| editor.set_error(None, None, cx));
         let mut slot = self.slot(placement);
         let task = cx.spawn_in(window, async move |this, cx| {
             let session = match session.await {
@@ -785,13 +786,12 @@ impl SqlTab {
         {
             self.hub.update(cx, |hub, cx| hub.refresh_catalog(&key, cx));
         }
-        if result.is_err() {
-            let content = self.content(cx);
-            let line = content
-                .get(..segment.start)
-                .map(|before| before.matches('\n').count());
-            self.editor
-                .update(cx, |editor, cx| editor.set_error_line(line, cx));
+        if let Err(failure) = &result
+            && let Some(spot) = spot(&self.content(cx), &segment, failure)
+        {
+            self.editor.update(cx, |editor, cx| {
+                editor.set_error(Some(spot.line), spot.underline, cx)
+            });
         }
         if let Some(switched) = result
             .as_ref()

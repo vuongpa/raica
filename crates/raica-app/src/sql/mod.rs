@@ -2,6 +2,7 @@ mod completion;
 mod highlight;
 mod plan;
 mod results;
+mod spot;
 mod suggest;
 mod tab;
 

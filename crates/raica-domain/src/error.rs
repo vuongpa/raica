@@ -8,6 +8,8 @@ pub enum Error {
     Connection(String),
     #[error("{0}")]
     Query(String),
+    #[error("{message}")]
+    QueryAt { message: String, at: ErrorAt },
     #[error("Statement cancelled")]
     Cancelled,
     #[error("This connection is read-only")]
@@ -43,6 +45,12 @@ fn run_once(command: &Option<String>) -> String {
         .as_ref()
         .map(|command| format!("\nRun this once in a terminal: {command}"))
         .unwrap_or_default()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorAt {
+    Offset(usize),
+    Line(usize),
 }
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]

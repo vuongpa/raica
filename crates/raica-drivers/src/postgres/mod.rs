@@ -196,6 +196,14 @@ impl PostgresLink {
         error::query(error, self.read_only)
     }
 
+    fn failure_in(&self, error: tokio_postgres::Error, sent: &str, base: usize) -> Error {
+        let position = error
+            .as_db_error()
+            .and_then(|database| database.position())
+            .cloned();
+        error::located(self.failure(error), position.as_ref(), sent, base)
+    }
+
     fn reject_client_copy(statement: &str) -> Result<()> {
         let streams = statements(statement, Engine::Postgres)
             .into_iter()
@@ -386,7 +394,7 @@ impl Link for PostgresLink {
                     .client
                     .prepare(single)
                     .await
-                    .map_err(|error| self.failure(error))?;
+                    .map_err(|error| self.failure_in(error, single, range.start))?;
                 columns = rows::Described::of(&prepared);
             }
             if selects && risk_of(single, Engine::Postgres) == Risk::Read {
@@ -395,7 +403,7 @@ impl Link for PostgresLink {
         }
         rows::read(&self.client, statement, columns, max_rows)
             .await
-            .map_err(|error| self.failure(error))
+            .map_err(|error| self.failure_in(error, statement, 0))
     }
 
     async fn run(&mut self, statement: &str) -> Result<u64> {

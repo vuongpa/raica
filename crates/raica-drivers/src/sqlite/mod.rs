@@ -6,8 +6,8 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use raica_domain::{
-    Cell, Column, ColumnKind, ConnectionProfile, Driver, Engine, Error, NoUndo, Outcome, Refusal,
-    Result, ResultSet, Reversed, RowSink, Session, TableRef, TableStructure, TableSummary,
+    Cell, Column, ColumnKind, ConnectionProfile, Driver, Engine, Error, ErrorAt, NoUndo, Outcome,
+    Refusal, Result, ResultSet, Reversed, RowSink, Session, TableRef, TableStructure, TableSummary,
     UndoColumn, UndoTable,
     sql::{WriteTarget, statements},
 };
@@ -143,12 +143,26 @@ impl Link for SqliteLink {
 
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
         let ranges = statements(statement, Engine::Sqlite);
-        self.blocking(|connection| {
+        let mut at = None;
+        let outcome = self.blocking(|connection| {
             let mut outcome = Outcome::Affected(0);
             for range in ranges {
-                outcome = run_one(connection, &statement[range], max_rows)?;
+                let start = range.start;
+                outcome =
+                    run_one(connection, &statement[range], max_rows).inspect_err(|error| {
+                        if let rusqlite::Error::SqlInputError { offset, .. } = error {
+                            at = usize::try_from(*offset).ok().map(|offset| start + offset);
+                        }
+                    })?;
             }
             Ok(outcome)
+        });
+        outcome.map_err(|failure| match (failure, at) {
+            (Error::Query(message), Some(offset)) => Error::QueryAt {
+                message,
+                at: ErrorAt::Offset(offset),
+            },
+            (failure, _) => failure,
         })
     }
 

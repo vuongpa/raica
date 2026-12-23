@@ -9,7 +9,8 @@ use std::{
 
 use raica_domain::{
     Cell, ColumnKind, CommitMode, ConnectionId, ConnectionProfile, ConstraintKind, Engine, Error,
-    Outcome, PageRequest, Refusal, RowChange, Session, SslMode, TableKind, TransactionState,
+    ErrorAt, Outcome, PageRequest, Refusal, RowChange, Session, SslMode, TableKind,
+    TransactionState,
 };
 use support::*;
 
@@ -547,4 +548,21 @@ fn exporting_every_row_reads_again_without_writing() {
     assert!(rows(&fixture.session, &count).rows.is_empty());
     let shown = stream(&fixture.session, "show server_version").unwrap();
     assert_eq!(shown.rows.len(), 1);
+}
+
+#[test]
+fn points_at_the_byte_the_server_complains_about() {
+    let fixture = Fixture::new();
+    for (statement, word) in [
+        ("select 1,\n  nope from pg_class", "nope"),
+        ("/* ệ */ select 'ệ' as a, nope", "nope"),
+        ("update pg_class set nope = 1", "nope"),
+        ("create tabel x()", "tabel"),
+    ] {
+        assert_eq!(
+            failed_at(&fixture.session, statement),
+            statement.find(word).map(ErrorAt::Offset),
+            "{statement}"
+        );
+    }
 }
