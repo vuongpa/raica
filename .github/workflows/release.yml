@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag matches the version
+        run: test "v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)" = "$GITHUB_REF_NAME"
+      - run: scripts/linux-deps.sh
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: scripts/package.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: target/dist/*
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: scripts/package.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: target/dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write the release notes from the changelog
+        run: awk '/^## /{section++} section==1 && !/^## /' CHANGELOG.md > notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Raica ${GITHUB_REF_NAME#v}" --notes-file notes.md

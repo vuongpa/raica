@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Raica
+Comment=Database client for PostgreSQL, MySQL and SQLite
+Exec=raica
+Icon=raica
+StartupWMClass=raica
+Categories=Development;Database;
+Terminal=false
