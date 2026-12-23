@@ -3,6 +3,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 source "$root/scripts/env.sh"
 target="${CARGO_TARGET_DIR:-$root/target}"
+version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml")"
 cargo build --release --manifest-path "$root/Cargo.toml" -p raica-app
 if [ "$(uname)" = Darwin ]; then
   bundle="$HOME/Applications/Raica.app"
@@ -26,7 +27,7 @@ if [ "$(uname)" = Darwin ]; then
   <key>CFBundleExecutable</key><string>raica</string>
   <key>CFBundleIconFile</key><string>raica</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

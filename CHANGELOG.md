@@ -1,0 +1,40 @@
+# Changelog
+
+## 0.3.0
+
+### Before you upgrade
+
+- Passwords move from `secrets.json` into the system keyring on the first launch. **Going back to 0.2 means typing your passwords again.**
+- The config files gain a version number. Raica copies an older file next to the original before it rewrites it.
+
+### Writing to production
+
+- Connections marked Prod open in Safe run. A write runs inside a transaction, shows the rows it touched in each table and the sessions that wait for you, then waits for Commit. It rolls back after 30 seconds.
+- A plain `UPDATE` or `DELETE` can be undone from History for 7 days.
+- A new connection needs a type (Local, Dev, Staging or Prod) before it can be saved.
+
+### Connecting
+
+- `verify-ca` and `verify-full` check the server certificate.
+- SSH tunnels through your system `ssh`.
+- Paste a connection URL, import from DBeaver or `.pgpass`, or duplicate a connection.
+- "Ask every time" saves no password.
+- Raica notices a connection that died during sleep or a network drop and opens a new one.
+
+### Daily work
+
+- Export every row of a query, not only the loaded ones.
+- Sort and filter query results, sort by several columns, find in the grid.
+- Find and replace in the SQL editor, comment toggling, and the position of a server error.
+- Open a table from its name in SQL, join suggestions from foreign keys, `*` expansion.
+- Rename, delete, open and save scripts. Reopen a closed tab.
+- Count, sum, average, minimum and maximum of selected cells.
+- Query plans as a tree, and functions, sequences, triggers and types in the object tree.
+- Light, dark or system theme.
+- Completion stays fast in schemas with thousands of tables.
+
+### Installing and reporting problems
+
+- Linux packages (`.tar.gz` and `.deb`), an unsigned macOS `.dmg`, and SHA-256 sums on each release.
+- When no window can open, Raica prints why and how to fix it.
+- The Help menu links to the releases page and copies diagnostics for a bug report.
