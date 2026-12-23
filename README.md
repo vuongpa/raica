@@ -135,6 +135,7 @@ On the first launch the passwords in `secrets.json` are moved into the keyring a
 | `Ctrl+Shift+D` | Find a table by name |
 | `Tab` | Switch the grid between grid and record view |
 | `F7` / `Shift+Enter` | Value panel |
+| Click / `Alt`+click a column header | Sort by it / add it to the sort |
 | `Alt+Insert` / `Ctrl+Alt+Insert` / `Alt+Delete` | Add / duplicate / delete row |
 | `Ctrl+Backspace` / `Esc` | Set NULL / revert the cell |
 | `Ctrl+S` / `Ctrl+R` | Save / discard data changes |

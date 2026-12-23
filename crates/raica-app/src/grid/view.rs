@@ -58,8 +58,23 @@ impl Narrowing {
     }
 }
 
+fn added_sort(active: &[Sort], column: &str) -> Vec<Sort> {
+    let mut sort = active.to_vec();
+    match sort.iter().position(|sort| sort.column == column) {
+        None => sort.push(Sort {
+            column: column.to_string(),
+            descending: false,
+        }),
+        Some(at) if !sort[at].descending => sort[at].descending = true,
+        Some(at) => {
+            sort.remove(at);
+        }
+    }
+    sort
+}
+
 pub enum GridEvent {
-    SortRequested(Option<Sort>),
+    SortRequested(Vec<Sort>),
     FilterRequested {
         column: Column,
         cell: Cell,
@@ -120,6 +135,7 @@ struct Loaded {
 pub struct Shown {
     pub result: ResultSet,
     pub sort: Vec<Sort>,
+    pub implicit_sort: bool,
     pub access: EditAccess,
     pub keys: HashSet<String>,
     pub links: HashSet<String>,
@@ -130,6 +146,7 @@ impl Shown {
         Self {
             result,
             sort: Vec::new(),
+            implicit_sort: false,
             access: EditAccess::locked(lock),
             keys: HashSet::new(),
             links: HashSet::new(),
@@ -227,6 +244,7 @@ impl DataGrid {
             let mut source = GridSource::new(strings);
             source.result = shown.result;
             source.sort = shown.sort;
+            source.implicit_sort = shown.implicit_sort;
             source.access = shown.access;
             source.frozen = frozen;
             source.keys = shown.keys;
@@ -411,7 +429,9 @@ impl DataGrid {
             DataTableEvent::EditCommitted { cell, value } => {
                 self.apply_text(*cell, value.to_string(), cx)
             }
-            DataTableEvent::HeaderClicked(column) => self.toggle_sort(*column, cx),
+            DataTableEvent::HeaderClicked(column) => {
+                self.toggle_sort(*column, window.modifiers().alt, cx)
+            }
             DataTableEvent::SelectionChanged => {
                 self.apply_draft(cx);
                 self.sync_record(cx);
@@ -535,7 +555,7 @@ impl DataGrid {
         cx.notify();
     }
 
-    fn toggle_sort(&mut self, column: usize, cx: &mut Context<Self>) {
+    fn toggle_sort(&mut self, column: usize, add: bool, cx: &mut Context<Self>) {
         if let Narrowing::Repeated(name) = &self.narrowing {
             let name = name.clone();
             return cx.emit(GridEvent::Notice(Message::new(move |strings| {
@@ -549,7 +569,16 @@ impl DataGrid {
         let Some(header) = source.result.columns.get(column) else {
             return;
         };
-        let requested = next_sort(&source.sort, &header.name);
+        let requested = if add {
+            let active: &[Sort] = if source.implicit_sort {
+                &[]
+            } else {
+                &source.sort
+            };
+            added_sort(active, &header.name)
+        } else {
+            next_sort(&source.sort, &header.name).into_iter().collect()
+        };
         cx.emit(GridEvent::SortRequested(requested));
     }
 
@@ -1238,7 +1267,7 @@ fn cell_menu(owner: &WeakEntity<DataGrid>, at: CellPosition, menu: Menu, cx: &mu
             });
         menu = menu.separator().submenu(strings.filter_by_value(), filters);
         if let Some(column) = source.result.columns.get(at.column) {
-            let order = sort_items(owner, &column.name, Menu::new(), strings);
+            let order = sort_items(owner, &column.name, &source.sort, Menu::new(), strings);
             menu = menu.submenu(strings.order(), order);
         }
     }
@@ -1321,16 +1350,26 @@ fn announce(
 fn sort_items(
     owner: &WeakEntity<DataGrid>,
     column: &str,
+    active: &[Sort],
     menu: Menu,
     strings: &'static dyn Strings,
 ) -> Menu {
+    let others: Vec<Sort> = active
+        .iter()
+        .filter(|sort| sort.column != column)
+        .cloned()
+        .collect();
     let sorted = |label: &'static str, descending: Option<bool>| {
         let name = column.to_string();
+        let others = others.clone();
         announce(owner, label, move || {
-            GridEvent::SortRequested(descending.map(|descending| Sort {
-                column: name.clone(),
-                descending,
-            }))
+            GridEvent::SortRequested(match descending {
+                Some(descending) => vec![Sort {
+                    column: name.clone(),
+                    descending,
+                }],
+                None => others.clone(),
+            })
         })
     };
     menu.item(sorted(strings.sort_ascending(), Some(false)).icon(IconName::ArrowUp))
@@ -1351,14 +1390,14 @@ fn header_menu(owner: &WeakEntity<DataGrid>, column: usize, menu: Menu, cx: &mut
         return menu;
     }
     match grid.source(cx).result.columns.get(column) {
-        Some(column) => sort_items(owner, &column.name, menu, strings),
+        Some(found) => sort_items(owner, &found.name, &grid.source(cx).sort, menu, strings),
         None => menu,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{needs_panel, next_sort};
+    use super::{added_sort, needs_panel, next_sort};
 
     #[test]
     fn values_a_single_line_editor_would_damage_open_in_the_panel() {
@@ -1367,6 +1406,30 @@ mod tests {
         assert!(needs_panel("a\tb"));
         assert!(needs_panel("a\r"));
         assert!(needs_panel(&"x".repeat(121)));
+    }
+
+    #[test]
+    fn alt_click_adds_reverses_and_removes_one_column_of_several() {
+        let shape = |sort: &[raica_domain::Sort]| {
+            sort.iter()
+                .map(|sort| (sort.column.clone(), sort.descending))
+                .collect::<Vec<_>>()
+        };
+        let one = added_sort(&[], "city");
+        let two = added_sort(&one, "name");
+        assert_eq!(
+            shape(&two),
+            [("city".into(), false), ("name".into(), false)]
+        );
+        let reversed = added_sort(&two, "city");
+        assert_eq!(
+            shape(&reversed),
+            [("city".into(), true), ("name".into(), false)]
+        );
+        assert_eq!(
+            shape(&added_sort(&reversed, "city")),
+            [("name".into(), false)]
+        );
     }
 
     #[test]

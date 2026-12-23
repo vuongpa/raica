@@ -653,9 +653,7 @@ impl SqlTab {
             GridEvent::ReachedEnd => tab.load_more(grid, cx),
             GridEvent::Selected => cx.notify(),
             GridEvent::Export(format) => tab.export(*format, window, cx),
-            GridEvent::SortRequested(sort) => {
-                tab.sort_result(grid, sort.clone().into_iter().collect(), cx)
-            }
+            GridEvent::SortRequested(sort) => tab.sort_result(grid, sort.clone(), cx),
             GridEvent::FilterRequested {
                 column,
                 cell,

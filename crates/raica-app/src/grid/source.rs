@@ -15,6 +15,7 @@ pub struct GridSource {
     pub access: EditAccess,
     pub frozen: bool,
     pub sort: Vec<Sort>,
+    pub implicit_sort: bool,
     pub keys: HashSet<String>,
     pub links: HashSet<String>,
     pub strings: &'static dyn Strings,
@@ -28,6 +29,7 @@ impl GridSource {
             access: EditAccess::locked(Lock::GridResult),
             frozen: false,
             sort: Vec::new(),
+            implicit_sort: false,
             keys: HashSet::new(),
             links: HashSet::new(),
             strings,
@@ -79,21 +81,18 @@ impl TableSource for GridSource {
 
     fn column(&self, column: usize) -> Column {
         let source = &self.result.columns[column];
+        let sorted = self.sort.iter().position(|sort| sort.column == source.name);
         let mut header = Column::new(source.name.clone())
             .detail(source.type_name.clone())
             .numeric(source.kind == ColumnKind::Number)
-            .sort(
-                self.sort
-                    .iter()
-                    .find(|sort| sort.column == source.name)
-                    .map(|sort| {
-                        if sort.descending {
-                            SortDirection::Descending
-                        } else {
-                            SortDirection::Ascending
-                        }
-                    }),
-            );
+            .sort(sorted.map(|rank| {
+                if self.sort[rank].descending {
+                    SortDirection::Descending
+                } else {
+                    SortDirection::Ascending
+                }
+            }))
+            .sort_rank(sorted.filter(|_| self.sort.len() > 1).map(|rank| rank + 1));
         if self.keys.contains(&source.name) {
             header = header.icon(IconName::Key);
         } else if self.links.contains(&source.name) {

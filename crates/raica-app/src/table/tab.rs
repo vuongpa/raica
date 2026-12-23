@@ -192,7 +192,7 @@ impl TableTab {
     fn on_grid(&mut self, event: &GridEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             GridEvent::SortRequested(sort) => {
-                let sort: Vec<Sort> = sort.clone().into_iter().collect();
+                let sort = sort.clone();
                 self.guard_discard(window, cx, move |tab, window, cx| {
                     tab.sort = sort.clone();
                     tab.load(Reload::FromTop, window, cx);
@@ -554,7 +554,8 @@ impl TableTab {
         self.read_only = self.is_read_only(cx);
         let access = self.access(&page.columns, cx);
         let keys = self.key_columns();
-        let sort = if self.sort.is_empty() {
+        let implicit_sort = self.sort.is_empty();
+        let sort = if implicit_sort {
             let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
             stable_order(&[], &keys)
         } else {
@@ -569,6 +570,7 @@ impl TableTab {
         let shown = Shown {
             result: page,
             sort,
+            implicit_sort,
             access,
             keys: keys.into_iter().collect(),
             links,

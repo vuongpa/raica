@@ -66,6 +66,13 @@ impl<S: TableSource> DataTable<S> {
                         };
                         this.child(div().flex_1())
                             .child(Icon::new(icon).small().color(theme.palette.accent))
+                            .children(column.sort_rank.map(|rank| {
+                                div()
+                                    .flex_none()
+                                    .text_size(size::SMALL_FONT)
+                                    .text_color(theme.palette.accent)
+                                    .child(rank.to_string())
+                            }))
                     })
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(DataTableEvent::HeaderClicked(index));

@@ -15,6 +15,7 @@ pub struct Column {
     pub(super) icon: Option<IconName>,
     pub(super) numeric: bool,
     pub(super) sort: Option<SortDirection>,
+    pub(super) sort_rank: Option<usize>,
 }
 
 impl Column {
@@ -42,6 +43,11 @@ impl Column {
 
     pub fn sort(mut self, sort: Option<SortDirection>) -> Self {
         self.sort = sort;
+        self
+    }
+
+    pub fn sort_rank(mut self, rank: Option<usize>) -> Self {
+        self.sort_rank = rank;
         self
     }
 }
