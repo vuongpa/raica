@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main, next]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: raica
+          POSTGRES_DB: raica
+        ports:
+          - 55433:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 5s --health-retries 30
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: raica
+          MYSQL_DATABASE: raica
+        ports:
+          - 53306:3306
+        options: >-
+          --health-cmd "mysql -h127.0.0.1 -uroot -praica -e 'select 1'"
+          --health-interval 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/linux-deps.sh
+      - run: sudo apt-get install -y --no-install-recommends dbus gnome-keyring openssh-client
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: scripts/tls-servers.sh up
+      - run: scripts/ssh-server.sh up
+      - run: cargo test --workspace --locked
+      - run: scripts/keyring-test.sh
+      - run: scripts/package.sh
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: scripts/package.sh
