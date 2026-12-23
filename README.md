@@ -100,6 +100,8 @@ A connection marked Prod opens in **Safe run**. Every statement that writes, inc
 - Commit applies the changes.
 - The server gets its own time limits, so a sleeping laptop or a dropped network does not leave rows locked.
 
+A plain `UPDATE` or `DELETE` can also be undone from History for 7 days after Commit. The dialog shows the rows before and after, or says why there is no undo. Undo writes back only rows nobody has changed since, and is itself a safe run. The old rows are stored unencrypted in `~/.config/raica/undo`, readable only by your account.
+
 A statement that cannot be rolled back (for example MySQL DDL and `TRUNCATE`, or a write to a table without transactions) asks before it runs and says it cannot be undone. `BEGIN` and `COMMIT` are refused in this mode.
 
 Manual commit is still available. On Prod the status bar shows the pending rows and how long they have been held, and a transaction left idle for 5 minutes is rolled back after a warning at 4 minutes.

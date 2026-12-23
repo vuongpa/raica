@@ -26,6 +26,30 @@ These apply to a connection marked **Prod**, in its default mode, Safe run.
 
 With manual commit on Prod, a transaction left idle for 5 minutes is rolled back (the three `*_tries_writes_before_committing_them` tests). The pending row count in the status bar and the warning one minute earlier were checked by hand.
 
+## Undo
+
+A safe run of one plain `UPDATE` or `DELETE` can be undone from History for 7 days after it is committed. Raica keeps the old rows on your computer and writes them back through another safe run.
+
+**Undo writes a row only if it still holds exactly what your statement left there.** A row changed, deleted or recreated since is listed and left alone.
+
+| Promise | Proof |
+|---|---|
+| `NULL`, decimals, timestamps with time zones, binary, JSON, unicode and quotes come back exactly | `postgres_undo_puts_every_value_back`, `mysql_undo_puts_every_value_back`, `sqlite_undo_puts_every_value_back` |
+| Session settings at the time of the undo do not change what is written | `postgres_undo_is_not_moved_by_session_settings`, `mysql_undo_is_not_moved_by_session_settings` |
+| Columns the statement did not change are not written, and an automatic update time keeps its old value | `undo_leaves_columns_the_statement_did_not_change`, `mysql_undo_keeps_an_automatic_update_time`, `sqlite_undo_gives_a_deleted_row_its_rowid_back` |
+| Rows changed by someone else are listed and not overwritten, even when only the case of a letter differs | `a_row_someone_else_changed_is_listed_and_not_overwritten`, `a_change_of_case_counts_as_someone_elses_change` |
+| Rows the statement left as they were are not part of the undo | `rows_the_statement_left_as_they_were_are_not_part_of_the_undo` |
+| Only plain statements qualify: no subquery, join, `LIMIT`, or function whose value may differ a second time | `reads_a_plain_update_and_delete`, `refuses_what_it_cannot_prove` |
+| Tables with triggers, cascading foreign keys in either direction, generated or identity columns, partitions, inheritance, no primary key, or types that may not be written back exactly are refused with the reason; so is changing the key itself | `postgres_refuses_what_it_cannot_undo_and_says_why`, `mysql_refuses_what_it_cannot_undo_and_says_why`, `sqlite_refuses_what_it_cannot_undo_and_says_why`, `mysql_refuses_json_that_would_come_back_as_a_string`, `sees_a_conflict_clause_that_replaces_rows` |
+| A MySQL account that may not be able to see every trigger and foreign key gets no undo | `mysql_refuses_an_account_that_cannot_see_every_trigger_and_key` |
+| At most 1,000 rows and 8 MiB of old values | `a_thousand_rows_can_be_undone_and_one_more_cannot`, `old_values_too_large_to_keep_are_refused` |
+| The rows read beforehand must be exactly the rows the statement changed, and nothing else may have been written | `postgres_refuses_when_a_row_appears_between_the_read_and_the_statement`, `postgres_refuses_when_written_tables_are_not_reported` |
+| If the old rows cannot be read, the statement still runs and the dialog says it cannot be undone | `postgres_still_runs_a_statement_whose_old_rows_cannot_be_read` |
+| The undo is refused on another server, database or file, or once the table has changed | `postgres_undo_is_refused_on_another_database`, `sqlite_undo_is_refused_when_the_file_was_replaced`, `undo_is_refused_once_the_table_is_not_the_same`, `undo_goes_back_to_the_same_table_whatever_the_search_path_says` |
+| Every restored row is read back before Commit is offered; one difference and nothing is written | `an_undo_that_would_not_read_back_writes_nothing` |
+| The old rows are in files only your account can read, deleted after 7 days or with their connection | `keeps_undo_data_private_and_shrinks_it_in_place`, `deletes_undo_data_after_seven_days`, `deleting_a_connection_deletes_its_undo_data` |
+| The old rows are saved before Commit is possible, and dropped when nothing was committed | by hand |
+
 ## Any connection
 
 | Promise | Proof |
@@ -97,6 +121,10 @@ The Linux keyring is also tested against a real, private `gnome-keyring-daemon` 
 ## What Raica cannot stop
 
 **The connection type is your answer.** Safe run only happens on connections marked Prod. A port forward you set up yourself makes a remote server look like this computer, so Raica will not question marking it Local.
+
+**Undo is narrow and compares values, not history.** Edits made in the data grid, scripts with several statements, and writes made outside a safe run have no undo. A row that someone changed and then set back to exactly what your statement had written looks untouched, and undo will restore it. Whatever the write set in motion elsewhere, such as replication consumers, caches or messages, is not taken back. A copy of a server answering at the same address with the same identity cannot be told from the original.
+
+**Undo keeps production values on your disk.** The files are not encrypted. They are removed after 7 days while Raica is running, or the next time it starts.
 
 **Reads are not held back.** A `SELECT` that calls a function which writes is classified as a read and runs straight away.
 

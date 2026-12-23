@@ -535,6 +535,29 @@ fn a_thousand_rows_can_be_undone_and_one_more_cannot() {
     }
 }
 
+#[test]
+fn old_values_too_large_to_keep_are_refused() {
+    for engine in Engine::ALL {
+        let bench = Bench::new(engine);
+        let (kind, filler) = match engine {
+            Engine::Postgres => ("text", "repeat('x', 1048576)"),
+            Engine::Mysql => ("mediumtext", "repeat('x', 1048576)"),
+            Engine::Sqlite => ("text", "printf('%.*c', 1048576, 'x')"),
+        };
+        bench.setup(&[&format!(
+            "create table {{s}}.big (id int primary key, body {kind})"
+        )]);
+        for id in 1..=9 {
+            bench.setup(&[&format!("insert into {{s}}.big values ({id}, {filler})")]);
+        }
+        assert_eq!(
+            bench.refused("delete from {s}.big where id > 0"),
+            NoUndo::TooLarge,
+            "{engine:?}"
+        );
+    }
+}
+
 fn refusals_everywhere(bench: &Bench) {
     people(bench);
     bench.setup(&[
