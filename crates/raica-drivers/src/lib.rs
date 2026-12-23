@@ -11,14 +11,22 @@ mod safe_run;
 mod session;
 mod sqlite;
 mod tls;
+mod tunnel;
 
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use raica_domain::DriverRegistry;
 
+pub use tunnel::{close_own_tunnels, sweep_orphaned_tunnels};
+
 pub fn registry() -> DriverRegistry {
+    registry_with_ssh("ssh")
+}
+
+pub fn registry_with_ssh(ssh: impl Into<PathBuf>) -> DriverRegistry {
+    let ssh = ssh.into();
     DriverRegistry::default()
-        .with(Arc::new(postgres::PostgresDriver))
-        .with(Arc::new(mysql::MysqlDriver))
+        .with(Arc::new(postgres::PostgresDriver { ssh: ssh.clone() }))
+        .with(Arc::new(mysql::MysqlDriver { ssh }))
         .with(Arc::new(sqlite::SqliteDriver))
 }

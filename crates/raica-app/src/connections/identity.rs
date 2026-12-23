@@ -1,5 +1,5 @@
 use gpui::SharedString;
-use raica_domain::{ConnectionProfile, Engine, Environment, SslMode, is_local_host};
+use raica_domain::{ConnectionProfile, Engine, Environment, SslMode};
 
 #[derive(Clone)]
 pub struct Target {
@@ -34,9 +34,7 @@ pub fn unverified_risk(engine: Engine, environment: Environment, host: &str, ssl
 }
 
 pub fn claims_local_remotely(profile: &ConnectionProfile) -> bool {
-    profile.environment == Environment::Local
-        && profile.engine != Engine::Sqlite
-        && !is_local_host(&profile.host)
+    profile.environment == Environment::Local && profile.is_remote()
 }
 
 pub fn endpoint(profile: &ConnectionProfile) -> String {
@@ -47,17 +45,21 @@ pub fn endpoint(profile: &ConnectionProfile) -> String {
         .port
         .or(profile.engine.default_port())
         .unwrap_or_default();
-    format!(
+    let direct = format!(
         "{}@{}:{port}/{}",
         profile.user, profile.host, profile.database
-    )
+    );
+    match &profile.ssh {
+        Some(tunnel) => format!("{direct} · SSH {}", tunnel.host),
+        None => direct,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use raica_domain::{ConnectionProfile, Engine, Environment};
+    use raica_domain::{ConnectionProfile, Engine, Environment, SshTunnel};
 
-    use super::{claims_local_remotely, reconnects};
+    use super::{claims_local_remotely, endpoint, reconnects};
 
     #[test]
     fn only_a_change_to_how_the_session_is_opened_drops_it() {
@@ -120,5 +122,14 @@ mod tests {
             "db.internal",
             Environment::Dev
         ));
+        let tunnelled = ConnectionProfile {
+            ssh: Some(SshTunnel {
+                host: "bastion".into(),
+                ..Default::default()
+            }),
+            ..profile(Engine::Postgres, "localhost", Environment::Local)
+        };
+        assert!(claims_local_remotely(&tunnelled));
+        assert_eq!(endpoint(&tunnelled), "@localhost:5432/ · SSH bastion");
     }
 }

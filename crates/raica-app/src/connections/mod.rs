@@ -5,6 +5,7 @@ mod hub;
 mod identity;
 mod password;
 mod review;
+mod ssh;
 
 pub use catalog::Catalog;
 pub use dialog::open_connection_dialog;
@@ -13,3 +14,4 @@ pub use hub::{ConnectionHub, HubEvent, LinkState, PasswordNeed, SessionKey, Tran
 pub use identity::{Target, claims_local_remotely, endpoint, reconnects, unverified_risk};
 pub use password::open_password_prompt;
 pub use review::open_local_review;
+pub use ssh::{copy_command_button, open_tunnel_failure, run_once_command};

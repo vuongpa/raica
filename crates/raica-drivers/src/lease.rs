@@ -16,9 +16,10 @@ use crate::{
     cancellation::{Cancellation, Running},
     changes::{Batch, total},
     ledger::Ledger,
-    link::{Connector, Link, LinkTransaction},
+    link::{Connector, Link, LinkTransaction, Opened},
     runtime::runtime,
     session::heads,
+    tunnel::Forward,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -30,6 +31,7 @@ type Slot = Option<Box<dyn Link>>;
 pub(crate) struct Core {
     pub(crate) engine: Engine,
     connector: Box<dyn Connector>,
+    pub(crate) forward: Option<Forward>,
     pub(crate) ledger: Ledger,
     schema: StateMutex<Option<String>>,
     current: StateMutex<Option<String>>,
@@ -42,14 +44,16 @@ impl Drop for Core {
     fn drop(&mut self) {
         let _runtime = runtime().enter();
         self.link.get_mut().take();
+        self.close_tunnel();
     }
 }
 
 impl Core {
-    pub fn new(connector: Box<dyn Connector>, ledger: Ledger) -> Self {
+    pub fn new(connector: Box<dyn Connector>, forward: Option<Forward>, ledger: Ledger) -> Self {
         Self {
             engine: connector.engine(),
             connector,
+            forward,
             ledger,
             schema: StateMutex::new(None),
             current: StateMutex::new(None),
@@ -67,6 +71,9 @@ impl Core {
         {
             *slot = None;
             self.ledger.discard();
+            if let Some(forward) = &self.forward {
+                forward.reset();
+            }
         }
         let link = match slot.take() {
             Some(link) => link,
@@ -93,13 +100,27 @@ impl Core {
         })
     }
 
-    pub async fn second_link(&self) -> Result<Box<dyn Link>> {
-        Ok(self.connector.open().await?.link)
+    pub fn close_tunnel(&self) {
+        if let Some(forward) = &self.forward {
+            forward.close();
+        }
     }
 
-    async fn open(&self) -> Result<Box<dyn Link>> {
-        let opened = timeout(CONNECT_TIMEOUT, async {
-            let mut opened = self.connector.open().await?;
+    async fn forwarded(&self) -> Result<Option<u16>> {
+        match &self.forward {
+            Some(forward) => forward.port().await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    pub async fn second_link(&self) -> Result<Box<dyn Link>> {
+        let forwarded = self.forwarded().await?;
+        Ok(self.connector.open(forwarded).await?.link)
+    }
+
+    async fn configured(&self, forwarded: Option<u16>) -> Result<Opened> {
+        timeout(CONNECT_TIMEOUT, async {
+            let mut opened = self.connector.open(forwarded).await?;
             if self.ledger.state().read_only {
                 opened.link.set_read_only(true).await?;
             }
@@ -110,7 +131,22 @@ impl Core {
             Ok::<_, Error>(opened)
         })
         .await
-        .map_err(|_| Error::Refused(Refusal::ConnectTimeout(CONNECT_TIMEOUT.as_secs())))??;
+        .map_err(|_| Error::Refused(Refusal::ConnectTimeout(CONNECT_TIMEOUT.as_secs())))?
+    }
+
+    async fn open(&self) -> Result<Box<dyn Link>> {
+        let forwarded = self.forwarded().await?;
+        let opened = match self.configured(forwarded).await {
+            Ok(opened) => opened,
+            Err(error) => {
+                let Some(forward) = &self.forward else {
+                    return Err(error);
+                };
+                let error = forward.explain(error).await;
+                forward.reset();
+                return Err(error);
+            }
+        };
         self.cancellation.arm(opened.interrupter);
         *self
             .transport

@@ -35,7 +35,7 @@ impl Driver for SqliteDriver {
         let connector = SqliteConnector {
             path: expand_home(profile.database.trim()),
         };
-        ManagedSession::connect(connector, profile).await
+        ManagedSession::connect(connector, None, profile).await
     }
 }
 
@@ -59,7 +59,7 @@ impl Connector for SqliteConnector {
         Engine::Sqlite
     }
 
-    async fn open(&self) -> Result<Opened> {
+    async fn open(&self, _forwarded: Option<u16>) -> Result<Opened> {
         if self.path.is_empty() {
             return Err(Error::Refused(Refusal::MissingSqliteFile));
         }

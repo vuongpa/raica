@@ -4,6 +4,8 @@ mod rows;
 
 use std::{
     collections::HashMap,
+    net::{IpAddr, Ipv4Addr},
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -24,6 +26,7 @@ use crate::{
     link::{Connector, Counted, Interrupter, Link, LinkTransaction, Opened, Ran},
     session::ManagedSession,
     tls,
+    tunnel::{self, Forward},
 };
 
 const READ_ONLY_DEFAULT: &str = "SET default_transaction_read_only = on";
@@ -37,7 +40,9 @@ const TUPLE_COUNTS: &str = "SELECT relid::int8, schemaname::text, relname::text,
 const BLOCKED: &str = "SELECT left(query, 300) FROM pg_stat_activity \
     WHERE $1 = ANY(pg_blocking_pids(pid))";
 
-pub(crate) struct PostgresDriver;
+pub(crate) struct PostgresDriver {
+    pub(crate) ssh: PathBuf,
+}
 
 #[async_trait]
 impl Driver for PostgresDriver {
@@ -50,14 +55,20 @@ impl Driver for PostgresDriver {
         profile: &ConnectionProfile,
         password: Option<&str>,
     ) -> Result<Arc<dyn Session>> {
+        let forward = Forward::of(&self.ssh, profile)?;
         let connector = PostgresConnector {
             config: configuration(profile, password),
+            port: profile.port.unwrap_or(5432),
             host: profile.host.trim().to_string(),
             ssl: profile.ssl,
             root_cert: profile.ssl_root_cert.clone(),
             show_all_databases: profile.show_all_databases,
         };
-        ManagedSession::connect(connector, profile).await
+        ManagedSession::connect(connector, forward, profile).await
+    }
+
+    async fn test_tunnel(&self, profile: &ConnectionProfile) -> Result<()> {
+        tunnel::probe(&self.ssh, profile).await
     }
 }
 
@@ -70,7 +81,6 @@ fn configuration(profile: &ConnectionProfile, password: Option<&str>) -> Config 
     let mut config = Config::new();
     config
         .host(or(&profile.host, "localhost"))
-        .port(profile.port.unwrap_or(5432))
         .dbname(or(&profile.database, &user))
         .user(user)
         .application_name("raica")
@@ -88,6 +98,7 @@ fn configuration(profile: &ConnectionProfile, password: Option<&str>) -> Config 
 
 struct PostgresConnector {
     config: Config,
+    port: u16,
     host: String,
     ssl: SslMode,
     root_cert: String,
@@ -114,14 +125,19 @@ impl Connector for PostgresConnector {
         Engine::Postgres
     }
 
-    async fn open(&self) -> Result<Opened> {
+    async fn open(&self, forwarded: Option<u16>) -> Result<Opened> {
+        let mut config = self.config.clone();
+        config.port(forwarded.unwrap_or(self.port));
+        if forwarded.is_some() {
+            config.hostaddr(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        }
         let handshake = Arc::new(AtomicBool::new(false));
         let tls = MakeRustlsConnect::new(tls::client_config(
             self.ssl,
             &self.root_cert,
             handshake.clone(),
         )?);
-        let (client, connection) = self.config.connect(tls.clone()).await.map_err(|failed| {
+        let (client, connection) = config.connect(tls.clone()).await.map_err(|failed| {
             tls::rejection(&failed, &self.host).unwrap_or_else(|| error::connection(failed))
         })?;
         tokio::spawn(connection);

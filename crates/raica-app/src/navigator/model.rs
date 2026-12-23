@@ -271,7 +271,11 @@ impl NavigatorModel {
                 state == LinkState::Connecting || catalog.is_some_and(|catalog| catalog.loading),
             );
         if scope.profile.engine != Engine::Sqlite {
-            node = node.detail(scope.profile.host.clone());
+            let reached_through = scope.profile.ssh.as_ref().map(|ssh| &ssh.host);
+            node = node.detail(
+                reached_through
+                    .map_or_else(|| scope.profile.host.clone(), |host| format!("SSH {host}")),
+            );
         }
         Some(node)
     }

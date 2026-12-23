@@ -3,7 +3,7 @@ use gpui::{
     Render, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
 };
 use raica_domain::{
-    ConnectionProfile, Engine, Environment, PasswordHome, PasswordUpdate, Result, SslMode,
+    ConnectionProfile, Engine, Environment, Error, PasswordHome, PasswordUpdate, Result, SslMode,
 };
 use raica_ui::{
     Badge, Button, Checkbox, Dialog, Form, InputState, PasswordField, Segmented, Select, TextField,
@@ -13,9 +13,9 @@ use raica_ui::{
 
 use crate::{
     connections::{
-        ConnectionHub, LinkState, claims_local_remotely,
+        ConnectionHub, LinkState, claims_local_remotely, copy_command_button,
         draft::{DEFAULT_HOST, ProfileDraft, password_update},
-        reconnects, unverified_risk,
+        reconnects, run_once_command, unverified_risk,
     },
     dialogs::{self, Confirmation},
     i18n::{Message, tr},
@@ -27,7 +27,13 @@ enum Status {
     Working(Message),
     Succeeded(Message),
     Failed(Message),
+    Rejected(Error),
 }
+
+const MAIN_PAGE: usize = 0;
+const DRIVER_PAGE: usize = 1;
+const SSH_PAGE: usize = 2;
+const SSH_DEFAULT_PORT: &str = "22";
 
 struct ConnectionForm {
     hub: Entity<ConnectionHub>,
@@ -40,6 +46,10 @@ struct ConnectionForm {
     password: Entity<InputState>,
     database: Entity<InputState>,
     root_cert: Entity<InputState>,
+    ssh_host: Entity<InputState>,
+    ssh_port: Entity<InputState>,
+    ssh_user: Entity<InputState>,
+    ssh_key: Entity<InputState>,
     status: Status,
     task: Option<Task<()>>,
     awaiting_password: bool,
@@ -146,27 +156,10 @@ impl ConnectionForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let draft = match &existing {
-            Some(profile) => ProfileDraft {
-                id: profile.id,
-                engine: profile.engine,
-                ssl: Some(profile.ssl),
-                ssl_root_cert: profile.ssl_root_cert.clone(),
-                ask_password: profile.ask_password,
-                environment: Some(profile.environment),
-                read_only: profile.read_only,
-                show_all_databases: profile.show_all_databases,
-                name: profile.name.clone(),
-                host: profile.host.clone(),
-                port: profile
-                    .port
-                    .map(|port| port.to_string())
-                    .unwrap_or_default(),
-                user: profile.user.clone(),
-                database: profile.database.clone(),
-            },
-            None => ProfileDraft::default(),
-        };
+        let draft = existing
+            .as_ref()
+            .map(ProfileDraft::from)
+            .unwrap_or_default();
         let password = cx.new(|cx| InputState::new(window, cx).masked(true));
         let asks = existing
             .as_ref()
@@ -198,12 +191,16 @@ impl ConnectionForm {
             name: field(window, cx, &draft.name, strings.name_placeholder()),
             host,
             root_cert: field(window, cx, &draft.ssl_root_cert, ""),
+            ssh_host: field(window, cx, &draft.ssh_host, ""),
+            ssh_port: field(window, cx, &draft.ssh_port, SSH_DEFAULT_PORT),
+            ssh_user: field(window, cx, &draft.ssh_user, strings.ssh_default()),
+            ssh_key: field(window, cx, &draft.ssh_key, strings.ssh_default()),
             port: field(window, cx, &draft.port, strings.default_port_placeholder()),
             user: field(window, cx, &draft.user, "postgres"),
             database: field(window, cx, &draft.database, strings.database_placeholder()),
             password,
             hub,
-            tab: 0,
+            tab: MAIN_PAGE,
             draft,
             status: Status::Idle,
             task: None,
@@ -242,6 +239,10 @@ impl ConnectionForm {
         self.draft.user = read(&self.user, cx);
         self.draft.database = read(&self.database, cx);
         self.draft.ssl_root_cert = read(&self.root_cert, cx);
+        self.draft.ssh_host = read(&self.ssh_host, cx);
+        self.draft.ssh_port = read(&self.ssh_port, cx);
+        self.draft.ssh_user = read(&self.ssh_user, cx);
+        self.draft.ssh_key = read(&self.ssh_key, cx);
         let password = read(&self.password, cx);
         match self.draft.build() {
             Ok(profile) => Some((profile, password)),
@@ -255,29 +256,60 @@ impl ConnectionForm {
         }
     }
 
-    fn test(&mut self, cx: &mut Context<Self>) {
+    fn collect_unclassified(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<(ConnectionProfile, String)> {
         let chosen = self.draft.environment;
         self.draft.environment = chosen.or(Some(Environment::Prod));
         let collected = self.collect(cx);
         self.draft.environment = chosen;
-        let Some((profile, password)) = collected else {
+        collected
+    }
+
+    fn test(&mut self, cx: &mut Context<Self>) {
+        let Some((profile, password)) = self.collect_unclassified(cx) else {
             return;
         };
         let password = Some(password).filter(|password| !password.is_empty());
         let check = self.hub.read(cx).test(profile, password, cx);
-        self.status = Status::Working(Message::text(|strings| strings.testing_connection()));
+        let testing = Message::text(|strings| strings.testing_connection());
+        self.check(testing, check, cx, |transport| {
+            Message::new(move |strings| {
+                let done = strings.connection_succeeded();
+                match transport {
+                    Some(transport) => format!("{done} · {}", strings.transport(transport)),
+                    None => done.into(),
+                }
+            })
+        });
+    }
+
+    fn test_tunnel(&mut self, cx: &mut Context<Self>) {
+        let Some((profile, _)) = self.collect_unclassified(cx) else {
+            return;
+        };
+        let check = self.hub.read(cx).test_tunnel(profile, cx);
+        let testing = Message::text(|strings| strings.testing_tunnel());
+        self.check(testing, check, cx, |()| {
+            Message::text(|strings| strings.tunnel_succeeded())
+        });
+    }
+
+    fn check<T: 'static>(
+        &mut self,
+        working: Message,
+        check: Task<Result<T>>,
+        cx: &mut Context<Self>,
+        succeeded: impl FnOnce(T) -> Message + 'static,
+    ) {
+        self.status = Status::Working(working);
         self.task = Some(cx.spawn(async move |this, cx| {
             let outcome = check.await;
             this.update(cx, |form, cx| {
                 form.status = match outcome {
-                    Ok(transport) => Status::Succeeded(Message::new(move |strings| {
-                        let done = strings.connection_succeeded();
-                        match transport {
-                            Some(transport) => format!("{done} · {}", strings.transport(transport)),
-                            None => done.into(),
-                        }
-                    })),
-                    Err(error) => Status::Failed(Message::error(error)),
+                    Ok(value) => Status::Succeeded(succeeded(value)),
+                    Err(error) => Status::Rejected(error),
                 };
                 cx.notify();
             })
@@ -311,19 +343,21 @@ impl ConnectionForm {
             self.stored_password.as_ref(),
             &password,
         );
-        let confirmed = self
-            .hub
-            .read(cx)
-            .profile(profile.id)
-            .is_some_and(|saved| claims_local_remotely(saved) && saved.host == profile.host);
+        let confirmed = self.hub.read(cx).profile(profile.id).is_some_and(|saved| {
+            claims_local_remotely(saved) && saved.host == profile.host && saved.ssh == profile.ssh
+        });
         if claims_local_remotely(&profile) && !confirmed {
             let strings = tr(cx);
             let form = cx.entity();
+            let message = match &profile.ssh {
+                Some(tunnel) => strings.tunnelled_local_message(&tunnel.host),
+                None => strings.local_remote_message(&profile.host),
+            };
             return dialogs::confirm(
                 Confirmation {
                     target: Some((&profile).into()),
                     title: strings.local_remote_title().into(),
-                    message: strings.local_remote_message(&profile.host).into(),
+                    message: message.into(),
                     statements: Vec::new(),
                     ok_text: strings.keep_local().into(),
                     danger: true,
@@ -532,18 +566,22 @@ impl Render for ConnectionForm {
             .label_width(size::FORM_LABEL)
             .row(strings.database_kind(), div().flex().child(engines));
         if networked {
+            fields = fields.row(
+                "Host",
+                div()
+                    .flex()
+                    .w_full()
+                    .items_center()
+                    .gap(size::GAP)
+                    .child(div().flex_1().child(TextField::new(&self.host)))
+                    .child("Port")
+                    .child(div().w(size::PORT_WIDTH).child(TextField::new(&self.port))),
+            );
+            if self.draft.tunnel {
+                let through = self.ssh_host.read(cx).value().to_string();
+                fields = fields.unlabeled(div().w_full().child(strings.through_ssh(&through)));
+            }
             fields = fields
-                .row(
-                    "Host",
-                    div()
-                        .flex()
-                        .w_full()
-                        .items_center()
-                        .gap(size::GAP)
-                        .child(div().flex_1().child(TextField::new(&self.host)))
-                        .child("Port")
-                        .child(div().w(size::PORT_WIDTH).child(TextField::new(&self.port))),
-                )
                 .row("Database", TextField::new(&self.database))
                 .row("Username", TextField::new(&self.user))
                 .row(strings.password(), PasswordField::new(&self.password));
@@ -656,8 +694,8 @@ impl Render for ConnectionForm {
                     });
                 }),
         );
-        let driver = self.tab == 1 && networked;
-        let driver_page = driver.then(|| {
+        let tab = if networked { self.tab } else { MAIN_PAGE };
+        let driver_page = (tab == DRIVER_PAGE).then(|| {
             let mut page = Form::new()
                 .label_width(size::FORM_LABEL)
                 .row("SSL", div().flex().child(ssl))
@@ -696,29 +734,103 @@ impl Render for ConnectionForm {
             }
             page
         });
+        let tunnel_page = (tab == SSH_PAGE).then(|| {
+            let toggled = form.clone();
+            let mut page = Form::new().label_width(size::FORM_LABEL).unlabeled(
+                Checkbox::new("use-tunnel")
+                    .label(strings.use_tunnel())
+                    .checked(self.draft.tunnel)
+                    .on_change(move |checked, _, cx| {
+                        toggled.update(cx, |form, cx| {
+                            form.draft.tunnel = checked;
+                            form.status = Status::Idle;
+                            cx.notify();
+                        });
+                    }),
+            );
+            if !self.draft.tunnel {
+                return page;
+            }
+            let picked = form.clone();
+            let tested = form.clone();
+            page = page
+                .row(
+                    "SSH host",
+                    div()
+                        .flex()
+                        .w_full()
+                        .items_center()
+                        .gap(size::GAP)
+                        .child(div().flex_1().child(TextField::new(&self.ssh_host)))
+                        .child("Port")
+                        .child(
+                            div()
+                                .w(size::PORT_WIDTH)
+                                .child(TextField::new(&self.ssh_port)),
+                        ),
+                )
+                .row(strings.ssh_user(), TextField::new(&self.ssh_user))
+                .row(
+                    strings.ssh_key(),
+                    div()
+                        .flex()
+                        .w_full()
+                        .gap(size::BAR_GAP)
+                        .child(div().flex_1().child(TextField::new(&self.ssh_key)))
+                        .child(
+                            Button::new("browse-key")
+                                .label(strings.choose_file())
+                                .on_click(move |_, window, cx| {
+                                    picked.update(cx, |form, cx| {
+                                        let target = form.ssh_key.clone();
+                                        form.browse(target, window, cx)
+                                    })
+                                }),
+                        ),
+                )
+                .unlabeled(div().w_full().child(strings.ssh_note()));
+            page.unlabeled(
+                div().flex().child(
+                    Button::new("test-tunnel")
+                        .label(strings.test_tunnel())
+                        .disabled(self.busy())
+                        .on_click(move |_, _, cx| {
+                            tested.update(cx, |form, cx| form.test_tunnel(cx))
+                        }),
+                ),
+            )
+        });
+        let overlay = driver_page.or(tunnel_page);
         let page = div()
             .relative()
-            .child(div().when(driver, |this| this.invisible()).child(fields))
-            .children(driver_page.map(|page| div().absolute().inset_0().child(page)));
+            .child(
+                div()
+                    .when(overlay.is_some(), |this| this.invisible())
+                    .child(fields),
+            )
+            .children(overlay.map(|page| div().absolute().inset_0().child(page)));
         let picked = form.clone();
         let mut tabs = UnderlineTabs::new("connection-tabs").item(strings.main_tab());
         if networked {
-            tabs = tabs.item(strings.driver_properties());
+            tabs = tabs.item(strings.driver_properties()).item("SSH");
         }
-        let tabs = tabs
-            .selected(usize::from(driver))
-            .on_select(move |index, _, cx| {
-                picked.update(cx, |form, cx| {
-                    form.tab = index;
-                    cx.notify();
-                });
+        let tabs = tabs.selected(tab).on_select(move |index, _, cx| {
+            picked.update(cx, |form, cx| {
+                form.tab = index;
+                cx.notify();
             });
+        });
 
         let status = match &self.status {
             Status::Idle => None,
-            Status::Working(message) => Some((Tone::Neutral, message.render(cx))),
-            Status::Succeeded(message) => Some((Tone::Success, message.render(cx))),
-            Status::Failed(message) => Some((Tone::Danger, message.render(cx))),
+            Status::Working(message) => Some((Tone::Neutral, message.render(cx), None)),
+            Status::Succeeded(message) => Some((Tone::Success, message.render(cx), None)),
+            Status::Failed(message) => Some((Tone::Danger, message.render(cx), None)),
+            Status::Rejected(error) => Some((
+                Tone::Danger,
+                Message::error(error.clone()).render(cx),
+                run_once_command(error),
+            )),
         };
         div().flex().flex_col().child(tabs).child(
             div()
@@ -728,11 +840,18 @@ impl Render for ConnectionForm {
                 .p(size::PANEL_PADDING)
                 .child(page)
                 .child(
-                    div().min_h(size::LINE).children(
-                        status.map(|(tone, message)| {
-                            div().text_color(palette.ink(tone)).child(message)
-                        }),
-                    ),
+                    div()
+                        .min_h(size::LINE)
+                        .children(status.map(|(tone, message, command)| {
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(size::BAR_GAP)
+                                .child(div().text_color(palette.ink(tone)).child(message))
+                                .children(command.map(|command| {
+                                    div().flex().child(copy_command_button(command, cx))
+                                }))
+                        })),
                 ),
         )
     }

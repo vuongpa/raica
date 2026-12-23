@@ -7,8 +7,8 @@ use uuid::Uuid;
 
 use crate::{
     CommitMode, ConnectionId, ConnectionProfile, Engine, Error, Execution, Language, PageRequest,
-    Result, ResultSet, RowChange, SafeRun, SessionState, TableKind, TableRef, TableStructure,
-    TableSummary, Transport, Work,
+    Refusal, Result, ResultSet, RowChange, SafeRun, SessionState, TableKind, TableRef,
+    TableStructure, TableSummary, Transport, Work,
 };
 
 #[async_trait]
@@ -33,6 +33,7 @@ pub trait TransactionControl: Send + Sync {
 pub trait Session: Catalog + TransactionControl {
     fn engine(&self) -> Engine;
     fn transport(&self) -> Option<Transport>;
+    fn close_tunnel(&self);
     fn current_schema(&self) -> Option<String>;
     async fn use_schema(&self, schema: &str) -> Result<()>;
     async fn execute(
@@ -69,6 +70,9 @@ pub trait Driver: Send + Sync {
         profile: &ConnectionProfile,
         password: Option<&str>,
     ) -> Result<Arc<dyn Session>>;
+    async fn test_tunnel(&self, _profile: &ConnectionProfile) -> Result<()> {
+        Err(Error::Refused(Refusal::UnsupportedEngine(self.engine())))
+    }
 }
 
 #[derive(Clone, Default)]

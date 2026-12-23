@@ -217,6 +217,18 @@ pub trait Strings: Sync {
     fn finish(&self) -> &'static str;
     fn main_tab(&self) -> &'static str;
     fn driver_properties(&self) -> &'static str;
+    fn use_tunnel(&self) -> &'static str;
+    fn ssh_user(&self) -> &'static str;
+    fn ssh_key(&self) -> &'static str;
+    fn ssh_default(&self) -> &'static str;
+    fn ssh_note(&self) -> &'static str;
+    fn through_ssh(&self, host: &str) -> String;
+    fn tunnelled_local_message(&self, ssh_host: &str) -> String;
+    fn test_tunnel(&self) -> &'static str;
+    fn testing_tunnel(&self) -> &'static str;
+    fn tunnel_succeeded(&self) -> &'static str;
+    fn tunnel_failed_title(&self) -> &'static str;
+    fn copy_command(&self) -> &'static str;
     fn environment_name(&self, environment: Environment) -> &'static str;
     fn draft_error(&self, error: DraftError) -> &'static str;
     fn transport(&self, transport: Transport) -> &'static str;

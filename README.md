@@ -53,6 +53,13 @@ The TLS tests need a PostgreSQL and a MySQL server with certificates from a thro
 ./scripts/tls-servers.sh down
 ```
 
+The SSH tunnel tests also need those TLS servers, plus an SSH server in a container. The script keeps its throwaway keys under `target/ssh-test`:
+
+```bash
+./scripts/ssh-server.sh up
+./scripts/ssh-server.sh down
+```
+
 The keyring code has its own test, which starts a private D-Bus and `gnome-keyring-daemon` in a temporary directory and never touches your keyring:
 
 ```bash
@@ -70,6 +77,12 @@ The keyring code has its own test, which starts a private D-Bus and `gnome-keyri
 | `verify-full` | Checks the certificate chain and the host name you typed. Without a CA file, the system certificates are used |
 
 A new connection to a host other than this machine starts at `require`. The status bar shows what the open connection actually got: not encrypted, encrypted but not verified, or verified. Client certificates are not supported.
+
+## SSH tunnel
+
+The SSH page of a connection sends it through your system `ssh`, so `~/.ssh/config`, ssh-agent and jump hosts work as they do in a terminal. Host and port on the Main page are then the address as the SSH machine sees it.
+
+Raica never asks for an SSH password or passphrase and never accepts an unknown host key. When `ssh` refuses, its message is shown with the command to run once in a terminal. A tunnelled connection is never treated as this computer, and `verify-full` still checks the host you typed.
 
 ## Writing to production
 

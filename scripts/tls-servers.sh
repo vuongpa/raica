@@ -21,7 +21,7 @@ issue() {
   authority other-ca "Unrelated CA"
   openssl req -newkey rsa:2048 -nodes -subj "/CN=raica test server" \
     -keyout "$certs/server.key" -out "$certs/server.csr" 2>/dev/null
-  printf '%s\n' "basicConstraints=CA:FALSE" "extendedKeyUsage=serverAuth" "subjectAltName=IP:127.0.0.1" \
+  printf '%s\n' "basicConstraints=CA:FALSE" "extendedKeyUsage=serverAuth" "subjectAltName=IP:127.0.0.1,DNS:db.tunnel.test" \
     >"$certs/server.ext"
   openssl x509 -req -in "$certs/server.csr" -CA "$certs/ca.pem" -CAkey "$certs/ca.key" -CAcreateserial \
     -days 30 -extfile "$certs/server.ext" -out "$certs/server.pem" 2>/dev/null

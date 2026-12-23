@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use crate::Engine;
+use crate::{Engine, SshFault};
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum Error {
@@ -31,9 +31,18 @@ impl Error {
                         | Refusal::Certificate { .. }
                         | Refusal::CertificateFile { .. }
                         | Refusal::MissingRootCertificate
+                        | Refusal::SshTunnel { .. }
+                        | Refusal::SshTarget { .. }
                 )
         )
     }
+}
+
+fn run_once(command: &Option<String>) -> String {
+    command
+        .as_ref()
+        .map(|command| format!("\nRun this once in a terminal: {command}"))
+        .unwrap_or_default()
 }
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
@@ -93,6 +102,15 @@ pub enum Refusal {
     MissingRootCertificate,
     #[error("The system keyring is not available: {0}")]
     KeyringUnreachable(String),
+    #[error("SSH tunnel failed: {detail}{}", run_once(command))]
+    SshTunnel {
+        detail: String,
+        command: Option<String>,
+    },
+    #[error("SSH works, but the SSH machine cannot reach {target}: {detail}")]
+    SshTarget { target: String, detail: String },
+    #[error("{0}")]
+    SshSettings(SshFault),
     #[error("COPY over STDIN/STDOUT is not supported, run a SELECT and export CSV")]
     ClientCopy,
     #[error("This write has to go through Safe run")]

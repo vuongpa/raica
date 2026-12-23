@@ -56,6 +56,21 @@ With manual commit on Prod, a transaction left idle for 5 minutes is rolled back
 | Cancelling and reconnecting use the same TLS settings | `cancelling_and_reconnecting_keep_the_same_tls_settings` |
 | A new remote connection starts at `require` | `a_new_remote_connection_asks_for_tls_unless_told_otherwise` |
 
+## SSH tunnel
+
+These are proved by `crates/raica-drivers/tests/tunnel.rs` against an SSH server in a container.
+
+| Promise | Proof |
+|---|---|
+| A tunnelled connection never counts as this computer | `a_tunnelled_connection_never_counts_as_local` |
+| `verify-full` checks the host you typed, not the local end of the tunnel | `verify_full_checks_the_typed_host_not_the_loopback_end_of_the_tunnel` |
+| An unknown host key is refused | `an_unknown_host_key_is_refused_with_the_command_to_run` |
+| Nothing is sent to the local port before `ssh` itself says it is forwarding it | `nothing_is_sent_to_the_local_port_before_ssh_says_it_is_forwarding` |
+| SSH settings that could be read as options or shell text are refused | `ssh_settings_that_could_be_read_as_options_or_shell_text_are_refused` |
+| Disconnecting leaves no `ssh` process | `disconnecting_leaves_no_ssh_behind` |
+
+An `ssh` left behind by a killed app is closed at the next launch. This was checked by hand.
+
 ## Passwords and settings
 
 | Promise | Proof |

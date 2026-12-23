@@ -35,6 +35,7 @@ fn main() {
             eprintln!("Could not move the saved passwords into the keyring: {error}");
         }
     });
+    std::thread::spawn(raica_drivers::sweep_orphaned_tunnels);
     app::run(Services {
         drivers: raica_drivers::registry(),
         profiles: store.clone(),

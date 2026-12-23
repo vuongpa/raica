@@ -1,4 +1,4 @@
-use std::net::IpAddr;
+use std::{fmt, net::IpAddr};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -123,6 +123,60 @@ pub fn is_local_host(host: &str) -> bool {
             .is_ok_and(|address| address.is_loopback())
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SshTunnel {
+    pub host: String,
+    pub port: Option<u16>,
+    pub user: String,
+    pub key_path: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SshFault {
+    MissingHost,
+    UnsafeHost,
+    UnsafeUser,
+    SocketTarget,
+}
+
+impl fmt::Display for SshFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            SshFault::MissingHost => "Enter the SSH host",
+            SshFault::UnsafeHost => {
+                "The SSH host cannot start with - or contain spaces or shell characters"
+            }
+            SshFault::UnsafeUser => {
+                "The SSH user cannot start with - or contain spaces or shell characters"
+            }
+            SshFault::SocketTarget => "A socket path cannot be reached through an SSH tunnel",
+        })
+    }
+}
+
+fn harmless(value: &str, refused: &str) -> bool {
+    !value.starts_with('-')
+        && !value.chars().any(|character| {
+            character.is_control() || character.is_whitespace() || refused.contains(character)
+        })
+}
+
+impl SshTunnel {
+    pub fn check(&self) -> Result<(), SshFault> {
+        if self.host.is_empty() {
+            return Err(SshFault::MissingHost);
+        }
+        if !harmless(&self.host, "'`\";&<>|(){}$\\") {
+            return Err(SshFault::UnsafeHost);
+        }
+        if !harmless(&self.user, "'`\";&<>|(){}$") {
+            return Err(SshFault::UnsafeUser);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ConnectionId(pub Uuid);
 
@@ -154,9 +208,15 @@ pub struct ConnectionProfile {
     pub environment: Environment,
     pub read_only: bool,
     pub show_all_databases: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ssh: Option<SshTunnel>,
 }
 
 impl ConnectionProfile {
+    pub fn is_remote(&self) -> bool {
+        self.engine != Engine::Sqlite && (self.ssh.is_some() || !is_local_host(&self.host))
+    }
+
     pub fn for_database(&self, database: &str) -> Self {
         let mut profile = self.clone();
         if !database.is_empty() {
@@ -169,6 +229,48 @@ impl ConnectionProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tunnelled_connection_never_counts_as_local() {
+        let mut profile = ConnectionProfile {
+            host: "localhost".into(),
+            ..Default::default()
+        };
+        assert!(!profile.is_remote());
+        profile.ssh = Some(SshTunnel {
+            host: "bastion".into(),
+            ..Default::default()
+        });
+        assert!(profile.is_remote());
+    }
+
+    #[test]
+    fn ssh_settings_that_could_be_read_as_options_or_shell_text_are_refused() {
+        let tunnel = |host: &str, user: &str| SshTunnel {
+            host: host.into(),
+            user: user.into(),
+            ..Default::default()
+        };
+        for host in ["bastion", "10.0.0.5", "fe80::1%eth0", "my_alias.prod"] {
+            assert_eq!(tunnel(host, "deploy").check(), Ok(()), "{host}");
+        }
+        assert_eq!(tunnel("", "").check(), Err(SshFault::MissingHost));
+        for host in ["-oProxyCommand=sh", "a;b", "a b", "$(x)", "a`b`", "a\\b"] {
+            assert_eq!(
+                tunnel(host, "").check(),
+                Err(SshFault::UnsafeHost),
+                "{host}"
+            );
+        }
+        for user in ["-l", "a;b", "a b", "$x"] {
+            assert_eq!(
+                tunnel("bastion", user).check(),
+                Err(SshFault::UnsafeUser),
+                "{user}"
+            );
+        }
+        assert_eq!(tunnel("bastion", "corp\\deploy").check(), Ok(()));
+    }
 
     #[test]
     fn only_this_machine_counts_as_local() {

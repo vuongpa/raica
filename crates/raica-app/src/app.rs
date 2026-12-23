@@ -18,6 +18,11 @@ pub fn run(services: Services) {
                 items: vec![MenuItem::action("Quit", keymap::Quit)],
                 disabled: false,
             }]);
+            cx.on_app_quit(|_| {
+                raica_drivers::close_own_tunnels();
+                std::future::ready(())
+            })
+            .detach();
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();

@@ -26,7 +26,7 @@ const HISTORY: &str = "history.jsonl";
 const WORKSPACE: &str = "workspace.json";
 const SCRIPTS: &str = "scripts";
 
-const CONNECTIONS_VERSION: u64 = 2;
+const CONNECTIONS_VERSION: u64 = 3;
 
 #[derive(Serialize)]
 struct CurrentConnections<'a> {

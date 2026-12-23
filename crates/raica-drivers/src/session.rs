@@ -21,6 +21,7 @@ use crate::{
     link::Connector,
     runtime::on_runtime,
     safe_run::{self, Plan, Request},
+    tunnel::Forward,
 };
 
 pub(crate) struct ManagedSession {
@@ -31,11 +32,12 @@ pub(crate) struct ManagedSession {
 impl ManagedSession {
     pub async fn connect(
         connector: impl Connector + 'static,
+        forward: Option<Forward>,
         profile: &ConnectionProfile,
     ) -> Result<Arc<dyn Session>> {
         let commit_mode = profile.environment.policy().commit_mode;
         let ledger = Ledger::new(commit_mode, profile.read_only);
-        let core = Arc::new(Core::new(Box::new(connector), ledger));
+        let core = Arc::new(Core::new(Box::new(connector), forward, ledger));
         let opening = core.clone();
         on_runtime(async move { opening.lease(0).await.map(drop) }).await?;
         let database = Some(profile.database.trim().to_string()).filter(|name| !name.is_empty());
@@ -383,6 +385,10 @@ impl Session for ManagedSession {
 
     fn transport(&self) -> Option<Transport> {
         self.core.transport()
+    }
+
+    fn close_tunnel(&self) {
+        self.core.close_tunnel();
     }
 
     fn current_schema(&self) -> Option<String> {

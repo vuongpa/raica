@@ -407,8 +407,12 @@ impl ConnectionHub {
             .cloned()
             .collect();
         for key in keys {
-            if let Some(Link::Connecting { cancel, .. }) = self.links.remove(&key) {
-                cancel.send(()).ok();
+            match self.links.remove(&key) {
+                Some(Link::Connecting { cancel, .. }) => {
+                    cancel.send(()).ok();
+                }
+                Some(Link::Open(session)) => session.close_tunnel(),
+                _ => {}
             }
         }
         self.catalogs.retain(|key, _| key.connection != id);
@@ -641,6 +645,15 @@ impl ConnectionHub {
             let session = driver.connect(&profile, password.as_deref()).await?;
             session.schemas().await?;
             Ok(session.transport())
+        })
+    }
+
+    pub fn test_tunnel(&self, profile: ConnectionProfile, cx: &App) -> Task<Result<()>> {
+        let driver = self.services.drivers.driver(profile.engine);
+        cx.background_executor().spawn(async move {
+            let driver =
+                driver.ok_or(Error::Refused(Refusal::UnsupportedEngine(profile.engine)))?;
+            driver.test_tunnel(&profile).await
         })
     }
 

@@ -2,8 +2,8 @@ use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, sync::Arc};
 
 use raica_domain::{
     ConnectionId, ConnectionProfile, Error, HistoryEntry, HistoryStore, Language, PasswordUpdate,
-    ProfileStore, Refusal, SavedTab, ScriptId, ScriptStore, TableKind, TableRef, Workspace,
-    WorkspaceStore,
+    ProfileStore, Refusal, SavedTab, ScriptId, ScriptStore, SshTunnel, TableKind, TableRef,
+    Workspace, WorkspaceStore,
 };
 use raica_store::{FileStore, Keyring, KeyringError};
 
@@ -196,7 +196,7 @@ fn backs_up_files_of_an_older_version_before_upgrading_them() {
     store.store(&loaded).unwrap();
     store.save(&profiles[0], &PasswordUpdate::Keep).unwrap();
     store.store(&loaded).unwrap();
-    assert_eq!(json(&connections)["version"], 2);
+    assert_eq!(json(&connections)["version"], 3);
     assert_eq!(json(&workspace)["version"], 2);
     assert_eq!(store.profiles().unwrap(), profiles);
     assert_eq!(store.load().unwrap(), loaded);
@@ -226,12 +226,39 @@ fn backs_up_files_of_an_older_version_before_upgrading_them() {
 }
 
 #[test]
+fn a_version_2_file_is_kept_aside_before_a_tunnel_is_written_into_it() {
+    let scratch = Scratch::new();
+    let store = scratch.open();
+    let connections = scratch.0.join("nested/connections.json");
+    let old = format!(
+        r#"{{"version":2,"connections":[{{"id":"{}","name":"orders","host":"db","environment":"prod"}}]}}"#,
+        ConnectionId::new().0
+    );
+    fs::write(&connections, &old).unwrap();
+    let mut profile = store.profiles().unwrap().remove(0);
+    assert_eq!(profile.ssh, None);
+    profile.ssh = Some(SshTunnel {
+        host: "bastion".into(),
+        port: Some(2222),
+        user: "deploy".into(),
+        key_path: "~/.ssh/deploy".into(),
+    });
+    store.save(&profile, &PasswordUpdate::Keep).unwrap();
+    assert_eq!(store.profiles().unwrap(), [profile]);
+    assert_eq!(json(&connections)["version"], 3);
+    assert_eq!(
+        fs::read_to_string(scratch.0.join("nested/connections.json.v2.bak")).unwrap(),
+        old
+    );
+}
+
+#[test]
 fn refuses_to_touch_files_written_by_a_newer_version() {
     let scratch = Scratch::new();
     let store = scratch.open();
     let connections = scratch.0.join("nested/connections.json");
     let workspace = scratch.0.join("nested/workspace.json");
-    let newer_connections = r#"{"version":3,"connections":[],"folders":["a"]}"#;
+    let newer_connections = r#"{"version":4,"connections":[],"folders":["a"]}"#;
     let newer_workspace = r#"{"version":3,"tabs":[]}"#;
     fs::write(&connections, newer_connections).unwrap();
     fs::write(&workspace, newer_workspace).unwrap();

@@ -1,6 +1,6 @@
 use raica_domain::{
-    CertificateFault, Environment, Error, PasswordHome, Refusal, RowEffect, SslMode, Transport,
-    Uncounted, sql::Hazard,
+    CertificateFault, Environment, Error, PasswordHome, Refusal, RowEffect, SshFault, SslMode,
+    Transport, Uncounted, sql::Hazard,
 };
 
 use super::Strings;
@@ -761,6 +761,56 @@ impl Strings for English {
         "Driver properties"
     }
 
+    fn use_tunnel(&self) -> &'static str {
+        "Connect through an SSH tunnel"
+    }
+
+    fn ssh_user(&self) -> &'static str {
+        "SSH user"
+    }
+
+    fn ssh_key(&self) -> &'static str {
+        "Key file"
+    }
+
+    fn ssh_default(&self) -> &'static str {
+        "from ~/.ssh/config"
+    }
+
+    fn ssh_note(&self) -> &'static str {
+        "Raica runs the system ssh, so ~/.ssh/config, ssh-agent and jump hosts apply. It never asks for a password or passphrase. Host and port on the Main page are as seen from the SSH machine."
+    }
+
+    fn through_ssh(&self, host: &str) -> String {
+        format!("Through SSH {host}: host and port are as that machine sees them")
+    }
+
+    fn tunnelled_local_message(&self, ssh_host: &str) -> String {
+        format!(
+            "This goes through SSH to {ssh_host}, so it is not this computer. Marked Local, writes to it get no warning and no protection."
+        )
+    }
+
+    fn test_tunnel(&self) -> &'static str {
+        "Test tunnel"
+    }
+
+    fn testing_tunnel(&self) -> &'static str {
+        "Opening the tunnel…"
+    }
+
+    fn tunnel_succeeded(&self) -> &'static str {
+        "The tunnel works and the database port answers"
+    }
+
+    fn tunnel_failed_title(&self) -> &'static str {
+        "SSH tunnel failed"
+    }
+
+    fn copy_command(&self) -> &'static str {
+        "Copy command"
+    }
+
     fn environment_name(&self, environment: Environment) -> &'static str {
         match environment {
             Environment::Local => "Local",
@@ -1212,6 +1262,17 @@ impl Strings for English {
             DraftError::InvalidPort => "Port must be a number from 1 to 65535",
             DraftError::MissingRootCertificate => "verify-ca needs a CA certificate file",
             DraftError::MissingEnvironment => "Choose the connection type",
+            DraftError::InvalidSshPort => "SSH port must be a number from 1 to 65535",
+            DraftError::Ssh(SshFault::MissingHost) => "Enter the SSH host",
+            DraftError::Ssh(SshFault::UnsafeHost) => {
+                "The SSH host cannot start with - or contain spaces or shell characters"
+            }
+            DraftError::Ssh(SshFault::UnsafeUser) => {
+                "The SSH user cannot start with - or contain spaces or shell characters"
+            }
+            DraftError::Ssh(SshFault::SocketTarget) => {
+                "A socket path cannot be reached through an SSH tunnel"
+            }
         }
     }
 

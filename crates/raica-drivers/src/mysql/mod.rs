@@ -2,7 +2,7 @@ mod catalog;
 mod reach;
 mod rows;
 
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use async_trait::async_trait;
 use mysql_async::{
@@ -19,6 +19,7 @@ use crate::{
     link::{Connector, Counted, Interrupter, Link, LinkTransaction, Opened, Ran},
     session::ManagedSession,
     tls,
+    tunnel::{self, Forward},
 };
 
 const READ_ONLY_VIOLATION: u16 = 1792;
@@ -39,7 +40,9 @@ const BLOCKED: &str = "SELECT DISTINCT waiting.trx_mysql_thread_id, \
     ON blocking.trx_id = w.BLOCKING_ENGINE_TRANSACTION_ID \
     WHERE blocking.trx_mysql_thread_id = ?";
 
-pub(crate) struct MysqlDriver;
+pub(crate) struct MysqlDriver {
+    pub(crate) ssh: PathBuf,
+}
 
 #[async_trait]
 impl Driver for MysqlDriver {
@@ -52,13 +55,18 @@ impl Driver for MysqlDriver {
         profile: &ConnectionProfile,
         password: Option<&str>,
     ) -> Result<Arc<dyn Session>> {
+        let forward = Forward::of(&self.ssh, profile)?;
         let connector = MysqlConnector {
             options: options(profile, password),
             host: profile.host.trim().to_string(),
             ssl: profile.ssl,
             root_cert: profile.ssl_root_cert.clone(),
         };
-        ManagedSession::connect(connector, profile).await
+        ManagedSession::connect(connector, forward, profile).await
+    }
+
+    async fn test_tunnel(&self, profile: &ConnectionProfile) -> Result<()> {
+        tunnel::probe(&self.ssh, profile).await
     }
 }
 
@@ -82,7 +90,14 @@ struct MysqlConnector {
 }
 
 impl MysqlConnector {
-    fn tls_options(&self) -> Result<SslOpts> {
+    fn server_name(&self) -> String {
+        match self.host.trim_start_matches('[').trim_end_matches(']') {
+            "" => "localhost".into(),
+            name => name.into(),
+        }
+    }
+
+    fn tls_options(&self, tunnelled: bool) -> Result<SslOpts> {
         if !self.ssl.verifies() {
             return Ok(SslOpts::default()
                 .with_danger_accept_invalid_certs(true)
@@ -99,6 +114,8 @@ impl MysqlConnector {
             verified
                 .with_danger_skip_domain_validation(true)
                 .with_danger_tls_hostname_override(Some(NAME_THAT_TRIPS_THE_SKIP))
+        } else if tunnelled {
+            verified.with_danger_tls_hostname_override(Some(self.server_name()))
         } else {
             verified
         })
@@ -114,10 +131,14 @@ impl MysqlConnector {
         }
     }
 
-    async fn dial(&self, tls: Option<SslOpts>) -> std::result::Result<(Conn, Opts), MysqlError> {
-        let plain = || Opts::from(self.options.clone());
+    async fn dial(
+        &self,
+        options: OptsBuilder,
+        tls: Option<SslOpts>,
+    ) -> std::result::Result<(Conn, Opts), MysqlError> {
+        let plain = || Opts::from(options.clone());
         let preferred = match tls {
-            Some(tls) => self.options.clone().ssl_opts(tls).into(),
+            Some(tls) => options.clone().ssl_opts(tls).into(),
             None => plain(),
         };
         match Conn::new(preferred.clone()).await {
@@ -143,16 +164,24 @@ impl Connector for MysqlConnector {
         Engine::Mysql
     }
 
-    async fn open(&self) -> Result<Opened> {
+    async fn open(&self, forwarded: Option<u16>) -> Result<Opened> {
         let failed = |error: MysqlError| {
             tls::rejection(&error, &self.host)
                 .unwrap_or_else(|| Error::Connection(describe(&error)))
         };
         let tls = match self.ssl {
             SslMode::Disable => None,
-            _ => Some(self.tls_options()?),
+            _ => Some(self.tls_options(forwarded.is_some())?),
         };
-        let (mut connection, options) = self.dial(tls).await.map_err(failed)?;
+        let options = match forwarded {
+            Some(port) => self
+                .options
+                .clone()
+                .ip_or_hostname("127.0.0.1")
+                .tcp_port(port),
+            None => self.options.clone(),
+        };
+        let (mut connection, options) = self.dial(options, tls).await.map_err(failed)?;
         self.configure(&mut connection).await.map_err(failed)?;
         let transport = Some(self.transport(&options));
         let interrupter = Arc::new(MysqlInterrupter {

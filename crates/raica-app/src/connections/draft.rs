@@ -1,4 +1,7 @@
-use raica_domain::{ConnectionId, ConnectionProfile, Engine, Environment, PasswordUpdate, SslMode};
+use raica_domain::{
+    ConnectionId, ConnectionProfile, Engine, Environment, PasswordUpdate, SshFault, SshTunnel,
+    SslMode,
+};
 
 pub const DEFAULT_HOST: &str = "localhost";
 
@@ -8,6 +11,8 @@ pub enum DraftError {
     InvalidPort,
     MissingRootCertificate,
     MissingEnvironment,
+    InvalidSshPort,
+    Ssh(SshFault),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -25,9 +30,65 @@ pub struct ProfileDraft {
     pub port: String,
     pub user: String,
     pub database: String,
+    pub tunnel: bool,
+    pub ssh_host: String,
+    pub ssh_port: String,
+    pub ssh_user: String,
+    pub ssh_key: String,
+}
+
+fn optional_port(text: &str, problem: DraftError) -> Result<Option<u16>, DraftError> {
+    match text.trim() {
+        "" => Ok(None),
+        port => port.parse().map(Some).map_err(|_| problem),
+    }
+}
+
+impl From<&ConnectionProfile> for ProfileDraft {
+    fn from(profile: &ConnectionProfile) -> Self {
+        let text = |port: Option<u16>| port.map(|port| port.to_string()).unwrap_or_default();
+        let tunnel = profile.ssh.clone().unwrap_or_default();
+        Self {
+            id: profile.id,
+            engine: profile.engine,
+            ssl: Some(profile.ssl),
+            ssl_root_cert: profile.ssl_root_cert.clone(),
+            ask_password: profile.ask_password,
+            environment: Some(profile.environment),
+            read_only: profile.read_only,
+            show_all_databases: profile.show_all_databases,
+            name: profile.name.clone(),
+            host: profile.host.clone(),
+            port: text(profile.port),
+            user: profile.user.clone(),
+            database: profile.database.clone(),
+            tunnel: profile.ssh.is_some(),
+            ssh_host: tunnel.host,
+            ssh_port: text(tunnel.port),
+            ssh_user: tunnel.user,
+            ssh_key: tunnel.key_path,
+        }
+    }
 }
 
 impl ProfileDraft {
+    fn ssh(&self, database_host: &str) -> Result<Option<SshTunnel>, DraftError> {
+        if self.engine == Engine::Sqlite || !self.tunnel {
+            return Ok(None);
+        }
+        let tunnel = SshTunnel {
+            host: self.ssh_host.trim().into(),
+            port: optional_port(&self.ssh_port, DraftError::InvalidSshPort)?,
+            user: self.ssh_user.trim().into(),
+            key_path: self.ssh_key.trim().into(),
+        };
+        tunnel.check().map_err(DraftError::Ssh)?;
+        if database_host.starts_with('/') {
+            return Err(DraftError::Ssh(SshFault::SocketTarget));
+        }
+        Ok(Some(tunnel))
+    }
+
     pub fn build(&self) -> Result<ConnectionProfile, DraftError> {
         let networked = self.engine != Engine::Sqlite;
         let database = self.database.trim();
@@ -38,10 +99,7 @@ impl ProfileDraft {
         if !networked && database.is_empty() {
             return Err(DraftError::MissingSqlitePath);
         }
-        let port = match self.port.trim() {
-            "" => None,
-            port => Some(port.parse::<u16>().map_err(|_| DraftError::InvalidPort)?),
-        };
+        let port = optional_port(&self.port, DraftError::InvalidPort)?;
         let name = match self.name.trim() {
             "" if networked => format!("{host}/{database}"),
             "" => database.rsplit('/').next().unwrap_or(database).to_string(),
@@ -52,8 +110,10 @@ impl ProfileDraft {
         if networked && ssl == SslMode::VerifyCa && ssl_root_cert.is_empty() {
             return Err(DraftError::MissingRootCertificate);
         }
+        let ssh = self.ssh(host)?;
         let environment = self.environment.ok_or(DraftError::MissingEnvironment)?;
         Ok(ConnectionProfile {
+            ssh,
             id: self.id,
             name,
             engine: self.engine,
@@ -106,7 +166,7 @@ pub fn password_update(
 
 #[cfg(test)]
 mod tests {
-    use raica_domain::{Engine, Environment, PasswordUpdate, SslMode};
+    use raica_domain::{Engine, Environment, PasswordUpdate, SshFault, SshTunnel, SslMode};
 
     use super::{DraftError, ProfileDraft, password_update};
 
@@ -156,6 +216,40 @@ mod tests {
         draft.ssl = Some(SslMode::VerifyFull);
         draft.ssl_root_cert = String::new();
         assert!(draft.build().is_ok());
+    }
+
+    #[test]
+    fn a_tunnel_is_saved_only_when_switched_on_and_complete() {
+        let mut draft = ProfileDraft {
+            ssh_host: " bastion ".into(),
+            ssh_port: "2222".into(),
+            ssh_user: "deploy".into(),
+            ..networked("localhost")
+        };
+        assert_eq!(draft.build().unwrap().ssh, None);
+        draft.tunnel = true;
+        let saved = draft.build().unwrap();
+        assert_eq!(
+            saved.ssh,
+            Some(SshTunnel {
+                host: "bastion".into(),
+                port: Some(2222),
+                user: "deploy".into(),
+                key_path: String::new(),
+            })
+        );
+        assert_eq!(ProfileDraft::from(&saved).build(), Ok(saved.clone()));
+        draft.ssh_port = "22x".into();
+        assert_eq!(draft.build(), Err(DraftError::InvalidSshPort));
+        draft.ssh_port = String::new();
+        draft.ssh_host = "-oProxyCommand=x".into();
+        assert_eq!(draft.build(), Err(DraftError::Ssh(SshFault::UnsafeHost)));
+        draft.ssh_host = "bastion".into();
+        draft.host = "/run/postgresql".into();
+        assert_eq!(draft.build(), Err(DraftError::Ssh(SshFault::SocketTarget)));
+        draft.engine = Engine::Sqlite;
+        draft.database = "/tmp/a.db".into();
+        assert_eq!(draft.build().unwrap().ssh, None);
     }
 
     #[test]

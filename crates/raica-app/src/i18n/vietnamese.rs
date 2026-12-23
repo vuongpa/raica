@@ -1,6 +1,6 @@
 use raica_domain::{
-    CertificateFault, Environment, Error, PasswordHome, Refusal, RowEffect, SslMode, Transport,
-    Uncounted, sql::Hazard,
+    CertificateFault, Environment, Error, PasswordHome, Refusal, RowEffect, SshFault, SslMode,
+    Transport, Uncounted, sql::Hazard,
 };
 
 use super::Strings;
@@ -11,6 +11,19 @@ pub struct Vietnamese;
 impl Vietnamese {
     fn counted(&self, count: u64, noun: &str) -> String {
         format!("{} {noun}", self.number(count))
+    }
+}
+
+fn ssh_fault(fault: SshFault) -> &'static str {
+    match fault {
+        SshFault::MissingHost => "Chưa nhập SSH host",
+        SshFault::UnsafeHost => {
+            "SSH host không được bắt đầu bằng - hay chứa khoảng trắng, ký tự shell"
+        }
+        SshFault::UnsafeUser => {
+            "User SSH không được bắt đầu bằng - hay chứa khoảng trắng, ký tự shell"
+        }
+        SshFault::SocketTarget => "Không đi qua SSH tunnel tới đường dẫn socket được",
     }
 }
 
@@ -104,6 +117,19 @@ impl Strings for Vietnamese {
             Refusal::KeyringUnreachable(reason) => {
                 format!("Không truy cập được keyring của hệ điều hành: {reason}")
             }
+            Refusal::SshTunnel { detail, command } => {
+                let failed = format!("SSH tunnel lỗi: {detail}");
+                match command {
+                    Some(command) => {
+                        format!("{failed}\nChạy lệnh này một lần trong terminal: {command}")
+                    }
+                    None => failed,
+                }
+            }
+            Refusal::SshTarget { target, detail } => {
+                format!("SSH chạy được nhưng máy SSH không tới được {target}: {detail}")
+            }
+            Refusal::SshSettings(fault) => ssh_fault(*fault).into(),
             Refusal::NewerFile(path) => {
                 format!("{path} do bản Raica mới hơn ghi, được giữ nguyên")
             }
@@ -822,6 +848,56 @@ impl Strings for Vietnamese {
         "Thuộc tính driver"
     }
 
+    fn use_tunnel(&self) -> &'static str {
+        "Kết nối qua SSH tunnel"
+    }
+
+    fn ssh_user(&self) -> &'static str {
+        "User SSH"
+    }
+
+    fn ssh_key(&self) -> &'static str {
+        "File khoá"
+    }
+
+    fn ssh_default(&self) -> &'static str {
+        "theo ~/.ssh/config"
+    }
+
+    fn ssh_note(&self) -> &'static str {
+        "Raica chạy lệnh ssh của hệ thống nên dùng được ~/.ssh/config, ssh-agent và jump host. Không bao giờ hỏi mật khẩu hay passphrase. Host và port ở trang Chính là địa chỉ nhìn từ máy SSH."
+    }
+
+    fn through_ssh(&self, host: &str) -> String {
+        format!("Qua SSH {host}: host và port là địa chỉ nhìn từ máy đó")
+    }
+
+    fn tunnelled_local_message(&self, ssh_host: &str) -> String {
+        format!(
+            "Kết nối đi qua SSH tới {ssh_host} nên không phải máy này. Nếu để Local thì ghi vào đó sẽ không có cảnh báo hay bảo vệ nào."
+        )
+    }
+
+    fn test_tunnel(&self) -> &'static str {
+        "Thử tunnel"
+    }
+
+    fn testing_tunnel(&self) -> &'static str {
+        "Đang mở tunnel…"
+    }
+
+    fn tunnel_succeeded(&self) -> &'static str {
+        "Tunnel chạy được, cổng database có trả lời"
+    }
+
+    fn tunnel_failed_title(&self) -> &'static str {
+        "SSH tunnel bị lỗi"
+    }
+
+    fn copy_command(&self) -> &'static str {
+        "Chép lệnh"
+    }
+
     fn environment_name(&self, environment: Environment) -> &'static str {
         match environment {
             Environment::Local => "Máy cục bộ",
@@ -1267,6 +1343,8 @@ impl Strings for Vietnamese {
             DraftError::InvalidPort => "Port phải là số từ 1 đến 65535",
             DraftError::MissingRootCertificate => "verify-ca cần file chứng chỉ CA",
             DraftError::MissingEnvironment => "Hãy chọn loại kết nối",
+            DraftError::InvalidSshPort => "Port SSH phải là số từ 1 đến 65535",
+            DraftError::Ssh(fault) => ssh_fault(fault),
         }
     }
 

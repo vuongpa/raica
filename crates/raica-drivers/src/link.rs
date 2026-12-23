@@ -89,5 +89,5 @@ pub(crate) struct Opened {
 #[async_trait]
 pub(crate) trait Connector: Send + Sync {
     fn engine(&self) -> Engine;
-    async fn open(&self) -> Result<Opened>;
+    async fn open(&self, forwarded: Option<u16>) -> Result<Opened>;
 }
