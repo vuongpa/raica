@@ -11,6 +11,7 @@ pub struct PasswordField {
     surface: Surface,
     width: Option<Pixels>,
     disabled: Option<bool>,
+    revealable: bool,
 }
 
 impl PasswordField {
@@ -20,6 +21,7 @@ impl PasswordField {
             surface: Surface::Content,
             width: None,
             disabled: None,
+            revealable: true,
         }
     }
 
@@ -30,6 +32,11 @@ impl PasswordField {
 
     pub fn width(mut self, width: Pixels) -> Self {
         self.width = Some(width);
+        self
+    }
+
+    pub fn revealable(mut self, revealable: bool) -> Self {
+        self.revealable = revealable;
         self
     }
 
@@ -57,9 +64,10 @@ impl RenderOnce for PasswordField {
             .on_click(move |_, window, cx| {
                 state.update(cx, |state, cx| state.toggle_masked(window, cx));
             });
-        let mut field = TextField::new(&self.state)
-            .surface(self.surface)
-            .suffix(reveal);
+        let mut field = TextField::new(&self.state).surface(self.surface);
+        if self.revealable {
+            field = field.suffix(reveal);
+        }
         if let Some(width) = self.width {
             field = field.width(width);
         }

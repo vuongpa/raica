@@ -1,6 +1,6 @@
 use raica_domain::{
     CertificateFault, Environment, Error, PasswordHome, Refusal, RowEffect, SshFault, SslMode,
-    Transport, Uncounted, sql::Hazard,
+    Transport, Uncounted, UrlFault, sql::Hazard,
 };
 
 use super::Strings;
@@ -1335,6 +1335,32 @@ impl Strings for Vietnamese {
 
     fn clear(&self) -> &'static str {
         "Xoá"
+    }
+
+    fn paste_url(&self) -> &'static str {
+        "Dán URL"
+    }
+
+    fn url_applied(&self) -> &'static str {
+        "Đã điền theo URL"
+    }
+
+    fn url_not_applied(&self, parameters: &str) -> String {
+        format!("không áp dụng: {parameters}")
+    }
+
+    fn url_fault(&self, fault: &UrlFault) -> String {
+        match fault {
+            UrlFault::Unreadable => {
+                "Không đọc được URL này. Mã hoá %xx cho # ? / trong user và mật khẩu".into()
+            }
+            UrlFault::Scheme(scheme) => {
+                format!("Không hỗ trợ {scheme}://. Dùng postgres, mysql, mariadb hoặc sqlite")
+            }
+            UrlFault::Ssl(value) => format!("Không hỗ trợ {value}, nên chưa điền gì"),
+            UrlFault::SeveralHosts => "Không hỗ trợ URL có nhiều host".into(),
+            UrlFault::MissingPath => "URL sqlite không có đường dẫn file".into(),
+        }
     }
 
     fn draft_error(&self, error: DraftError) -> &'static str {

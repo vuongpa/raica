@@ -3,11 +3,12 @@ use gpui::{
     Render, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
 };
 use raica_domain::{
-    ConnectionProfile, Engine, Environment, Error, PasswordHome, PasswordUpdate, Result, SslMode,
+    ConnectionProfile, ConnectionUrl, Engine, Environment, Error, PasswordHome, PasswordUpdate,
+    Result, SslMode, looks_like_url,
 };
 use raica_ui::{
-    Badge, Button, Checkbox, Dialog, Form, InputState, PasswordField, Segmented, Select, TextField,
-    UnderlineTabs, WindowExt as _,
+    Badge, Button, Checkbox, Dialog, Form, InputEvent, InputState, PasswordField, Segmented,
+    Select, TextField, UnderlineTabs, WindowExt as _,
     theme::{Theme, Tone, size},
 };
 
@@ -34,11 +35,17 @@ const MAIN_PAGE: usize = 0;
 const DRIVER_PAGE: usize = 1;
 const SSH_PAGE: usize = 2;
 const SSH_DEFAULT_PORT: &str = "22";
+const URL_EXAMPLE: &str = "postgres://user:password@host:5432/database";
 
 struct ConnectionForm {
     hub: Entity<ConnectionHub>,
     tab: usize,
     draft: ProfileDraft,
+    url: Entity<InputState>,
+    typed_url: String,
+    typed_host: String,
+    secret_from_url: bool,
+    password_replaced: bool,
     name: Entity<InputState>,
     host: Entity<InputState>,
     port: Entity<InputState>,
@@ -98,7 +105,9 @@ pub fn open_connection_dialog(
                             .disabled(busy)
                             .on_click({
                                 let form = form.clone();
-                                move |_, _, cx| form.update(cx, |form, cx| form.test(cx))
+                                move |_, window, cx| {
+                                    form.update(cx, |form, cx| form.test(window, cx))
+                                }
                             }),
                     )
                     .when(testing, |this| {
@@ -149,6 +158,21 @@ fn field(window: &mut Window, cx: &mut App, value: &str, placeholder: &str) -> E
     })
 }
 
+fn pasted_url<'a>(before: &str, after: &'a str) -> Option<&'a str> {
+    if after.chars().count().abs_diff(before.chars().count()) <= 1 {
+        return None;
+    }
+    let inserted = after
+        .strip_prefix(before)
+        .filter(|rest| looks_like_url(rest))
+        .unwrap_or(after);
+    looks_like_url(inserted).then_some(inserted)
+}
+
+fn set_text(input: &Entity<InputState>, text: String, window: &mut Window, cx: &mut App) {
+    input.update(cx, |input, cx| input.set_value(text, window, cx));
+}
+
 impl ConnectionForm {
     fn new(
         hub: Entity<ConnectionHub>,
@@ -186,7 +210,21 @@ impl ConnectionForm {
         let strings = tr(cx);
         let host = field(window, cx, &draft.host, DEFAULT_HOST);
         cx.observe(&host, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(&host, window, Self::host_edited).detach();
+        let url = field(window, cx, "", URL_EXAMPLE);
+        cx.subscribe_in(&url, window, Self::url_edited).detach();
+        cx.observe(&password, |form, password, cx| {
+            if password.read(cx).value().is_empty() {
+                form.secret_from_url = false;
+            }
+        })
+        .detach();
         Self {
+            url,
+            typed_url: String::new(),
+            typed_host: draft.host.clone(),
+            secret_from_url: false,
+            password_replaced: false,
             awaiting_password: existing.is_some() && !asks,
             name: field(window, cx, &draft.name, strings.name_placeholder()),
             host,
@@ -218,6 +256,7 @@ impl ConnectionForm {
         self.awaiting_password = false;
         self.stored_password = stored.as_ref().ok().cloned();
         match stored {
+            _ if self.password_replaced => {}
             Ok(Some(secret)) => self
                 .password
                 .update(cx, |input, cx| input.set_value(secret, window, cx)),
@@ -231,7 +270,109 @@ impl ConnectionForm {
         cx.notify();
     }
 
-    fn collect(&mut self, cx: &mut Context<Self>) -> Option<(ConnectionProfile, String)> {
+    fn url_edited(
+        &mut self,
+        input: &Entity<InputState>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(event, InputEvent::Change) {
+            return;
+        }
+        let value = input.read(cx).value().to_string();
+        let before = std::mem::replace(&mut self.typed_url, value.clone());
+        if pasted_url(&before, &value).is_some() {
+            self.fill_from(&value, window, cx);
+        }
+    }
+
+    fn host_edited(
+        &mut self,
+        input: &Entity<InputState>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(event, InputEvent::Change) {
+            return;
+        }
+        let value = input.read(cx).value().to_string();
+        let before = std::mem::replace(&mut self.typed_host, value.clone());
+        if let Some(url) = pasted_url(&before, &value) {
+            let url = url.to_string();
+            self.set_host(before, window, cx);
+            self.fill_from(&url, window, cx);
+        }
+    }
+
+    fn set_host(&mut self, host: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.typed_host = host.clone();
+        set_text(&self.host, host, window, cx);
+    }
+
+    fn fill_pending_url(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let url = self.url.read(cx).value().trim().to_string();
+        if !url.is_empty() {
+            self.fill_from(&url, window, cx);
+            return true;
+        }
+        let host = self.host.read(cx).value().to_string();
+        if looks_like_url(&host) {
+            self.set_host(String::new(), window, cx);
+            self.fill_from(&host, window, cx);
+            return true;
+        }
+        false
+    }
+
+    fn fill_from(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.typed_url.clear();
+        set_text(&self.url, String::new(), window, cx);
+        self.tab = MAIN_PAGE;
+        let url = match ConnectionUrl::parse(text) {
+            Ok(url) => url,
+            Err(fault) => {
+                self.status =
+                    Status::Failed(Message::new(move |strings| strings.url_fault(&fault)));
+                cx.notify();
+                return;
+            }
+        };
+        self.read_inputs(cx);
+        let password = self.draft.fill(&url);
+        self.set_engine(url.engine, window, cx);
+        self.set_host(self.draft.host.clone(), window, cx);
+        set_text(&self.port, self.draft.port.clone(), window, cx);
+        set_text(&self.user, self.draft.user.clone(), window, cx);
+        set_text(&self.database, self.draft.database.clone(), window, cx);
+        set_text(
+            &self.root_cert,
+            self.draft.ssl_root_cert.clone(),
+            window,
+            cx,
+        );
+        if let Some(password) = password {
+            self.secret_from_url = !password.is_empty();
+            self.password_replaced = true;
+            self.awaiting_password &= password.is_empty();
+            set_text(&self.password, password, window, cx);
+            self.password
+                .update(cx, |input, cx| input.set_masked(true, window, cx));
+        }
+        let ignored = url.ignored.join(", ");
+        self.status = Status::Succeeded(Message::new(move |strings| {
+            let done = strings.url_applied();
+            if ignored.is_empty() {
+                done.into()
+            } else {
+                format!("{done} · {}", strings.url_not_applied(&ignored))
+            }
+        }));
+        cx.notify();
+    }
+
+    fn read_inputs(&mut self, cx: &App) {
         let read = |input: &Entity<InputState>, cx: &App| input.read(cx).value().to_string();
         self.draft.name = read(&self.name, cx);
         self.draft.host = read(&self.host, cx);
@@ -243,7 +384,11 @@ impl ConnectionForm {
         self.draft.ssh_port = read(&self.ssh_port, cx);
         self.draft.ssh_user = read(&self.ssh_user, cx);
         self.draft.ssh_key = read(&self.ssh_key, cx);
-        let password = read(&self.password, cx);
+    }
+
+    fn collect(&mut self, cx: &mut Context<Self>) -> Option<(ConnectionProfile, String)> {
+        self.read_inputs(cx);
+        let password = self.password.read(cx).value().to_string();
         match self.draft.build() {
             Ok(profile) => Some((profile, password)),
             Err(problem) => {
@@ -267,7 +412,10 @@ impl ConnectionForm {
         collected
     }
 
-    fn test(&mut self, cx: &mut Context<Self>) {
+    fn test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.fill_pending_url(window, cx) {
+            return;
+        }
         let Some((profile, password)) = self.collect_unclassified(cx) else {
             return;
         };
@@ -285,7 +433,10 @@ impl ConnectionForm {
         });
     }
 
-    fn test_tunnel(&mut self, cx: &mut Context<Self>) {
+    fn test_tunnel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.fill_pending_url(window, cx) {
+            return;
+        }
         let Some((profile, _)) = self.collect_unclassified(cx) else {
             return;
         };
@@ -335,6 +486,9 @@ impl ConnectionForm {
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.fill_pending_url(window, cx) {
+            return;
+        }
         let Some((profile, password)) = self.collect(cx) else {
             return;
         };
@@ -564,6 +718,7 @@ impl Render for ConnectionForm {
 
         let mut fields = Form::new()
             .label_width(size::FORM_LABEL)
+            .row(strings.paste_url(), TextField::new(&self.url))
             .row(strings.database_kind(), div().flex().child(engines));
         if networked {
             fields = fields.row(
@@ -584,7 +739,10 @@ impl Render for ConnectionForm {
             fields = fields
                 .row("Database", TextField::new(&self.database))
                 .row("Username", TextField::new(&self.user))
-                .row(strings.password(), PasswordField::new(&self.password));
+                .row(
+                    strings.password(),
+                    PasswordField::new(&self.password).revealable(!self.secret_from_url),
+                );
             let note = if self.draft.ask_password {
                 Some((Tone::Neutral, strings.password_not_saved()))
             } else {
@@ -794,8 +952,8 @@ impl Render for ConnectionForm {
                     Button::new("test-tunnel")
                         .label(strings.test_tunnel())
                         .disabled(self.busy())
-                        .on_click(move |_, _, cx| {
-                            tested.update(cx, |form, cx| form.test_tunnel(cx))
+                        .on_click(move |_, window, cx| {
+                            tested.update(cx, |form, cx| form.test_tunnel(window, cx))
                         }),
                 ),
             )

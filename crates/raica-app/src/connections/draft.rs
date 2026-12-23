@@ -1,6 +1,6 @@
 use raica_domain::{
-    ConnectionId, ConnectionProfile, Engine, Environment, PasswordUpdate, SshFault, SshTunnel,
-    SslMode,
+    ConnectionId, ConnectionProfile, ConnectionUrl, Engine, Environment, PasswordUpdate, SshFault,
+    SshTunnel, SslMode,
 };
 
 pub const DEFAULT_HOST: &str = "localhost";
@@ -89,6 +89,38 @@ impl ProfileDraft {
         Ok(Some(tunnel))
     }
 
+    fn target(&self) -> (Engine, String, String, String) {
+        let host = match self.host.trim() {
+            "" => DEFAULT_HOST,
+            host => host,
+        };
+        (
+            self.engine,
+            host.into(),
+            self.port.trim().into(),
+            self.user.trim().into(),
+        )
+    }
+
+    pub fn fill(&mut self, url: &ConnectionUrl) -> Option<String> {
+        let before = self.target();
+        self.engine = url.engine;
+        self.host = url.host.clone();
+        self.port = url.port.map(|port| port.to_string()).unwrap_or_default();
+        self.user = url.user.clone();
+        self.database = url.database.clone();
+        let default = SslMode::default_for(&url.host);
+        self.ssl = url.ssl.or(self.ssl.filter(|mode| *mode >= default));
+        if url.ssl.is_some() {
+            self.ssl_root_cert = url.ssl_root_cert.clone();
+        }
+        self.read_only |= url.read_only;
+        match &url.password {
+            Some(password) => Some(password.clone()),
+            None => (before != self.target()).then(String::new),
+        }
+    }
+
     pub fn build(&self) -> Result<ConnectionProfile, DraftError> {
         let networked = self.engine != Engine::Sqlite;
         let database = self.database.trim();
@@ -166,7 +198,9 @@ pub fn password_update(
 
 #[cfg(test)]
 mod tests {
-    use raica_domain::{Engine, Environment, PasswordUpdate, SshFault, SshTunnel, SslMode};
+    use raica_domain::{
+        ConnectionUrl, Engine, Environment, PasswordUpdate, SshFault, SshTunnel, SslMode,
+    };
 
     use super::{DraftError, ProfileDraft, password_update};
 
@@ -294,5 +328,65 @@ mod tests {
             password_update(true, Some(&stored), "kept"),
             PasswordUpdate::Clear
         );
+    }
+
+    fn url(text: &str) -> ConnectionUrl {
+        ConnectionUrl::parse(text).unwrap_or_else(|fault| panic!("{text}: {fault:?}"))
+    }
+
+    #[test]
+    fn a_pasted_url_replaces_the_server_and_keeps_name_type_and_tunnel() {
+        let mut draft = ProfileDraft {
+            name: "Shop".into(),
+            tunnel: true,
+            ssh_host: "bastion".into(),
+            ..networked("localhost")
+        };
+        let password = draft.fill(&url("mysql://app:pw@db.example.com/shop"));
+        assert_eq!(password.as_deref(), Some("pw"));
+        let profile = draft.build().unwrap();
+        assert_eq!(profile.engine, Engine::Mysql);
+        assert_eq!(profile.host, "db.example.com");
+        assert_eq!(profile.name, "Shop");
+        assert_eq!(profile.environment, Environment::Dev);
+        assert_eq!(profile.ssh.map(|ssh| ssh.host).as_deref(), Some("bastion"));
+    }
+
+    #[test]
+    fn a_url_without_a_password_clears_it_only_for_another_server() {
+        let mut draft = networked("db.example.com");
+        draft.user = "app".into();
+        assert_eq!(
+            draft.fill(&url("postgres://app@db.example.com/other")),
+            None
+        );
+        assert_eq!(
+            draft.fill(&url("postgres://app@elsewhere.example.com/other")),
+            Some(String::new())
+        );
+    }
+
+    #[test]
+    fn a_url_never_leaves_a_weaker_tls_level_than_it_needs() {
+        let filled = |before: Option<SslMode>, text: &str| {
+            let mut draft = networked("localhost");
+            draft.ssl = before;
+            draft.fill(&url(text));
+            draft.build().unwrap().ssl
+        };
+        let remote = "postgres://db.example.com/d";
+        assert_eq!(filled(Some(SslMode::Prefer), remote), SslMode::Require);
+        assert_eq!(
+            filled(Some(SslMode::VerifyFull), remote),
+            SslMode::VerifyFull
+        );
+        assert_eq!(
+            filled(
+                Some(SslMode::VerifyFull),
+                "postgres://db.example.com/d?sslmode=disable"
+            ),
+            SslMode::Disable
+        );
+        assert_eq!(filled(None, "postgres://localhost/d"), SslMode::Prefer);
     }
 }

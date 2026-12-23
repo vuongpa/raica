@@ -1,6 +1,6 @@
 use raica_domain::{
     CertificateFault, Environment, Error, PasswordHome, Refusal, RowEffect, SshFault, SslMode,
-    Transport, Uncounted, sql::Hazard,
+    Transport, Uncounted, UrlFault, sql::Hazard,
 };
 
 use super::Strings;
@@ -1254,6 +1254,32 @@ impl Strings for English {
 
     fn clear(&self) -> &'static str {
         "Clear"
+    }
+
+    fn paste_url(&self) -> &'static str {
+        "Paste URL"
+    }
+
+    fn url_applied(&self) -> &'static str {
+        "Filled in from the URL"
+    }
+
+    fn url_not_applied(&self, parameters: &str) -> String {
+        format!("not applied: {parameters}")
+    }
+
+    fn url_fault(&self, fault: &UrlFault) -> String {
+        match fault {
+            UrlFault::Unreadable => {
+                "This URL cannot be read. Percent-encode # ? / in the user name and password".into()
+            }
+            UrlFault::Scheme(scheme) => {
+                format!("{scheme}:// is not supported. Use postgres, mysql, mariadb or sqlite")
+            }
+            UrlFault::Ssl(value) => format!("{value} is not supported, so nothing was filled in"),
+            UrlFault::SeveralHosts => "A URL with several hosts is not supported".into(),
+            UrlFault::MissingPath => "The sqlite URL has no file path".into(),
+        }
     }
 
     fn draft_error(&self, error: DraftError) -> &'static str {

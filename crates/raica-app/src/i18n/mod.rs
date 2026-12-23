@@ -7,7 +7,7 @@ pub use message::Message;
 use gpui::{App, Context, Global, Subscription, Window};
 use raica_domain::{
     CertificateFault, Environment, Error, Language, PasswordHome, Refusal, RowEffect, SslMode,
-    Transport, Uncounted, sql::Hazard,
+    Transport, Uncounted, UrlFault, sql::Hazard,
 };
 use raica_ui::{Labels, set_labels};
 
@@ -229,6 +229,10 @@ pub trait Strings: Sync {
     fn tunnel_succeeded(&self) -> &'static str;
     fn tunnel_failed_title(&self) -> &'static str;
     fn copy_command(&self) -> &'static str;
+    fn paste_url(&self) -> &'static str;
+    fn url_applied(&self) -> &'static str;
+    fn url_not_applied(&self, parameters: &str) -> String;
+    fn url_fault(&self, fault: &UrlFault) -> String;
     fn environment_name(&self, environment: Environment) -> &'static str;
     fn draft_error(&self, error: DraftError) -> &'static str;
     fn transport(&self, transport: Transport) -> &'static str;

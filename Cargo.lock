@@ -4613,9 +4613,11 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "chrono",
+ "percent-encoding",
  "serde",
  "serde_json",
  "thiserror 2.0.23",
+ "url",
  "uuid",
 ]
 
