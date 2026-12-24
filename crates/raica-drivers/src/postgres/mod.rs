@@ -32,6 +32,7 @@ use crate::{
     undo::{keys_of, selection},
 };
 
+const PARSEABLE: &str = "SET LOCAL DateStyle = 'ISO'; SET LOCAL extra_float_digits = 1; ";
 const READ_ONLY_DEFAULT: &str = "SET default_transaction_read_only = on";
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
@@ -330,11 +331,12 @@ impl PostgresLink {
         statement: &str,
         columns: rows::Described,
         max_rows: usize,
+        formats: &str,
     ) -> Result<Outcome> {
         let nested = self.in_transaction().await?;
         let fetch = max_rows.saturating_add(1).min(i32::MAX as usize);
         let cursor = format!(
-            "DECLARE raica_cursor NO SCROLL CURSOR FOR {statement}\n;FETCH FORWARD {fetch} FROM raica_cursor;CLOSE raica_cursor"
+            "{formats}DECLARE raica_cursor NO SCROLL CURSOR FOR {statement}\n;FETCH FORWARD {fetch} FROM raica_cursor;CLOSE raica_cursor"
         );
         let script = if nested {
             cursor
@@ -346,6 +348,40 @@ impl PostgresLink {
             let _ = self.client.batch_execute("ROLLBACK").await;
         }
         outcome.map_err(|error| self.failure(error))
+    }
+
+    async fn answer(&mut self, statement: &str, max_rows: usize, formats: &str) -> Result<Outcome> {
+        Self::reject_client_copy(statement)?;
+        if self.read_only {
+            let _ = self.client.batch_execute(READ_ONLY_DEFAULT).await;
+        }
+        let mut columns = rows::Described::default();
+        if let [range] = statements(statement, Engine::Postgres).as_slice() {
+            let single = &statement[range.clone()];
+            let keyword = leading_keyword(single);
+            let selects = matches!(keyword.as_str(), "SELECT" | "VALUES" | "TABLE" | "WITH");
+            if selects
+                || matches!(
+                    keyword.as_str(),
+                    "SHOW" | "EXPLAIN" | "INSERT" | "UPDATE" | "DELETE" | "MERGE"
+                )
+            {
+                let prepared = self
+                    .client
+                    .prepare(single)
+                    .await
+                    .map_err(|error| self.failure_in(error, single, range.start))?;
+                columns = rows::Described::of(&prepared);
+            }
+            if selects && risk_of(single, Engine::Postgres) == Risk::Read {
+                return self
+                    .through_cursor(single, columns, max_rows, formats)
+                    .await;
+            }
+        }
+        rows::read(&self.client, statement, columns, max_rows)
+            .await
+            .map_err(|error| self.failure_in(error, statement, 0))
     }
 }
 
@@ -398,35 +434,11 @@ impl Link for PostgresLink {
     }
 
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
-        Self::reject_client_copy(statement)?;
-        if self.read_only {
-            let _ = self.client.batch_execute(READ_ONLY_DEFAULT).await;
-        }
-        let mut columns = rows::Described::default();
-        if let [range] = statements(statement, Engine::Postgres).as_slice() {
-            let single = &statement[range.clone()];
-            let keyword = leading_keyword(single);
-            let selects = matches!(keyword.as_str(), "SELECT" | "VALUES" | "TABLE" | "WITH");
-            if selects
-                || matches!(
-                    keyword.as_str(),
-                    "SHOW" | "EXPLAIN" | "INSERT" | "UPDATE" | "DELETE" | "MERGE"
-                )
-            {
-                let prepared = self
-                    .client
-                    .prepare(single)
-                    .await
-                    .map_err(|error| self.failure_in(error, single, range.start))?;
-                columns = rows::Described::of(&prepared);
-            }
-            if selects && risk_of(single, Engine::Postgres) == Risk::Read {
-                return self.through_cursor(single, columns, max_rows).await;
-            }
-        }
-        rows::read(&self.client, statement, columns, max_rows)
-            .await
-            .map_err(|error| self.failure_in(error, statement, 0))
+        self.answer(statement, max_rows, "").await
+    }
+
+    async fn read_page(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
+        self.answer(statement, max_rows, PARSEABLE).await
     }
 
     async fn run(&mut self, statement: &str) -> Result<u64> {

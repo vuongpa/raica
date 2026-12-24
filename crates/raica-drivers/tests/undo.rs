@@ -4,8 +4,8 @@ use std::{fs, path::PathBuf, sync::Arc, thread, time::Duration};
 
 use raica_domain::{
     Capture, Cell, CommitMode, ConnectionId, ConnectionProfile, Engine, Environment, Error, NoUndo,
-    Outcome, Refusal, Reversibility, RowChange, SafeRun, Session, Skip, Skipped, TableRef, Verdict,
-    Work,
+    Outcome, PageRequest, Refusal, Reversibility, RowChange, SafeRun, Session, Skip, Skipped,
+    TableRef, Verdict, Work,
 };
 use support::*;
 
@@ -1380,4 +1380,75 @@ fn mysql_grid_undo_is_refused_when_the_new_key_cannot_be_known() {
         bench.save_refused("n", &[insert(&[("id", Some("1.6"))])]),
         NoUndo::NewKey
     );
+}
+
+fn under_german_kolkata(session: &Arc<dyn Session>) {
+    exec(session, "set datestyle = 'German'");
+    exec(session, "set timezone = 'Asia/Kolkata'");
+    exec(session, "set extra_float_digits = 0");
+}
+
+fn key_shown(session: &Arc<dyn Session>, bench: &Bench, table: &str, note: &str) -> Cell {
+    let request = PageRequest {
+        table: TableRef {
+            schema: bench.schema.clone(),
+            name: table.into(),
+        },
+        filter: Some(format!("note = '{note}'")),
+        sort: Vec::new(),
+        offset: 0,
+        limit: 10,
+    };
+    block_on(session.fetch_page(&request)).unwrap().rows[0][0].clone()
+}
+
+#[test]
+fn a_grid_save_changes_the_row_it_showed_whatever_the_session_formats() {
+    let bench = Bench::new(Engine::Postgres);
+    bench.setup(&[
+        "create table {s}.slots (at timestamptz primary key, note text)",
+        "insert into {s}.slots values ('2026-12-24 04:00:00+00', 'first'), \
+         ('2026-12-24 07:30:00+00', 'other')",
+        "create table {s}.ratios (at float8 primary key, note text)",
+        "insert into {s}.ratios values (0.1::float8 + 0.2, 'first'), (0.3, 'other')",
+    ]);
+    for (table, manual) in [("slots", false), ("ratios", false), ("slots", true)] {
+        let session = &bench.plain;
+        under_german_kolkata(session);
+        if manual {
+            block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
+            exec(
+                session,
+                &format!("update {}.{table} set note = note", bench.schema),
+            );
+        }
+        let key = key_shown(session, &bench, table, "first");
+        let change = RowChange::Update {
+            key: vec![("at".into(), key)],
+            values: vec![("note".into(), Cell::text("edited"))],
+        };
+        let target = TableRef {
+            schema: bench.schema.clone(),
+            name: table.into(),
+        };
+        assert_eq!(
+            block_on(session.apply(&target, &[change])),
+            Ok(1),
+            "{table}"
+        );
+        assert_eq!(texts(&rows(session, "show datestyle"), 0), ["German, DMY"]);
+        if manual {
+            block_on(session.commit()).unwrap();
+            block_on(session.set_commit_mode(CommitMode::Auto)).unwrap();
+        }
+        let notes = bench.read(&format!("select note from {{s}}.{table} order by at"));
+        let expected = match table {
+            "slots" => ["edited", "other"],
+            _ => ["other", "edited"],
+        };
+        assert_eq!(notes, expected, "{table} manual {manual}");
+        bench.setup(&[&format!(
+            "update {{s}}.{table} set note = 'first' where note = 'edited'"
+        )]);
+    }
 }

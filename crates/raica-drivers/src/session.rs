@@ -584,7 +584,7 @@ impl Session for ManagedSession {
                 lease.switch_to(database).await?;
             }
             let shielded = lease.shield().await?;
-            let result = lease.link()?.query(&statement, limit).await;
+            let result = lease.link()?.read_page(&statement, limit).await;
             let result = lease.conclude(shielded, result).await;
             match lease.settle_read(result)? {
                 Outcome::Rows(rows) => Ok(rows),
@@ -604,7 +604,7 @@ impl Session for ManagedSession {
                 lease.switch_to(database).await?;
             }
             let shielded = lease.shield().await?;
-            let result = lease.link()?.query(&statement, 1).await;
+            let result = lease.link()?.read_page(&statement, 1).await;
             let result = lease.conclude(shielded, result).await;
             counted(lease.settle_read(result)?)
         })
