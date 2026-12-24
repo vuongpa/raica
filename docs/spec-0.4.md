@@ -77,6 +77,16 @@ Thứ tự ưu tiên vẫn như 0.3: không mất hoặc sai dữ liệu, rồi 
 - Mỗi câu AI chạy ghi vào History, đánh dấu là của AI.
 - Tài liệu khuyên dùng tài khoản database chỉ có quyền đọc và không gọi tính năng này là "an toàn tuyệt đối".
 
+### F9. Settings
+
+- Mở bằng `Ctrl+,` (macOS `Cmd+,`) và nút bánh răng trên thanh tiêu đề. Một hộp có các mục bên trái, đổi là thấy ngay, có "Khôi phục mặc định". Lưu cùng workspace; file cũ không có mục này vẫn đọc được. Giá trị mặc định đúng bằng giao diện hiện tại.
+- Giao diện: chủ đề (Theo hệ thống, Sáng, Tối), ngôn ngữ, màu nhấn (vài màu có sẵn), mật độ (Gọn, Thoáng), phông chữ giao diện và cỡ (11 đến 16).
+- Trình soạn SQL: phông chữ code và cỡ (11 đến 20), độ rộng tab, tự xuống dòng, kiểu chữ từ khoá khi định dạng (HOA, thường, giữ nguyên).
+- Lưới dữ liệu: số dòng mỗi lần nạp (100, 200, 500, 1.000), kẻ sọc dòng, chữ hiện cho NULL.
+- Không cho chỉnh: màu của Production, thời gian chờ của Safe run, việc hỏi trước lệnh phá huỷ. Đó là lời hứa an toàn, không phải sở thích.
+- Miễn phí toàn bộ.
+- Chấp nhận: ở cỡ chữ lớn nhất và mật độ Thoáng, không chữ nào bị cắt ở lưới, cây, tab, menu, hộp thoại, với cả tiếng Việt, ở cửa sổ 960x600.
+
 ## Pro
 
 Cả ba chỉ đọc database. Không màn nào tự chạy câu thay đổi dữ liệu hay schema: chúng **mở script trong SQL editor** của kết nối đích để người dùng đọc và chạy.
