@@ -403,38 +403,28 @@ impl PostgresLink {
         let cursor = first_word(statement, Engine::Postgres).is_some_and(|word| {
             matches!(word.as_str(), "SELECT" | "VALUES" | "TABLE" | "WITH" | "(")
         });
-        if !cursor {
-            let columns = rows::Described::of(&prepared);
-            let outcome = rows::read(&self.client, statement, columns, answer.limits.rows)
+        let fetch = if cursor {
+            let declare = format!("DECLARE raica_read NO SCROLL CURSOR FOR {statement}");
+            self.client
+                .batch_execute(&declare)
                 .await
                 .map_err(|error| self.failure(error))?;
-            if let Outcome::Rows(set) = outcome {
-                answer.take_all(set);
-            }
-            return Ok(());
-        }
-        let declare = format!("DECLARE raica_read NO SCROLL CURSOR FOR {statement}");
-        self.client
-            .batch_execute(&declare)
-            .await
-            .map_err(|error| self.failure(error))?;
-        let fetch = format!("FETCH FORWARD {ANSWER_BATCH} FROM raica_read");
+            format!("FETCH FORWARD {ANSWER_BATCH} FROM raica_read")
+        } else {
+            statement.to_string()
+        };
         loop {
             let columns = rows::Described::of(&prepared);
-            let outcome = rows::read(&self.client, &fetch, columns, ANSWER_BATCH)
+            let received = rows::answer(&self.client, &fetch, columns, answer)
                 .await
                 .map_err(|error| self.failure(error))?;
-            let Outcome::Rows(batch) = outcome else {
+            if !cursor {
+                return Ok(());
+            }
+            let Some(received) = received else {
                 return Err(Error::Refused(Refusal::NotExportable));
             };
-            let last = batch.rows.len() < ANSWER_BATCH;
-            answer.describe(batch.columns);
-            for row in batch.rows {
-                if !answer.take(row) {
-                    return Ok(());
-                }
-            }
-            if last {
+            if received < ANSWER_BATCH || answer.full() {
                 return Ok(());
             }
         }

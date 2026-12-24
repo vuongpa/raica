@@ -159,17 +159,8 @@ pub(super) async fn read(
     statement: &str,
     max_rows: usize,
 ) -> Result<Outcome, Error> {
-    read_sent_as(connection, statement, statement, max_rows).await
-}
-
-pub(super) async fn read_sent_as(
-    connection: &mut Conn,
-    statement: &str,
-    sent: &str,
-    max_rows: usize,
-) -> Result<Outcome, Error> {
     let Some(prepared) = exact(connection, statement).await? else {
-        let response = connection.query_iter(sent).await?;
+        let response = connection.query_iter(statement).await?;
         return collect(response, max_rows).await;
     };
     let outcome = match connection.exec_iter(&prepared, ()).await {
@@ -215,10 +206,11 @@ async fn collect<P: Protocol>(
 pub(super) async fn pour(
     connection: &mut Conn,
     statement: &str,
+    sent: &str,
     sink: &mut dyn RowSink,
 ) -> Result<raica_domain::Result<()>, Error> {
     let Some(prepared) = exact(connection, statement).await? else {
-        let response = connection.query_iter(statement).await?;
+        let response = connection.query_iter(sent).await?;
         return drain(response, sink).await;
     };
     let drained = match connection.exec_iter(&prepared, ()).await {

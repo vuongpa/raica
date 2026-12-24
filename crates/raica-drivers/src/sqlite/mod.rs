@@ -31,7 +31,11 @@ use crate::{
 };
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
-const PROGRESS_STEPS: i32 = 1000;
+const PROGRESS_STEPS: i32 = 100;
+const LONGEST_VALUE: i32 = 16 * 1024 * 1024;
+const LONGEST_PATTERN: i32 = 1000;
+const MOST_HEAP: &str = "PRAGMA hard_heap_limit = 268435456";
+const TEMPORARIES_IN_MEMORY: &str = "PRAGMA temp_store = MEMORY";
 
 pub(crate) struct SqliteDriver;
 
@@ -250,6 +254,10 @@ impl Link for SqliteLink {
             connection
                 .progress_handler(PROGRESS_STEPS, Some(move || Instant::now() >= deadline))?;
             connection.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
+            connection.set_limit(Limit::SQLITE_LIMIT_LENGTH, LONGEST_VALUE)?;
+            connection.set_limit(Limit::SQLITE_LIMIT_LIKE_PATTERN_LENGTH, LONGEST_PATTERN)?;
+            connection.query_row(MOST_HEAP, [], |_| Ok(()))?;
+            connection.execute_batch(TEMPORARIES_IN_MEMORY)?;
             connection.execute_batch("BEGIN")?;
             connect_virtual_tables(connection)?;
             connection.authorizer(Some(allow_reading))?;
@@ -390,7 +398,7 @@ fn answer_from(connection: &Connection, sql: &str, answer: &mut Answer) -> rusql
     let mut columns = described(&statement);
     let mut rows = statement.raw_query();
     while let Some(row) = rows.next()? {
-        let cells = read_row(row, &mut columns)?;
+        let cells = read_row(row, &mut columns, |cell| answer.shortened(cell))?;
         if !answer.take(cells) {
             break;
         }
@@ -420,7 +428,7 @@ fn run_one(connection: &Connection, sql: &str, max_rows: usize) -> rusqlite::Res
             result.truncated = true;
             break;
         }
-        result.rows.push(read_row(row, &mut columns)?);
+        result.rows.push(read_row(row, &mut columns, |cell| cell)?);
     }
     result.columns = columns;
     Ok(Outcome::Rows(result))
@@ -438,7 +446,7 @@ fn pour(
     let mut columns = described(&statement);
     let mut rows = statement.raw_query();
     while let Some(row) = rows.next()? {
-        let cells = read_row(row, &mut columns)?;
+        let cells = read_row(row, &mut columns, |cell| cell)?;
         if let Err(error) = sink.row(&columns, cells) {
             return Ok(Err(error));
         }
@@ -460,14 +468,18 @@ fn described(statement: &Statement<'_>) -> Vec<Column> {
         .collect()
 }
 
-fn read_row(row: &Row<'_>, columns: &mut [Column]) -> rusqlite::Result<Vec<Cell>> {
+fn read_row(
+    row: &Row<'_>,
+    columns: &mut [Column],
+    mut kept: impl FnMut(Cell) -> Cell,
+) -> rusqlite::Result<Vec<Cell>> {
     let mut cells = Vec::with_capacity(columns.len());
     for (index, column) in columns.iter_mut().enumerate() {
         let value = row.get_ref(index)?;
         if column.type_name.is_empty() && column.kind == ColumnKind::Other {
             column.kind = stored_kind(value);
         }
-        cells.push(cell(value));
+        cells.push(kept(cell(value)));
     }
     Ok(cells)
 }

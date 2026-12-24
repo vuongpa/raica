@@ -1,4 +1,9 @@
-use std::io::{self, BufRead, Write};
+use std::{
+    io::{self, BufRead, Read as _, Write},
+    sync::mpsc,
+    thread,
+    time::Duration,
+};
 
 use serde_json::{Value, json};
 
@@ -10,51 +15,104 @@ const INVALID_REQUEST: i32 = -32600;
 const UNKNOWN_METHOD: i32 = -32601;
 const INVALID_PARAMETERS: i32 = -32602;
 const LARGEST_ANSWER: usize = 1024 * 1024;
+const LONGEST_LINE: usize = 1024 * 1024;
+const GIVES_UP_AFTER: Duration = Duration::from_secs(45);
 
 pub(super) fn serve(
     assistant: &Assistant,
-    input: impl BufRead,
+    mut input: impl BufRead,
     mut output: impl Write,
 ) -> io::Result<()> {
-    for line in input.lines() {
-        let line = line?;
-        if line.trim().is_empty() {
-            continue;
+    loop {
+        let mut line = Vec::new();
+        let most = LONGEST_LINE as u64 + 1;
+        if (&mut input).take(most).read_until(b'\n', &mut line)? == 0 {
+            return Ok(());
         }
-        if let Some(response) = respond(assistant, &line) {
-            writeln!(output, "{response}")?;
-            output.flush()?;
+        let response = if line.len() > LONGEST_LINE && !line.ends_with(b"\n") {
+            input.skip_until(b'\n')?;
+            Some(failure(Value::Null, PARSE_ERROR, "The line is too long"))
+        } else {
+            match std::str::from_utf8(&line) {
+                Ok(text) if text.trim().is_empty() => None,
+                Ok(text) => respond(assistant, text, &mut output)?,
+                Err(_) => Some(failure(Value::Null, PARSE_ERROR, "Parse error")),
+            }
+        };
+        if let Some(response) = response {
+            write(&mut output, &response)?;
         }
     }
-    Ok(())
+}
+
+fn write(output: &mut impl Write, response: &Value) -> io::Result<()> {
+    writeln!(output, "{response}")?;
+    output.flush()
 }
 
 fn failure(id: Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 
-fn respond(assistant: &Assistant, line: &str) -> Option<Value> {
+fn respond(
+    assistant: &Assistant,
+    line: &str,
+    output: &mut impl Write,
+) -> io::Result<Option<Value>> {
     let Ok(request) = serde_json::from_str::<Value>(line) else {
-        return Some(failure(Value::Null, PARSE_ERROR, "Parse error"));
+        return Ok(Some(failure(Value::Null, PARSE_ERROR, "Parse error")));
     };
     let id = request.get("id").cloned();
     let Some(method) = request.get("method").and_then(Value::as_str) else {
         let answers = request.get("result").is_some() || request.get("error").is_some();
-        return (!answers)
-            .then(|| failure(id.unwrap_or_default(), INVALID_REQUEST, "Invalid request"));
+        return Ok(
+            (!answers).then(|| failure(id.unwrap_or_default(), INVALID_REQUEST, "Invalid request"))
+        );
     };
-    let id = id?;
+    let Some(id) = id else {
+        return Ok(None);
+    };
     let parameters = &request["params"];
     let result = match method {
         "initialize" => Ok(initialized(parameters)),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": definitions()})),
-        "tools/call" => call(assistant, parameters),
+        "tools/call" => guarded_call(assistant, &id, parameters, output)?,
         _ => Err((UNKNOWN_METHOD, "Method not found")),
     };
-    Some(match result {
-        Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+    Ok(Some(match result {
+        Ok(result) => answered(&id, result),
         Err((code, message)) => failure(id, code, message),
+    }))
+}
+
+fn answered(id: &Value, result: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "result": result})
+}
+
+fn content(text: String, failed: bool) -> Value {
+    json!({"content": [{"type": "text", "text": text}], "isError": failed})
+}
+
+type Called = Result<Value, (i32, &'static str)>;
+
+fn guarded_call(
+    assistant: &Assistant,
+    id: &Value,
+    parameters: &Value,
+    output: &mut impl Write,
+) -> io::Result<Called> {
+    thread::scope(|scope| {
+        let (done, finished) = mpsc::channel();
+        scope.spawn(move || done.send(call(assistant, parameters)));
+        if let Ok(called) = finished.recv_timeout(GIVES_UP_AFTER) {
+            return Ok(called);
+        }
+        let message = assistant.gave_up(parameters);
+        write(output, &answered(id, content(message.clone(), true)))?;
+        eprintln!("{message}");
+        raica_drivers::close_own_tunnels();
+        std::process::exit(1);
     })
 }
 
@@ -74,7 +132,7 @@ fn initialized(parameters: &Value) -> Value {
     })
 }
 
-fn call(assistant: &Assistant, parameters: &Value) -> Result<Value, (i32, &'static str)> {
+fn call(assistant: &Assistant, parameters: &Value) -> Called {
     let name = parameters["name"]
         .as_str()
         .ok_or((INVALID_PARAMETERS, "Missing tool name"))?;
@@ -89,5 +147,5 @@ fn call(assistant: &Assistant, parameters: &Value) -> Result<Value, (i32, &'stat
         Ok(text) => (text, false),
         Err(message) => (message, true),
     };
-    Ok(json!({"content": [{"type": "text", "text": text}], "isError": failed}))
+    Ok(content(text, failed))
 }

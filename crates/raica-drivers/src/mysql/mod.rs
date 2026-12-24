@@ -591,7 +591,7 @@ impl Link for MysqlLink {
         if own_transaction {
             self.command("START TRANSACTION READ ONLY").await?;
         }
-        let poured = rows::pour(&mut self.connection, statement, sink)
+        let poured = rows::pour(&mut self.connection, statement, statement, sink)
             .await
             .map_err(|error| self.failure(error))
             .and_then(|written| written);
@@ -622,18 +622,16 @@ impl Link for MysqlLink {
         ] {
             self.command(&step).await?;
         }
-        let answered = rows::read_sent_as(
+        let answered = rows::pour(
             &mut self.connection,
             statement,
             "EXECUTE raica_read",
-            answer.limits.rows,
+            answer,
         )
         .await
         .map_err(|error| self.failure(error));
         let rolled_back = self.command("ROLLBACK").await;
-        if let Outcome::Rows(set) = answered? {
-            answer.take_all(set);
-        }
+        answered??;
         rolled_back
     }
 

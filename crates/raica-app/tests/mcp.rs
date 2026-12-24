@@ -126,6 +126,17 @@ impl Server {
         }
     }
 
+    fn peak_memory_mb(&self) -> u64 {
+        let status =
+            fs::read_to_string(format!("/proc/{}/status", self.child.id())).unwrap_or_default();
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix("VmHWM:"))
+            .and_then(|value| value.split_whitespace().next())
+            .and_then(|value| value.parse::<u64>().ok())
+            .map_or(0, |kilobytes| kilobytes / 1024)
+    }
+
     fn query(&mut self, connection: &str, sql: &str) -> std::result::Result<Value, String> {
         self.tool("run_query", json!({"connection": connection, "sql": sql}))
     }
@@ -388,6 +399,8 @@ fn postgres_answers_reads_and_refuses_every_write() {
         "select pg_terminate_backend(0)".to_string(),
         "select query_to_xml('select 1', true, true, '')".to_string(),
         "set default_transaction_read_only = off".to_string(),
+        "select '\\', e'a'\n'\\'', '\\', pg_switch_wal() --'".to_string(),
+        "select '\\', e'a'\n'\\'', '\\', pg_create_restore_point('raica_mcp') --'".to_string(),
     ];
     let state = format!(
         "select concat((select count(*) from {s}.t), '/', (select count(*) from pg_tables where schemaname = '{s}'))"
@@ -467,6 +480,11 @@ fn mysql_answers_reads_and_refuses_every_write() {
         "select load_file('/etc/hostname')",
         "drop table t",
         "delete from t",
+        "select 1 --\u{1}'\n into outfile '/var/lib/mysql-files/raica_mcp' -- '",
+        "select 1 --\u{a0}a from (select 7 as \u{a0}a) x into outfile '/var/lib/mysql-files/raica_mcp'",
+        "select 1 /*!99999 ' */ into outfile '/var/lib/mysql-files/raica_mcp' -- '",
+        "select 1 /*!99999 ' */ , get_lock('raica_mcp', 0) -- '",
+        "select 1 --\u{1}'\n , get_lock('raica_mcp', 0) -- '",
     ]
     .map(String::from)
     .into();
@@ -474,7 +492,11 @@ fn mysql_answers_reads_and_refuses_every_write() {
         "select concat((select count(*) from {database}.t), '/', (select count(*) from {database}.m), '/', (select count(*) from information_schema.tables where table_schema = '{database}'))"
     );
     refuses_all(&mut server, "my", &writes, || {
-        assert_eq!(owner.value(&state), "2/0/2")
+        assert_eq!(owner.value(&state), "2/0/2");
+        assert_eq!(
+            owner.value("select load_file('/var/lib/mysql-files/raica_mcp') is null"),
+            "1"
+        );
     });
     assert_eq!(config.history().len(), writes.len() + 2);
 
@@ -551,4 +573,108 @@ fn nothing_is_returned_when_history_cannot_be_written() {
     let refused = server.query("lite", "select 'row data'").unwrap_err();
     assert!(refused.contains("History"), "{refused}");
     assert!(!refused.contains("row data"), "{refused}");
+}
+
+#[test]
+fn large_answers_do_not_grow_the_server() {
+    let config = Config::new();
+    let data = config.0.join("data.db");
+    fs::File::create(&data).unwrap();
+    let cases = [
+        (
+            open_profile("pg", Engine::Postgres, "raica"),
+            "select repeat('x', 20000000) from generate_series(1, 100)".to_string(),
+        ),
+        (
+            open_profile("my", Engine::Mysql, "raica"),
+            "with recursive n(i) as (select 1 union all select i + 1 from n where i < 100) \
+             select repeat('x', 16000000) from n"
+                .to_string(),
+        ),
+        (
+            open_profile("lite", Engine::Sqlite, &data.display().to_string()),
+            format!(
+                "select {}",
+                ["printf('%.*c', 900000000, 'x')"; 4].join(", ")
+            ),
+        ),
+        (
+            open_profile("lite", Engine::Sqlite, &data.display().to_string()),
+            format!("select {}", ["zeroblob(900000000)"; 4].join(", ")),
+        ),
+        (
+            open_profile("lite", Engine::Sqlite, &data.display().to_string()),
+            format!(
+                "with v(x) as materialized (select printf('%.*c', 15000000, 'x')) select {} from v",
+                ["x"; 100].join(", ")
+            ),
+        ),
+        (
+            open_profile("lite", Engine::Sqlite, &data.display().to_string()),
+            "with recursive n(i) as (select 1 union all select i + 1 from n) \
+             select count(*) from (select printf('%.*c', 100000, 'x') || i from n order by 1 desc)"
+                .to_string(),
+        ),
+    ];
+    for (profile, statement) in cases {
+        config.save(&[&profile], PASSWORD);
+        let mut server = Server::start(&config);
+        let answer = server.query(&profile.name, &statement);
+        if let Ok(answer) = &answer {
+            assert_eq!(answer["truncated"], true, "{statement}");
+        }
+        let peak = server.peak_memory_mb();
+        assert!(peak < 400, "{peak} MB for {statement}");
+    }
+}
+
+#[test]
+fn a_statement_that_cannot_be_interrupted_does_not_outlive_the_time_limit() {
+    let config = Config::new();
+    let data = config.0.join("data.db");
+    fs::File::create(&data).unwrap();
+    let profile = open_profile("lite", Engine::Sqlite, &data.display().to_string());
+    config.save(&[&profile], PASSWORD);
+    let mut server = Server::start(&config);
+    let statement =
+        "select instr(printf('%.*c', 8000000, 'a'), printf('%.*c', 4000000, 'a') || 'b')";
+    let request = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "run_query", "arguments": {"connection": "lite", "sql": statement}},
+    });
+    let started = std::time::Instant::now();
+    server.send(&request.to_string());
+    let mut line = String::new();
+    server.output.read_line(&mut line).unwrap();
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+    assert!(line.contains("time limit"), "{line}");
+    let history = config.history();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].statement, statement);
+    assert!(history[0].error.is_some());
+    server.input = None;
+    server.child.wait().unwrap();
+    std::mem::forget(server);
+}
+
+#[test]
+fn a_line_too_long_or_not_text_is_refused_and_the_server_goes_on() {
+    let config = Config::new();
+    let mut server = Server::start(&config);
+    let input = server.input.as_mut().unwrap();
+    input.write_all(b"\xff\xfe not text\n").unwrap();
+    input.flush().unwrap();
+    assert_eq!(server.receive()["error"]["code"], -32700);
+    let input = server.input.as_mut().unwrap();
+    let chunk = vec![b'['; 1024 * 1024];
+    for _ in 0..600 {
+        input.write_all(&chunk).unwrap();
+    }
+    input.write_all(b"\n").unwrap();
+    input.flush().unwrap();
+    assert_eq!(server.receive()["error"]["code"], -32700);
+    assert!(server.peak_memory_mb() < 200, "{}", server.peak_memory_mb());
+    assert_eq!(server.request("ping", json!({}))["result"], json!({}));
 }

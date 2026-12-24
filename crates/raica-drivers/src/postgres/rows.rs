@@ -6,6 +6,8 @@ use tokio_postgres::{
     Client, Error, SimpleColumn, SimpleQueryMessage, SimpleQueryRow, Statement, types::Type,
 };
 
+use crate::read_only::Answer;
+
 #[derive(Default)]
 pub(super) struct Described(Vec<Column>);
 
@@ -72,6 +74,34 @@ fn cells(row: &SimpleQueryRow, columns: &[Column]) -> Result<Vec<Cell>, Error> {
             })
         })
         .collect()
+}
+
+pub(super) async fn answer(
+    client: &Client,
+    script: &str,
+    described: Described,
+    answer: &mut Answer,
+) -> Result<Option<usize>, Error> {
+    let mut messages = pin!(client.simple_query_raw(script).await?);
+    let mut columns = None;
+    let mut received = 0;
+    while let Some(message) = messages.try_next().await? {
+        match message {
+            SimpleQueryMessage::RowDescription(sent) => {
+                let sent = described.columns(&sent);
+                answer.describe(sent.clone());
+                columns = Some(sent);
+            }
+            SimpleQueryMessage::Row(row) => {
+                received += 1;
+                if let Some(columns) = &columns {
+                    answer.take(cells(&row, columns)?);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(columns.map(|_| received))
 }
 
 pub(super) async fn read(

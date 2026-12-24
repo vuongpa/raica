@@ -160,6 +160,31 @@ impl Assistant {
         })
     }
 
+    pub(super) fn gave_up(&self, parameters: &Value) -> String {
+        let message = "The statement ran past its time limit and could not be stopped, \
+            so raica mcp is closing"
+            .to_string();
+        let arguments = &parameters["arguments"];
+        if parameters["name"] == "run_query"
+            && let Ok(statement) = argument(arguments, "sql")
+            && let Ok(profile) = self.connection(arguments)
+        {
+            let entry = HistoryEntry {
+                connection: profile.id,
+                statement: statement.to_string(),
+                executed_at: Utc::now(),
+                elapsed_ms: 0,
+                error: Some(message.clone()),
+                undo: None,
+                from_ai: true,
+            };
+            if let Err(error) = self.history.append(&entry) {
+                eprintln!("Raica could not write its History: {error}");
+            }
+        }
+        message
+    }
+
     fn open_to_ai(&self) -> Result<Vec<ConnectionProfile>, String> {
         let mut profiles = self
             .profiles

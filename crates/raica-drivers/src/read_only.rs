@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use raica_domain::{Cell, Column, Error, ReadLimits, Refusal, Result, ResultSet};
+use raica_domain::{Cell, Column, Error, ReadLimits, Refusal, Result, ResultSet, RowSink};
 use tokio::time::timeout;
 
 use crate::{link::Connector, runtime::on_runtime, tunnel::Forward};
@@ -12,6 +12,7 @@ pub(crate) struct Answer {
     pub(crate) limits: ReadLimits,
     result: ResultSet,
     bytes: usize,
+    full: bool,
 }
 
 impl Answer {
@@ -20,7 +21,12 @@ impl Answer {
             limits,
             result: ResultSet::default(),
             bytes: 0,
+            full: false,
         }
+    }
+
+    pub fn full(&self) -> bool {
+        self.full
     }
 
     pub fn describe(&mut self, columns: Vec<Column>) {
@@ -28,34 +34,26 @@ impl Answer {
     }
 
     pub fn take(&mut self, row: Vec<Cell>) -> bool {
+        if self.full {
+            return false;
+        }
         let row: Vec<Cell> = row.into_iter().map(|cell| self.shortened(cell)).collect();
         let size: usize = row
             .iter()
             .map(|cell| cell.as_text().map_or(0, str::len) + 4)
             .sum();
-        let full = self.result.rows.len() >= self.limits.rows
+        self.full = self.result.rows.len() >= self.limits.rows
             || self.bytes.saturating_add(size) > self.limits.bytes;
-        if full {
+        if self.full {
             self.result.truncated = true;
         } else {
             self.bytes += size;
             self.result.rows.push(row);
         }
-        !full
+        !self.full
     }
 
-    pub fn take_all(&mut self, set: ResultSet) {
-        let cut = set.truncated;
-        self.describe(set.columns);
-        for row in set.rows {
-            if !self.take(row) {
-                break;
-            }
-        }
-        self.result.truncated |= cut;
-    }
-
-    fn shortened(&mut self, cell: Cell) -> Cell {
+    pub fn shortened(&mut self, cell: Cell) -> Cell {
         match cell.as_text() {
             Some(text) if text.len() > self.limits.cell_bytes => {
                 self.result.truncated = true;
@@ -64,6 +62,18 @@ impl Answer {
             }
             _ => cell,
         }
+    }
+}
+
+impl RowSink for Answer {
+    fn row(&mut self, _columns: &[Column], cells: Vec<Cell>) -> Result<()> {
+        self.take(cells);
+        Ok(())
+    }
+
+    fn finish(&mut self, columns: &[Column]) -> Result<()> {
+        self.describe(columns.to_vec());
+        Ok(())
     }
 }
 
