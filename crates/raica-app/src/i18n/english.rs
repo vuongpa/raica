@@ -489,6 +489,10 @@ impl Strings for English {
         "cancelled"
     }
 
+    fn history_rolled_back(&self) -> &'static str {
+        "rolled back"
+    }
+
     fn history_failed(&self) -> &'static str {
         "failed"
     }

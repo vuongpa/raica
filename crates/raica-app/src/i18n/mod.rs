@@ -158,6 +158,7 @@ pub trait Strings: Sync {
     fn no_history(&self) -> &'static str;
     fn deleted_connection(&self) -> &'static str;
     fn history_cancelled(&self) -> &'static str;
+    fn history_rolled_back(&self) -> &'static str;
     fn history_failed(&self) -> &'static str;
 
     fn copy_sql(&self) -> &'static str;

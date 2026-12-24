@@ -176,6 +176,7 @@ pub struct HistoryEntry {
 pub enum HistoryOutcome {
     Succeeded,
     Cancelled,
+    RolledBack,
     Failed,
 }
 
@@ -184,6 +185,9 @@ impl HistoryEntry {
         match &self.error {
             None => HistoryOutcome::Succeeded,
             Some(message) if *message == Error::Cancelled.to_string() => HistoryOutcome::Cancelled,
+            Some(message) if *message == Error::RolledBack.to_string() => {
+                HistoryOutcome::RolledBack
+            }
             Some(_) => HistoryOutcome::Failed,
         }
     }
@@ -336,6 +340,10 @@ mod tests {
         assert_eq!(
             entry(Some(Error::Cancelled.to_string())).outcome(),
             HistoryOutcome::Cancelled
+        );
+        assert_eq!(
+            entry(Some(Error::RolledBack.to_string())).outcome(),
+            HistoryOutcome::RolledBack
         );
         assert_eq!(
             entry(Some("syntax error".into())).outcome(),

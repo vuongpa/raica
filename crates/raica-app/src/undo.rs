@@ -108,7 +108,7 @@ async fn restore(
         .verdict;
     let failure = match &verdict {
         Ok(Verdict::Committed) => None,
-        Ok(_) => Some(Error::Cancelled.to_string()),
+        Ok(_) => Some(Error::RolledBack.to_string()),
         Err(error) => Some(error.to_string()),
     };
     let statement = history_text(&record.statement);

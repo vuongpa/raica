@@ -929,8 +929,8 @@ impl SqlTab {
             Ok(verdict) => {
                 let elapsed = executions.iter().map(|execution| execution.elapsed).sum();
                 if let Some(script) = joined(&segments) {
-                    let cancelled = Some(Error::Cancelled.to_string());
-                    self.record(script.text, elapsed, cancelled, None, cx);
+                    let rolled_back = Some(Error::RolledBack.to_string());
+                    self.record(script.text, elapsed, rolled_back, None, cx);
                 }
                 self.notice = Some(safe_run::announce(verdict, window, cx));
                 cx.notify();

@@ -12,6 +12,8 @@ pub enum Error {
     QueryAt { message: String, at: ErrorAt },
     #[error("Statement cancelled")]
     Cancelled,
+    #[error("Rolled back")]
+    RolledBack,
     #[error("This connection is read-only")]
     ReadOnly,
     #[error("{0}")]

@@ -142,6 +142,7 @@ impl HistoryPanel {
         let mark = match outcome {
             HistoryOutcome::Succeeded => None,
             HistoryOutcome::Cancelled => Some(strings.history_cancelled()),
+            HistoryOutcome::RolledBack => Some(strings.history_rolled_back()),
             HistoryOutcome::Failed => Some(strings.history_failed()),
         };
         if let Some(mark) = mark {

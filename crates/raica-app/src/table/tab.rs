@@ -959,8 +959,8 @@ impl TableTab {
                 Ok(Verdict::Committed) => tab.saved(&statements, elapsed, Ok(rows), window, cx),
                 Ok(verdict) => {
                     tab.saving = false;
-                    let cancelled = Some(Error::Cancelled.to_string());
-                    tab.record_save(&statements, elapsed, cancelled, cx);
+                    let rolled_back = Some(Error::RolledBack.to_string());
+                    tab.record_save(&statements, elapsed, rolled_back, cx);
                     tab.notice = Some(safe_run::announce(verdict, window, cx));
                     tab.sync_freeze(cx);
                     cx.notify();

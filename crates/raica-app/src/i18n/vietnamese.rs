@@ -56,6 +56,7 @@ impl Strings for Vietnamese {
             | Error::QueryAt { message, .. }
             | Error::Storage(message) => message.clone(),
             Error::Cancelled => "Đã huỷ câu lệnh".into(),
+            Error::RolledBack => "Đã rollback".into(),
             Error::ReadOnly => "Kết nối này đang ở chế độ chỉ đọc".into(),
             Error::Conflict(refusal) | Error::Refused(refusal) => self.refusal(refusal),
         }
@@ -647,6 +648,10 @@ impl Strings for Vietnamese {
 
     fn history_cancelled(&self) -> &'static str {
         "đã huỷ"
+    }
+
+    fn history_rolled_back(&self) -> &'static str {
+        "đã rollback"
     }
 
     fn history_failed(&self) -> &'static str {
