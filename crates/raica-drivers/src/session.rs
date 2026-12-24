@@ -71,6 +71,15 @@ impl ManagedSession {
         on_runtime(async move {
             let parts = parts(&statement, core.engine);
             let reads = risk_of(&statement, core.engine) == Risk::Read;
+            let commits = parts.iter().any(|part| {
+                matches!(
+                    part.effect,
+                    Effect::Commit | Effect::Chain | Effect::ImplicitCommit
+                )
+            });
+            if commits {
+                core.ledger.may_commit()?;
+            }
             let mut lease = core.lease(ticket).await?;
             let rolls_back = matches!(parts.as_slice(), [only] if only.effect == Effect::Rollback);
             if let Some(refusal) = core.ledger.refusal()
@@ -162,7 +171,9 @@ impl ManagedSession {
     async fn load(&self, import: &CsvImport) -> Result<u64> {
         let (core, ticket) = self.begin();
         let import = import.clone();
+        let importing = Importing::start(core.clone());
         on_runtime(async move {
+            let _importing = importing;
             let mut lease = core.lease(ticket).await?;
             let state = writable(&core)?;
             if state.commit_mode == CommitMode::Safe {
@@ -263,6 +274,21 @@ async fn write(
         lease.write_alone(&job).await
     };
     lease.settle(result)
+}
+
+struct Importing(Arc<Core>);
+
+impl Importing {
+    fn start(core: Arc<Core>) -> Self {
+        core.ledger.import_started();
+        Self(core)
+    }
+}
+
+impl Drop for Importing {
+    fn drop(&mut self) {
+        self.0.ledger.import_ended();
+    }
 }
 
 async fn guard(lease: &mut Lease<'_>, parts: &[Part], sent: &str, confirmed: bool) -> Result<()> {
@@ -452,6 +478,7 @@ impl TransactionControl for ManagedSession {
         if let Some(refusal) = self.core.ledger.refusal() {
             return Err(refusal);
         }
+        self.core.ledger.may_commit()?;
         let (core, ticket) = self.begin();
         on_runtime(async move {
             let mut lease = core.lease(ticket).await?;

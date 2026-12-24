@@ -178,6 +178,7 @@ impl Workbench {
         let session = key.as_ref().and_then(|key| hub.session_state(key));
         let connected = link == Some(LinkState::Open);
         let pending = session.is_some_and(|s| s.transaction != TransactionState::Idle);
+        let importing = session.is_some_and(|s| s.importing > 0);
         let guarded = environment.is_some_and(|env| env.policy().commit_mode == CommitMode::Safe);
         let manual = session.is_some_and(|s| s.commit_mode == CommitMode::Manual);
         let (automatic, automatic_label) = if guarded {
@@ -301,7 +302,7 @@ impl Workbench {
                 "commit",
                 IconName::Commit,
                 strings.commit_hint(),
-                connected && pending,
+                connected && pending && !importing,
                 |shell, window, cx| shell.transaction(TransactionOp::Commit, window, cx),
             ),
             "Commit",

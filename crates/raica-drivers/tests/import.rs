@@ -424,3 +424,46 @@ fn a_running_import_can_be_cancelled_and_leaves_nothing() {
     assert!(import.done.rows() < 4999);
     assert_eq!(bench.people(), ["1|ann|<null>"]);
 }
+
+fn slow_people(bench: &Bench) {
+    bench.setup(&[
+        "create function {s}.slow() returns trigger language plpgsql as \
+         'begin perform pg_sleep(0.002); return new; end'",
+        "create trigger slow before insert on {s}.people for each row execute function {s}.slow()",
+    ]);
+}
+
+#[test]
+fn a_commit_pressed_while_an_import_runs_does_not_commit_it() {
+    for typed in [false, true] {
+        let mut bench = Bench::new(Engine::Postgres);
+        slow_people(&bench);
+        block_on(bench.plain.set_commit_mode(CommitMode::Manual)).unwrap();
+        exec(
+            &bench.plain,
+            &format!(
+                "insert into {}.people values (5000, 'mine', null)",
+                bench.schema
+            ),
+        );
+        let content = format!("id,name,note\n{}", numbered(2, 1500));
+        let import = bench.import("people", &["id", "name", "note"], &content);
+        let done = import.done.clone();
+        let session = bench.plain.clone();
+        let committer = thread::spawn(move || {
+            while done.rows() == 0 {
+                thread::sleep(Duration::from_millis(20));
+            }
+            match typed {
+                true => block_on(session.execute(None, "commit", 1)).map(drop),
+                false => block_on(session.commit()),
+            }
+        });
+        assert_eq!(block_on(bench.plain.import(&import)).unwrap(), 1499);
+        let committed = committer.join().unwrap();
+        block_on(bench.plain.rollback()).unwrap();
+        block_on(bench.plain.set_commit_mode(CommitMode::Auto)).unwrap();
+        assert_eq!(bench.people().len(), 1, "typed {typed}");
+        assert_eq!(committed, Err(Error::Refused(Refusal::ImportRunning)));
+    }
+}

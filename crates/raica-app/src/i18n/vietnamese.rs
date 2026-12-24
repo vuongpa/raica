@@ -161,6 +161,9 @@ impl Strings for Vietnamese {
                 "Chỉ câu chỉ đọc mới chạy lại được để xuất tất cả dòng".into()
             }
             Refusal::NeedsSafeRun => "Câu ghi này phải đi qua Safe run".into(),
+            Refusal::ImportRunning => {
+                "Đang nhập file, hãy đợi xong hoặc bấm dừng rồi mới commit".into()
+            }
             Refusal::OwnTransaction => {
                 "Safe run tự mở transaction, hãy bỏ BEGIN và COMMIT hoặc chuyển sang Commit thủ công"
                     .into()

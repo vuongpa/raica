@@ -127,6 +127,8 @@ pub enum Refusal {
     NotExportable,
     #[error("This write has to go through Safe run")]
     NeedsSafeRun,
+    #[error("An import is still running, wait for it or stop it before committing")]
+    ImportRunning,
     #[error(
         "Safe run opens its own transaction, remove BEGIN and COMMIT or switch to Manual commit"
     )]
