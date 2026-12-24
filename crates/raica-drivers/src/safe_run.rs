@@ -189,8 +189,8 @@ async fn rehearse(
         return Err(Error::Refused(Refusal::NotTransactional(table)));
     }
     if let Plan::Changes { table, batch } = &request.plan {
-        let unwritable = lease.link()?.unwritable_columns(table).await?;
-        batch.refuse_unwritable(&unwritable)?;
+        let loaded = core.loaded_under(table);
+        batch.admit(lease.link()?.as_mut(), table, loaded).await?;
     }
     if let Plan::Import(import) = &request.plan {
         let unwritable = lease.link()?.unwritable_columns(&import.table).await?;

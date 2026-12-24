@@ -12,9 +12,9 @@ use mysql_async::{
 };
 use raica_domain::{
     ColumnValues, ConnectionProfile, Driver, Engine, Error, ErrorAt, KEPT_MESSAGES, NoUndo,
-    Outcome, ReadLimits, Result, ResultSet, Reversed, RowSink, SchemaObject, ServerMessage,
-    ServerMessages, Session, Severity, SslMode, TableRef, TableStructure, TableSummary, Transport,
-    UndoColumn, UndoTable,
+    Outcome, ReadLimits, Refusal, Result, ResultSet, Reversed, RowSink, SchemaObject,
+    ServerMessage, ServerMessages, Session, Severity, SslMode, TableRef, TableStructure,
+    TableSummary, Transport, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, quote_identifier, risk_of, statements, text_literal},
 };
 
@@ -38,6 +38,13 @@ const NAME_THAT_TRIPS_THE_SKIP: &str = "NotValidForName";
 const CHANGES_NOT_UNDONE: u16 = 1196;
 const SAFE_RUN_LIMITS: &str = "SET SESSION innodb_lock_wait_timeout = 5, \
     SESSION lock_wait_timeout = 5, SESSION wait_timeout = 45";
+const KEY_SETTINGS: &str =
+    "SELECT CONCAT_WS(' ', @@SESSION.time_zone, @@SESSION.character_set_results)";
+const UNSAFE_SETTINGS: &str = "SELECT @@SESSION.character_set_client <> 'utf8mb4' \
+    OR @@SESSION.character_set_connection <> 'utf8mb4' \
+    OR NOT (@@SESSION.character_set_results <=> 'utf8mb4') \
+    OR FIND_IN_SET('NO_BACKSLASH_ESCAPES', @@SESSION.sql_mode) > 0";
+const OVERLAPS: [i32; 8] = [900, 1800, 2700, 3600, 4500, 5400, 6300, 7200];
 const NON_TRANSACTIONAL: &str = "SELECT t.TABLE_NAME FROM information_schema.TABLES t \
     JOIN information_schema.ENGINES e ON e.ENGINE = t.ENGINE \
     WHERE e.TRANSACTIONS = 'NO' AND t.TABLE_SCHEMA = COALESCE(NULLIF(?, ''), DATABASE()) \
@@ -180,6 +187,7 @@ impl MysqlConnector {
     }
 
     async fn configure(&self, connection: &mut Conn) -> std::result::Result<(), MysqlError> {
+        connection.query_drop("SET NAMES utf8mb4").await?;
         connection
             .query_drop("SET SESSION sql_mode = REPLACE(@@sql_mode, 'NO_BACKSLASH_ESCAPES', '')")
             .await
@@ -381,6 +389,21 @@ impl MysqlLink {
     }
 }
 
+fn repeats(shown: &str) -> String {
+    let shown = text_literal(Engine::Mysql, shown);
+    let others: Vec<String> = OVERLAPS
+        .iter()
+        .flat_map(|seconds| [*seconds, -seconds])
+        .map(|seconds| {
+            format!(
+                "CAST(FROM_UNIXTIME(UNIX_TIMESTAMP({shown}) + {seconds}) AS DATETIME(6)) \
+                 = CAST({shown} AS DATETIME(6))"
+            )
+        })
+        .collect();
+    format!("SELECT COALESCE({}, FALSE)", others.join(" OR "))
+}
+
 fn selects(statement: &str) -> bool {
     let ranges = statements(statement, Engine::Mysql);
     let [range] = ranges.as_slice() else {
@@ -460,6 +483,53 @@ impl Link for MysqlLink {
         catalog::bit_columns(&mut self.connection, table)
             .await
             .map_err(|error| self.failure(error))
+    }
+
+    async fn key_settings(&mut self) -> Result<String> {
+        self.connection
+            .query_first(KEY_SETTINGS)
+            .await
+            .map(Option::unwrap_or_default)
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn refuse_inexact_keys(
+        &mut self,
+        table: &TableRef,
+        keys: &[ColumnValues],
+        loaded_here: bool,
+    ) -> Result<()> {
+        let changed: Option<bool> = self
+            .connection
+            .query_first(UNSAFE_SETTINGS)
+            .await
+            .map_err(|error| self.failure(error))?;
+        if changed != Some(false) {
+            return Err(Error::Refused(Refusal::SessionSettings));
+        }
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let instants = catalog::timestamp_columns(&mut self.connection, table)
+            .await
+            .map_err(|error| self.failure(error))?;
+        for (column, cell) in keys.iter().flatten() {
+            let Some(shown) = cell.as_text().filter(|_| instants.contains(column)) else {
+                continue;
+            };
+            if !loaded_here {
+                return Err(Error::Refused(Refusal::SessionSettings));
+            }
+            let repeated: Option<bool> = self
+                .connection
+                .query_first(repeats(shown))
+                .await
+                .map_err(|error| self.failure(error))?;
+            if repeated == Some(true) {
+                return Err(Error::Refused(Refusal::InexactKey(column.clone())));
+            }
+        }
+        Ok(())
     }
 
     async fn non_transactional(&mut self, tables: &[TableRef]) -> Result<Option<String>> {

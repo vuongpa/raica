@@ -234,9 +234,9 @@ impl ManagedSession {
                 }
             }
             let shielded = lease.shield().await?;
-            let unwritable = lease.link()?.unwritable_columns(&table).await;
-            let unwritable = lease.conclude(shielded, unwritable).await?;
-            batch.refuse_unwritable(&unwritable)?;
+            let loaded = core.loaded_under(&table);
+            let admitted = batch.admit(lease.link()?.as_mut(), &table, loaded).await;
+            lease.conclude(shielded, admitted).await?;
             lease.link()?.take_messages();
             let written = write(
                 &core,
@@ -620,15 +620,26 @@ impl Session for ManagedSession {
         let statement = page_statement(core.engine, request)?;
         let database = home_of(core.engine, request);
         let limit = usize::try_from(request.limit).unwrap_or(usize::MAX);
+        let table = request.table.clone();
+        let from_top = request.offset == 0;
         on_runtime(async move {
             let mut lease = core.lease(ticket).await?;
             if let Some(database) = &database {
                 lease.switch_to(database).await?;
             }
             let shielded = lease.shield().await?;
-            let result = lease.link()?.read_page(&statement, limit).await;
+            let link = lease.link()?;
+            let result = match link.key_settings().await {
+                Ok(settings) => link
+                    .read_page(&statement, limit)
+                    .await
+                    .map(|outcome| (settings, outcome)),
+                Err(error) => Err(error),
+            };
             let result = lease.conclude(shielded, result).await;
-            match lease.settle_read(result)? {
+            let (settings, outcome) = lease.settle_read(result)?;
+            core.remember_loaded(&table, settings, from_top);
+            match outcome {
                 Outcome::Rows(rows) => Ok(rows),
                 Outcome::Affected(_) => Ok(ResultSet::default()),
             }

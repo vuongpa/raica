@@ -39,7 +39,12 @@ use crate::{
     undo::{keys_of, selection},
 };
 
-const PARSEABLE: &str = "SET LOCAL DateStyle = 'ISO'; SET LOCAL extra_float_digits = 1; ";
+const PARSEABLE: &str = "SET LOCAL DateStyle = 'ISO'; SET LOCAL IntervalStyle = 'postgres'; \
+    SET LOCAL extra_float_digits = 3; ";
+const SESSION_FORMATS: &str = "SET standard_conforming_strings = on; SET DateStyle = 'ISO'; \
+    SET IntervalStyle = 'postgres'; SET extra_float_digits = 3";
+const KEY_SETTINGS: &str =
+    "SELECT current_setting('client_encoding') || ' ' || current_setting('lc_monetary')";
 const READ_ONLY_DEFAULT: &str = "SET default_transaction_read_only = on";
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
@@ -177,7 +182,7 @@ impl Connector for PostgresConnector {
         let heard = Arc::new(Mutex::new(ServerMessages::default()));
         tokio::spawn(listen(connection, heard.clone()));
         client
-            .batch_execute("SET standard_conforming_strings = on")
+            .batch_execute(SESSION_FORMATS)
             .await
             .map_err(error::connection)?;
         let interrupter = Arc::new(PostgresInterrupter {
@@ -441,6 +446,7 @@ impl PostgresLink {
         formats: &str,
     ) -> Result<Outcome> {
         let nested = self.in_transaction().await?;
+        let formats = if nested { formats } else { PARSEABLE };
         let fetch = max_rows.saturating_add(1).min(i32::MAX as usize);
         let cursor = format!(
             "{formats}DECLARE raica_cursor NO SCROLL CURSOR FOR {statement}\n;FETCH FORWARD {fetch} FROM raica_cursor;CLOSE raica_cursor"
@@ -554,6 +560,15 @@ impl Link for PostgresLink {
         std::mem::take(&mut self.heard.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
+    async fn key_settings(&mut self) -> Result<String> {
+        let row = self
+            .client
+            .query_one(KEY_SETTINGS, &[])
+            .await
+            .map_err(|error| self.failure(error))?;
+        Ok(row.get(0))
+    }
+
     async fn run(&mut self, statement: &str) -> Result<u64> {
         match rows::read(&self.client, statement, Default::default(), 0)
             .await
@@ -578,7 +593,7 @@ impl Link for PostgresLink {
         } else {
             "SET LOCAL transaction_read_only = on"
         };
-        self.run(guard).await?;
+        self.run(&format!("{guard}; {PARSEABLE}")).await?;
         let result = self.pour(&statement[range], sink).await;
         if own_transaction {
             let _ = self.client.batch_execute("ROLLBACK").await;

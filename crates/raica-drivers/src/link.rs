@@ -79,6 +79,17 @@ pub(crate) trait Link: Send {
     async fn non_transactional(&mut self, _tables: &[TableRef]) -> Result<Option<String>> {
         Ok(None)
     }
+    async fn key_settings(&mut self) -> Result<String> {
+        Ok(String::new())
+    }
+    async fn refuse_inexact_keys(
+        &mut self,
+        _table: &TableRef,
+        _keys: &[ColumnValues],
+        _loaded_here: bool,
+    ) -> Result<()> {
+        Ok(())
+    }
     async fn read_page(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
         self.query(statement, max_rows).await
     }

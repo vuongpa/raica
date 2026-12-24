@@ -1,5 +1,5 @@
 use raica_domain::{
-    Cell, CsvImport, Engine, Error, Refusal, Result, RowChange, TableRef, UndoTable,
+    Cell, ColumnValues, CsvImport, Engine, Error, Refusal, Result, RowChange, TableRef, UndoTable,
     sql::change_statement,
 };
 
@@ -18,6 +18,7 @@ pub(crate) struct Batch {
     engine: Engine,
     steps: Vec<Step>,
     written: Vec<String>,
+    keys: Vec<ColumnValues>,
 }
 
 pub(crate) enum Job<'a> {
@@ -64,10 +65,12 @@ impl Batch {
             .map(|change| step(engine, table, change))
             .collect::<Result<_>>()?;
         let written = changes.iter().flat_map(written_columns).cloned().collect();
+        let keys = changes.iter().filter_map(key_of).cloned().collect();
         Ok(Self {
             engine,
             steps,
             written,
+            keys,
         })
     }
 
@@ -79,15 +82,28 @@ impl Batch {
         self.steps.iter().map(|step| &step.change)
     }
 
-    pub fn refuse_unwritable(&self, unwritable: &[String]) -> Result<()> {
-        match self
+    pub async fn admit(
+        &self,
+        link: &mut dyn Link,
+        table: &TableRef,
+        loaded: Option<Option<String>>,
+    ) -> Result<()> {
+        let unwritable = link.unwritable_columns(table).await?;
+        if let Some(column) = self
             .written
             .iter()
             .find(|column| unwritable.contains(column))
         {
-            Some(column) => Err(Error::Refused(Refusal::BitColumn(column.clone()))),
-            None => Ok(()),
+            return Err(Error::Refused(Refusal::BitColumn(column.clone())));
         }
+        let known = loaded.is_some();
+        if let Some(loaded) = loaded
+            && !self.keys.is_empty()
+            && loaded != Some(link.key_settings().await?)
+        {
+            return Err(Error::Refused(Refusal::SessionSettings));
+        }
+        link.refuse_inexact_keys(table, &self.keys, known).await
     }
 
     pub async fn write(
@@ -150,10 +166,25 @@ fn step(engine: Engine, table: &TableRef, change: &RowChange) -> Result<Step> {
             return Err(Error::Refused(Refusal::BinaryColumn(column.clone())));
         }
     }
+    for (column, cell) in key_of(change).into_iter().flatten() {
+        if cell
+            .as_text()
+            .is_some_and(|text| text.contains(char::REPLACEMENT_CHARACTER))
+        {
+            return Err(Error::Refused(Refusal::InexactKey(column.clone())));
+        }
+    }
     Ok(Step {
         change: change.clone(),
         statement: change_statement(engine, table, change),
     })
+}
+
+fn key_of(change: &RowChange) -> Option<&ColumnValues> {
+    match change {
+        RowChange::Update { key, .. } | RowChange::Delete { key } => Some(key),
+        RowChange::Insert { .. } => None,
+    }
 }
 
 fn written_columns(change: &RowChange) -> impl Iterator<Item = &String> {

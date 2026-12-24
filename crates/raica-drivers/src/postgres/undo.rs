@@ -11,7 +11,7 @@ pub(super) const EXACT: &str = "SAVEPOINT raica_exact; \
     SET LOCAL IntervalStyle = 'postgres'; \
     SET LOCAL TimeZone = 'UTC'; \
     SET LOCAL bytea_output = 'hex'; \
-    SET LOCAL extra_float_digits = 1";
+    SET LOCAL extra_float_digits = 3";
 pub(super) const INEXACT: &str = "ROLLBACK TO SAVEPOINT raica_exact; RELEASE SAVEPOINT raica_exact";
 
 const WRITTEN_BACK_EXACTLY: &[&str] = &[

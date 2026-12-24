@@ -71,6 +71,22 @@ pub(super) async fn bit_columns(
         .await
 }
 
+const TIMESTAMP_COLUMNS: &str = "
+SELECT column_name FROM information_schema.columns
+WHERE table_schema = ? AND table_name = ? AND data_type = 'timestamp'";
+
+pub(super) async fn timestamp_columns(
+    connection: &mut Conn,
+    table: &TableRef,
+) -> Result<Vec<String>, Error> {
+    connection
+        .exec(
+            TIMESTAMP_COLUMNS,
+            (table.schema.as_str(), table.name.as_str()),
+        )
+        .await
+}
+
 pub(super) async fn schemas(connection: &mut Conn) -> Result<Vec<String>, Error> {
     connection.query(SCHEMAS).await
 }

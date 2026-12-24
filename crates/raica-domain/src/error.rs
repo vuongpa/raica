@@ -75,6 +75,14 @@ pub enum Refusal {
     BitColumn(String),
     #[error("Column {0} holds binary data and cannot be edited from the grid yet")]
     BinaryColumn(String),
+    #[error(
+        "The value shown for key column {0} cannot name one row, edit this row with a SQL statement"
+    )]
+    InexactKey(String),
+    #[error(
+        "A session setting changes how keys are read. Set it back, reload the table and try again"
+    )]
+    SessionSettings,
     #[error("One change hit {0} rows instead of exactly 1, everything was rolled back")]
     AmbiguousChange(u64),
     #[error(

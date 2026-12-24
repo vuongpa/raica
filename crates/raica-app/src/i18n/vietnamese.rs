@@ -142,6 +142,10 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
             Refusal::BinaryColumn(column) => {
                 format!("Cột {column} là dữ liệu nhị phân, chưa sửa được từ lưới")
             }
+            Refusal::InexactKey(column) => format!(
+                "Giá trị đang hiện ở cột khoá {column} không chỉ đúng được một dòng, hãy sửa dòng này bằng câu lệnh SQL"
+            ),
+            Refusal::SessionSettings => "Một thiết lập phiên làm khoá bị đọc khác đi. Hãy đặt lại, tải lại bảng rồi thử lại".into(),
             Refusal::AmbiguousChange(rows) => format!(
                 "Một thay đổi đụng {} dòng thay vì đúng 1 dòng, đã hoàn tác toàn bộ",
                 self.number(*rows)

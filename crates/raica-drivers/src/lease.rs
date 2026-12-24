@@ -1,11 +1,12 @@
 use std::{
+    collections::HashMap,
     sync::{Mutex as StateMutex, PoisonError},
     time::Duration,
 };
 
 use raica_domain::{
-    CommitMode, Engine, Error, Outcome, Refusal, Result, ServerMessages, TransactionState,
-    Transport,
+    CommitMode, Engine, Error, Outcome, Refusal, Result, ServerMessages, TableRef,
+    TransactionState, Transport,
     sql::{Effect, effect_of, statements},
 };
 use tokio::{
@@ -36,6 +37,7 @@ pub(crate) struct Core {
     pub(crate) ledger: Ledger,
     schema: StateMutex<Option<String>>,
     current: StateMutex<Option<String>>,
+    loaded: StateMutex<HashMap<TableRef, Option<String>>>,
     transport: StateMutex<Option<Transport>>,
     link: Mutex<Slot>,
     pub(crate) cancellation: Cancellation,
@@ -58,6 +60,7 @@ impl Core {
             ledger,
             schema: StateMutex::new(None),
             current: StateMutex::new(None),
+            loaded: StateMutex::default(),
             transport: StateMutex::new(None),
             link: Mutex::new(None),
             cancellation: Cancellation::default(),
@@ -182,6 +185,20 @@ impl Core {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    pub fn remember_loaded(&self, table: &TableRef, settings: String, from_top: bool) {
+        let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+        let unchanged = from_top || loaded.get(table) == Some(&Some(settings.clone()));
+        loaded.insert(table.clone(), unchanged.then_some(settings));
+    }
+
+    pub fn loaded_under(&self, table: &TableRef) -> Option<Option<String>> {
+        self.loaded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(table)
+            .cloned()
     }
 
     fn set_current(&self, schema: Option<String>) {

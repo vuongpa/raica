@@ -122,11 +122,12 @@ impl ChangeSet {
         let key_of = |row: usize| -> ColumnValues {
             key_columns
                 .iter()
-                .filter_map(|name| {
+                .map(|name| {
                     let index = columns.iter().position(|column| &column.name == name)?;
                     Some((name.clone(), rows[row].get(index)?.clone()))
                 })
-                .collect()
+                .collect::<Option<_>>()
+                .unwrap_or_default()
         };
         let named = |index: usize, value: &Cell| (columns[index].name.clone(), value.clone());
 
@@ -209,6 +210,18 @@ mod tests {
                     values: vec![("id".into(), Cell::text("9"))]
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn a_key_the_grid_does_not_hold_in_full_names_no_row() {
+        let rows = rows();
+        let mut changes = ChangeSet::default();
+        changes.delete(rows.len(), 0);
+        let key = ["id".to_string(), "hidden".to_string()];
+        assert_eq!(
+            changes.row_changes(&columns(), &rows, &key),
+            vec![RowChange::Delete { key: Vec::new() }]
         );
     }
 

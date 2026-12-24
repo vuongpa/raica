@@ -12,7 +12,7 @@ use raica_domain::{
     Cell, Column, ColumnKind, ColumnValues, ConnectionProfile, Driver, Engine, Error, ErrorAt,
     NoUndo, Outcome, ReadLimits, Refusal, Result, ResultSet, Reversed, RowSink, SchemaObject,
     Session, TableRef, TableStructure, TableSummary, UndoColumn, UndoTable,
-    sql::{WriteTarget, quote_identifier, statements},
+    sql::{WriteTarget, qualified_name, quote_identifier, statements, text_literal},
 };
 use rusqlite::{
     Connection, ErrorCode, InterruptHandle, OpenFlags, Row, Statement,
@@ -171,6 +171,30 @@ impl Link for SqliteLink {
 
     async fn definition(&mut self, object: &SchemaObject) -> Result<Option<String>> {
         self.blocking(|connection| catalog::definition(connection, object))
+    }
+
+    async fn refuse_inexact_keys(
+        &mut self,
+        table: &TableRef,
+        keys: &[ColumnValues],
+        _loaded_here: bool,
+    ) -> Result<()> {
+        for key in keys {
+            let Some((column, _)) = key
+                .iter()
+                .find(|(_, cell)| cell.as_text().is_some_and(shows_a_number))
+            else {
+                continue;
+            };
+            let sql = shown_alike(table, key);
+            let alike = self.blocking(|connection| {
+                connection.query_row(&sql, [], |row| row.get::<_, i64>(0))
+            })?;
+            if alike > 1 {
+                return Err(Error::Refused(Refusal::InexactKey(column.clone())));
+            }
+        }
+        Ok(())
     }
 
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
@@ -479,11 +503,58 @@ fn stored_kind(value: ValueRef<'_>) -> ColumnKind {
     }
 }
 
+fn shows_a_number(shown: &str) -> bool {
+    matches!(shown, "9e999" | "-9e999")
+        || shown
+            .parse::<i64>()
+            .is_ok_and(|number| number.to_string() == shown)
+        || shown
+            .parse::<f64>()
+            .is_ok_and(|number| number.is_finite() && real_text(number) == shown)
+}
+
+fn shown_alike(table: &TableRef, key: &ColumnValues) -> String {
+    let matches: Vec<String> = key
+        .iter()
+        .map(|(column, cell)| {
+            let column = quote_identifier(Engine::Sqlite, column);
+            match cell.as_text() {
+                None => format!("{column} IS NULL"),
+                Some(shown) => {
+                    let text = text_literal(Engine::Sqlite, shown);
+                    if shows_a_number(shown) {
+                        format!(
+                            "({column} = {text} OR (typeof({column}) <> 'text' AND {column} = {shown}))"
+                        )
+                    } else {
+                        format!("{column} = {text}")
+                    }
+                }
+            }
+        })
+        .collect();
+    format!(
+        "SELECT COUNT(*) FROM {} WHERE {}",
+        qualified_name(Engine::Sqlite, table),
+        matches.join(" AND ")
+    )
+}
+
+fn real_text(number: f64) -> String {
+    if number == f64::INFINITY {
+        "9e999".into()
+    } else if number == f64::NEG_INFINITY {
+        "-9e999".into()
+    } else {
+        format!("{number:?}")
+    }
+}
+
 fn cell(value: ValueRef<'_>) -> Cell {
     match value {
         ValueRef::Null => Cell::Null,
         ValueRef::Integer(number) => Cell::text(number.to_string()),
-        ValueRef::Real(number) => Cell::text(format!("{number:?}")),
+        ValueRef::Real(number) => Cell::text(real_text(number)),
         ValueRef::Text(text) => Cell::text(String::from_utf8_lossy(text).into_owned()),
         ValueRef::Blob(bytes) => Cell::Binary(bytes.len()),
     }
