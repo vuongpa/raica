@@ -143,21 +143,23 @@ impl Strings for English {
     }
 
     fn delete_connection_closes(&self, tabs: u64, rows: u64, scripts: u64) -> String {
-        let mut text = format!("This also closes {}", self.counted(tabs, "tab", "tabs"));
-        let mut lost = Vec::new();
-        if rows > 0 {
-            lost.push(self.counted(rows, "unsaved row change", "unsaved row changes"));
+        let mut effects = Vec::new();
+        if tabs > 0 {
+            effects.push(format!("closes {}", self.counted(tabs, "tab", "tabs")));
         }
-        if scripts > 0 {
-            lost.push(format!(
-                "the SQL text of {}",
-                self.counted(scripts, "SQL tab", "SQL tabs")
+        if rows > 0 {
+            effects.push(format!(
+                "discards {}",
+                self.counted(rows, "unsaved row change", "unsaved row changes")
             ));
         }
-        if !lost.is_empty() {
-            text = format!("{text}, losing {}", lost.join(" and "));
+        if scripts > 0 {
+            effects.push(format!(
+                "deletes {}",
+                self.counted(scripts, "saved SQL script", "saved SQL scripts")
+            ));
         }
-        format!("{text}.")
+        format!("This also {}.", effects.join(", "))
     }
 
     fn quit_title(&self) -> &'static str {
@@ -935,6 +937,10 @@ impl Strings for English {
 
     fn last_row(&self) -> &'static str {
         "Fetch all and go to the last row"
+    }
+
+    fn last_loaded_row(&self) -> &'static str {
+        "Go to the last loaded row"
     }
 
     fn generate_sql(&self) -> &'static str {

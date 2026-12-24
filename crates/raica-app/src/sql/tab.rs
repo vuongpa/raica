@@ -1450,13 +1450,17 @@ impl SqlTab {
                     }),
             )
             .child(
-                button("result-last", IconName::ChevronsRight, strings.last_row())
-                    .disabled(rows.is_none())
-                    .on_click(move |_, _, cx| {
-                        if let Some(grid) = &last {
-                            grid.update(cx, |grid, cx| grid.select_last(cx));
-                        }
-                    }),
+                button(
+                    "result-last",
+                    IconName::ChevronsRight,
+                    strings.last_loaded_row(),
+                )
+                .disabled(rows.is_none())
+                .on_click(move |_, _, cx| {
+                    if let Some(grid) = &last {
+                        grid.update(cx, |grid, cx| grid.select_last(cx));
+                    }
+                }),
             )
             .child(
                 Button::new("result-export")

@@ -308,21 +308,23 @@ impl Strings for Vietnamese {
     }
 
     fn delete_connection_closes(&self, tabs: u64, rows: u64, scripts: u64) -> String {
-        let mut text = format!("Việc này cũng đóng {}", self.counted(tabs, "tab"));
-        let mut lost = Vec::new();
-        if rows > 0 {
-            lost.push(format!("{} chưa lưu", self.counted(rows, "dòng thay đổi")));
+        let mut effects = Vec::new();
+        if tabs > 0 {
+            effects.push(format!("đóng {}", self.counted(tabs, "tab")));
         }
-        if scripts > 0 {
-            lost.push(format!(
-                "nội dung SQL của {}",
-                self.counted(scripts, "tab SQL")
+        if rows > 0 {
+            effects.push(format!(
+                "bỏ {} chưa lưu",
+                self.counted(rows, "dòng thay đổi")
             ));
         }
-        if !lost.is_empty() {
-            text = format!("{text}, mất {}", lost.join(" và "));
+        if scripts > 0 {
+            effects.push(format!(
+                "xoá {}",
+                self.counted(scripts, "script SQL đã lưu")
+            ));
         }
-        format!("{text}.")
+        format!("Việc này cũng {}.", effects.join(", "))
     }
 
     fn quit_title(&self) -> &'static str {
@@ -1080,6 +1082,10 @@ impl Strings for Vietnamese {
 
     fn last_row(&self) -> &'static str {
         "Nạp hết và tới dòng cuối"
+    }
+
+    fn last_loaded_row(&self) -> &'static str {
+        "Tới dòng cuối đã tải"
     }
 
     fn generate_sql(&self) -> &'static str {

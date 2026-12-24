@@ -303,6 +303,7 @@ pub trait Strings: Sync {
     fn first_row(&self) -> &'static str;
     fn next_page(&self) -> &'static str;
     fn last_row(&self) -> &'static str;
+    fn last_loaded_row(&self) -> &'static str;
     fn generate_sql(&self) -> &'static str;
     fn go_to_referenced(&self) -> &'static str;
     fn go_to_referenced_new_tab(&self) -> &'static str;
@@ -535,5 +536,12 @@ mod tests {
         let vietnamese = strings(Language::Vietnamese);
         assert_eq!(vietnamese.compact_number(4_200), "4,2k");
         assert!(vietnamese.rows(100_000).starts_with("100.000 "));
+    }
+
+    #[test]
+    fn deleting_a_connection_names_only_what_is_lost() {
+        let message = strings(Language::English).delete_connection_closes(0, 0, 3);
+
+        assert_eq!(message, "This also deletes 3 saved SQL scripts.");
     }
 }
