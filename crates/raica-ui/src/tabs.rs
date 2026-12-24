@@ -300,16 +300,18 @@ fn render_tab(
 impl RenderOnce for TabStrip {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| {
-            (ScrollHandle::new(), None::<usize>)
+            (ScrollHandle::new(), None::<(Option<usize>, bool)>)
         });
         let (scroll, last) = state.read(cx).clone();
-        if last != self.selected {
+        let overflowing = scroll.max_offset().x > gpui::px(0.);
+        let shown = (self.selected, overflowing);
+        if last != Some(shown) {
             if let Some(selected) = self.selected {
                 scroll.scroll_to_item(selected);
             }
-            state.update(cx, |state, _| state.1 = self.selected);
+            state.update(cx, |state, _| state.1 = Some(shown));
+            window.request_animation_frame();
         }
-        let overflowing = scroll.max_offset().x > gpui::px(0.);
         let bar = Theme::of(cx).surface(Surface::TabBar);
         let labels = Labels::of(cx).clone();
         let titles: Vec<SharedString> = self.tabs.iter().map(|tab| tab.label.clone()).collect();
