@@ -1,5 +1,5 @@
 use super::{
-    calls::calls_any,
+    calls::{advances_mysql_sequence, calls_any},
     lex::{Kind, readings, tokens},
     split::statements,
 };
@@ -123,6 +123,7 @@ impl<'a> Analysis<'a> {
             "START" => write_if(!self.has("TRANSACTION") || self.lifts_read_only()),
             "SET" => write_if(
                 self.lifts_read_only()
+                    || advances_mysql_sequence(self.statement, self.engine)
                     || ["GLOBAL", "PERSIST", "PERSIST_ONLY", "PASSWORD"]
                         .iter()
                         .any(|word| self.has(word)),
@@ -157,7 +158,10 @@ impl<'a> Analysis<'a> {
     }
 
     fn query(&self, head: usize) -> Risk {
-        let called = write_if(calls_any(self.statement, self.engine, &MUTATING_FUNCTIONS));
+        let called = write_if(
+            calls_any(self.statement, self.engine, &MUTATING_FUNCTIONS)
+                || advances_mysql_sequence(self.statement, self.engine),
+        );
         (head..self.terms.len())
             .map(|index| self.risk_inside_query(index))
             .fold(called, Risk::max)

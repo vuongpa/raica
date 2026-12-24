@@ -51,3 +51,18 @@ pub(super) fn calls_any(statement: &str, engine: Engine, names: &[&str]) -> bool
             .iter()
             .any(|name| names.contains(&name.as_str()))
 }
+
+pub(super) fn takes_next_value(statement: &str, engine: Engine) -> bool {
+    tokens(statement, engine).windows(3).any(|three| {
+        three
+            .iter()
+            .zip(["NEXT", "VALUE", "FOR"])
+            .all(|(token, word)| statement[token.range.clone()].eq_ignore_ascii_case(word))
+    })
+}
+
+pub(super) fn advances_mysql_sequence(statement: &str, engine: Engine) -> bool {
+    engine == Engine::Mysql
+        && (takes_next_value(statement, engine)
+            || calls_any(statement, engine, &["NEXTVAL", "SETVAL"]))
+}

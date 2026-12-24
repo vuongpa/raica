@@ -12,7 +12,7 @@ These apply to a connection marked **Prod**, in its default mode, Safe run.
 |---|---|
 | A Prod connection starts in Safe run | `production_starts_in_safe_run`, `only_production_tries_writes_first_and_confirms_them` |
 | A statement classified as a write is refused by the driver unless it goes through Safe run | `postgres_tries_writes_before_committing_them`, `mysql_tries_writes_before_committing_them`, `sqlite_tries_writes_before_committing_them` |
-| Statements are told apart as reads, writes that can be rolled back, writes that cannot, and transaction control | `separates_what_a_rollback_can_undo_from_what_it_cannot`, `a_script_takes_one_route` |
+| Statements are told apart as reads, writes that can be rolled back, writes that cannot, and transaction control | `separates_what_a_rollback_can_undo_from_what_it_cannot`, `a_script_takes_one_route`, `a_statement_that_only_advances_a_sequence_offers_no_rollback` |
 | A function known to write or to outlive a rollback is seen also when its name is quoted or qualified | `a_function_that_writes_is_seen_however_its_name_is_written`, `a_lasting_function_is_seen_however_its_name_is_written`, `a_quoted_function_that_outlives_a_rollback_needs_confirming`, `enforces_read_only` |
 | Rollback and the timeout leave no change; Commit applies exactly what ran; a script with a failing statement leaves nothing | the three `*_tries_writes_before_committing_them` tests |
 | Edits made in the data grid go through Safe run too | the three `*_tries_writes_before_committing_them` tests |

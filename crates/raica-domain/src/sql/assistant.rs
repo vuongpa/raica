@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 use super::{
-    calls::{called_names, escaped_names},
+    calls::{called_names, escaped_names, takes_next_value},
     lex::{Kind, readings, tokens},
     risk::{Risk, risk_of},
 };
@@ -184,12 +184,7 @@ pub fn reaching_call(statement: &str, engine: Engine) -> Option<String> {
         if let Some(escaped) = escaped_names(reading, engine).first() {
             return Some(format!("U&{}", escaped.written));
         }
-        let sequence = written.windows(3).any(|three| {
-            three[0].1.eq_ignore_ascii_case("NEXT")
-                && three[1].1.eq_ignore_ascii_case("VALUE")
-                && three[2].1.eq_ignore_ascii_case("FOR")
-        });
-        if sequence {
+        if takes_next_value(reading, engine) {
             return Some("NEXT VALUE FOR".to_string());
         }
         let file = written.iter().find(|(kind, word)| {

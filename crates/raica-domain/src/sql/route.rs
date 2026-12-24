@@ -1,5 +1,5 @@
 use super::{
-    calls::calls_any,
+    calls::{advances_mysql_sequence, calls_any},
     effect::{Effect, read_as},
     hazard::Reader,
     lex::{Kind, readings, tokens},
@@ -44,6 +44,8 @@ const POSTGRES_LASTING_FUNCTIONS: [&str; 9] = [
     "LO_EXPORT",
     "DBLINK_EXEC",
 ];
+
+const MAY_ONLY_CALL: [&str; 5] = ["SELECT", "VALUES", "WITH", "TABLE", "EXPLAIN"];
 
 const MYSQL_REVERSIBLE: [&str; 8] = [
     "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH", "SELECT", "DO", "EXPLAIN",
@@ -113,10 +115,8 @@ fn reversible(statement: &str, words: &[String], engine: Engine) -> bool {
                 "COPY" => has("TO"),
                 _ => false,
             };
-            let lasting_call = matches!(head, "SELECT" | "VALUES")
-                && !["INSERT", "UPDATE", "DELETE", "INTO"]
-                    .iter()
-                    .any(|write| has(write))
+            let lasting_call = MAY_ONLY_CALL.contains(&head)
+                && !changes_data(words)
                 && calls_any(statement, engine, &POSTGRES_LASTING_FUNCTIONS);
             !(POSTGRES_OUTSIDE_TRANSACTIONS.contains(&head)
                 || server_wide
@@ -125,9 +125,29 @@ fn reversible(statement: &str, words: &[String], engine: Engine) -> bool {
         }
         Engine::Mysql => {
             let loads_rows = head == "LOAD" && matches!(word(1), "DATA" | "XML");
-            (MYSQL_REVERSIBLE.contains(&head) || loads_rows) && !has("OUTFILE") && !has("DUMPFILE")
+            let only_advances = (MAY_ONLY_CALL.contains(&head) || head == "DO")
+                && !changes_data(words)
+                && advances_mysql_sequence(statement, engine);
+            (MYSQL_REVERSIBLE.contains(&head) || loads_rows)
+                && !only_advances
+                && !has("OUTFILE")
+                && !has("DUMPFILE")
         }
     }
+}
+
+fn changes_data(words: &[String]) -> bool {
+    words
+        .iter()
+        .enumerate()
+        .any(|(index, word)| match word.as_str() {
+            "INSERT" | "DELETE" | "INTO" | "MERGE" | "CREATE" => true,
+            "UPDATE" => !matches!(
+                index.checked_sub(1).map(|before| words[before].as_str()),
+                Some("FOR" | "KEY")
+            ),
+            _ => false,
+        })
 }
 
 pub fn route<'a>(scripts: impl IntoIterator<Item = &'a str>, engine: Engine) -> Route {
@@ -361,6 +381,63 @@ mod tests {
             &["set autocommit = 1", "start transaction", "xa start 'x'"],
         );
         check(Engine::Postgres, Read, &["select 1", "rollback", "show x"]);
+    }
+
+    #[test]
+    fn a_statement_that_only_advances_a_sequence_offers_no_rollback() {
+        check(
+            Engine::Postgres,
+            Safety::Irreversible,
+            &[
+                "with a as (select nextval('s')) select * from a",
+                "explain analyze select setval('s', 1)",
+                "select nextval('s') from t for update",
+                "select nextval('s') from t for no key update",
+            ],
+        );
+        check(
+            Engine::Postgres,
+            Safety::Reversible,
+            &[
+                "with a as (select nextval('s')) insert into t select * from a",
+                "with a as (select nextval('s')) update t set b = 1",
+                "explain analyze delete from t where id = nextval('s')",
+                "explain analyze create table u as select nextval('s')",
+            ],
+        );
+        check(
+            Engine::Mysql,
+            Safety::Irreversible,
+            &[
+                "select nextval(s)",
+                "select setval(s, 10)",
+                "select next value for s",
+                "select /*M! next value for s */ 1",
+                "with a as (select nextval(s)) select * from a",
+                "do nextval(s)",
+                "set @a = nextval(s)",
+                "set @a = next value for s",
+            ],
+        );
+        check(
+            Engine::Mysql,
+            Safety::Reversible,
+            &[
+                "insert into t values (next value for s)",
+                "update t set a = nextval(s) where id = 1",
+                "do sleep(1)",
+            ],
+        );
+        check(
+            Engine::Mysql,
+            Safety::Read,
+            &[
+                "select previous value for s",
+                "select lastval(s)",
+                "select next, value from t",
+                "select 'next value for s'",
+            ],
+        );
     }
 
     #[test]
