@@ -4,7 +4,7 @@
 
 A native database client for Linux and macOS that makes it hard to wreck production.
 
-Raica connects to PostgreSQL, MySQL, MariaDB, and SQLite. It is written in Rust, it is open source, and it has no account and no telemetry.
+Raica connects to PostgreSQL, MySQL, MariaDB, and SQLite. It is written in Rust and has no telemetry. The free part is [open source](#license) and needs no account. Schema compare, data compare, and slow queries are [Pro](docs/guide/pro.md): their source is available but not open source, and they are free during the beta.
 
 [Website](https://vuongpa.github.io/raica/) · [Download](#download) · [Documentation](docs/guide/README.md) · [Tài liệu tiếng Việt](docs/guide/vi/README.md)
 
@@ -31,7 +31,7 @@ Linux needs glibc 2.35 or newer, which means Ubuntu 22.04 or later. **The macOS 
 ## What is different
 
 - **Safe run.** See what a write does before you commit it. No answer in 30 seconds means rollback.
-- **Undo.** Take back a committed `UPDATE` or `DELETE` for 7 days, without overwriting what others changed since.
+- **Undo.** Take back a committed `UPDATE`, `DELETE`, or data grid save for 7 days, without overwriting what others changed since.
 - **Production looks like production.** Each connection has a type. Destructive statements name what they would destroy.
 - **Promises you can check.** [What Raica promises](docs/safety.md) names the test behind each one, marks the ones checked by hand, and says what Raica cannot stop.
 
@@ -46,7 +46,8 @@ Select the image to watch an `UPDATE` being committed and undone. The data in th
 | Production safety | Safe run, undo from history, confirmation for `DROP`, `TRUNCATE`, and `DELETE` or `UPDATE` without `WHERE`, read-only connections |
 | Connecting | TLS with certificate checks, SSH tunnels through your `ssh`, passwords in the system keyring, connection URLs, import from DBeaver or `.pgpass` |
 | SQL editor | Completion with joins from foreign keys, `*` expansion, find and replace, query plans as a tree, saved scripts, history |
-| Data | Edit in the grid, filter, sort, find, follow foreign keys, export to CSV or JSON |
+| Data | Edit in the grid, filter, sort, find, follow foreign keys, import CSV, export to CSV or JSON |
+| Compare and analyze (Pro) | Schema compare and data compare that open a script for you to run, slow queries from the server |
 | Object tree | Tables, views, functions, sequences, triggers, types, find a table by name |
 | Interface | English or Vietnamese, light, dark, or system theme, keyboard shortcuts |
 
@@ -56,6 +57,7 @@ Select the image to watch an `UPDATE` being committed and undone. The data in th
 - [Connect to a database](docs/guide/connect.md)
 - [Safe run and undo](docs/guide/safe-run.md)
 - [Daily work](docs/guide/daily-work.md)
+- [Compare and analyze (Pro)](docs/guide/pro.md)
 - [Keyboard shortcuts](docs/guide/shortcuts.md)
 - [Privacy and safety](docs/guide/privacy.md)
 - [Troubleshooting and FAQ](docs/guide/troubleshooting.md)
@@ -76,7 +78,16 @@ There is no Windows version.
 
 ## License
 
-Raica is licensed under [Apache 2.0](LICENSE). Bundled assets keep their own licenses:
+Raica has two licenses.
+
+| Part | License |
+|---|---|
+| Everything except the Pro features | [Apache 2.0](LICENSE), open source |
+| Pro features, in [`crates/raica-app/src/pro`](crates/raica-app/src/pro) | [Elastic License 2.0](crates/raica-app/src/pro/LICENSE), source-available, not open source |
+
+Pro is free during the beta. Later versions will need a paid account for it. The price and the date are not decided, and they will be written in the release notes before anything changes.
+
+Bundled assets keep their own licenses:
 
 | Asset | License |
 |---|---|

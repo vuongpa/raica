@@ -3,8 +3,8 @@ mod support;
 use std::{sync::Arc, thread, time::Duration};
 
 use raica_domain::{
-    ConnectionId, ConnectionProfile, Engine, Failure, KEPT_MESSAGES, SafeRun, ServerMessages,
-    Session, Severity, Work,
+    Cell, CommitMode, ConnectionId, ConnectionProfile, Engine, Failure, KEPT_MESSAGES,
+    Reversibility, RowChange, SafeRun, ServerMessages, Session, Severity, TableRef, Work,
 };
 use support::*;
 
@@ -236,4 +236,180 @@ fn mysql_safe_run_keeps_warnings_with_their_statement() {
     exec(&session, &format!("drop table {table}"));
     assert_eq!(counts, [1, 0]);
     assert_eq!(first, "1062");
+}
+
+fn auto_commit(engine: Engine) -> Arc<dyn Session> {
+    let session = session(engine);
+    block_on(session.set_commit_mode(CommitMode::Auto)).unwrap();
+    session
+}
+
+fn save(
+    session: &Arc<dyn Session>,
+    engine: Engine,
+    table: &str,
+    changes: Vec<RowChange>,
+) -> std::result::Result<Arc<dyn SafeRun>, Failure> {
+    let schema = match engine {
+        Engine::Postgres => "public",
+        _ => "raica",
+    };
+    let work = Work::Changes {
+        table: TableRef {
+            schema: schema.into(),
+            name: table.into(),
+        },
+        changes,
+    };
+    block_on(session.safe_run_reporting(None, work, 100, HOLD))
+}
+
+fn cells(pairs: &[(&str, &str)]) -> Vec<(String, Cell)> {
+    pairs
+        .iter()
+        .map(|(column, value)| (column.to_string(), Cell::text(*value)))
+        .collect()
+}
+
+fn rename(id: &str, column: &str, value: &str) -> RowChange {
+    RowChange::Update {
+        key: cells(&[("id", id)]),
+        values: cells(&[(column, value)]),
+    }
+}
+
+fn heard_by(run: &Arc<dyn SafeRun>) -> Vec<(Severity, &str)> {
+    texts_of(&run.report().executions[0].messages)
+}
+
+fn decided(run: Arc<dyn SafeRun>, commit: bool) {
+    run.decide(commit);
+    block_on(run.verdict()).unwrap();
+}
+
+#[test]
+fn postgres_grid_save_and_its_undo_keep_the_notices_of_their_writes() {
+    let session = auto_commit(Engine::Postgres);
+    let (table, check) = (name(), name());
+    exec(
+        &session,
+        &format!(
+            "create function {check}(value text) returns bool language plpgsql as \
+             $$ begin if value = 'bad' then raise notice 'refusing'; raise exception 'no'; \
+             end if; raise notice 'checked %', value; return true; end $$"
+        ),
+    );
+    exec(
+        &session,
+        &format!("create table {table} (id int primary key, word text check ({check}(word)))"),
+    );
+    exec(&session, &format!("insert into {table} values (1, 'a')"));
+
+    let run = save(
+        &session,
+        Engine::Postgres,
+        &table,
+        vec![rename("1", "word", "b")],
+    )
+    .map_err(|failure| failure.error)
+    .unwrap();
+    assert_eq!(heard_by(&run), [(Severity::Notice, "checked b")]);
+    let Reversibility::Ready(capture) = run.report().undo.clone() else {
+        panic!("{:?}", run.report().undo);
+    };
+    decided(run, true);
+
+    let undo = block_on(session.safe_run_reporting(None, Work::Undo(capture), 0, HOLD))
+        .map_err(|failure| failure.error)
+        .unwrap();
+    assert_eq!(heard_by(&undo), [(Severity::Notice, "checked a")]);
+    decided(undo, false);
+
+    let failure = save(
+        &session,
+        Engine::Postgres,
+        &table,
+        vec![rename("1", "word", "bad")],
+    )
+    .err()
+    .unwrap();
+    assert_eq!(
+        texts_of(&failure.messages),
+        [(Severity::Notice, "refusing")]
+    );
+
+    block_on(session.apply(
+        &TableRef {
+            schema: "public".into(),
+            name: table.clone(),
+        },
+        &[rename("1", "word", "c")],
+    ))
+    .unwrap();
+    let run = save(
+        &session,
+        Engine::Postgres,
+        &table,
+        vec![rename("1", "word", "d")],
+    )
+    .map_err(|failure| failure.error)
+    .unwrap();
+    assert_eq!(heard_by(&run), [(Severity::Notice, "checked d")]);
+    decided(run, false);
+
+    exec(&session, &format!("drop table {table}"));
+    exec(&session, &format!("drop function {check}(text)"));
+}
+
+#[test]
+fn mysql_grid_save_keeps_warnings_and_still_counts_its_rows() {
+    let session = auto_commit(Engine::Mysql);
+    let table = name();
+    exec(
+        &session,
+        &format!("create table {table} (id int auto_increment primary key, n decimal(10,1))"),
+    );
+    exec(
+        &session,
+        &format!("insert into {table} (n) values (1), (2)"),
+    );
+
+    let changes = vec![
+        rename("1", "n", "1.25"),
+        rename("2", "n", "2.25"),
+        RowChange::Insert {
+            values: cells(&[("n", "3.25")]),
+        },
+    ];
+    let run = save(&session, Engine::Mysql, &table, changes)
+        .map_err(|failure| failure.error)
+        .unwrap();
+    let codes: Vec<&str> = run.report().executions[0]
+        .messages
+        .kept
+        .iter()
+        .map(|message| message.code.as_str())
+        .collect();
+    assert_eq!(codes, ["1265", "1265", "1265"]);
+    assert_eq!(run.report().executions[0].messages.dropped, 0);
+    let Reversibility::Ready(capture) = run.report().undo.clone() else {
+        panic!("{:?}", run.report().undo);
+    };
+    assert_eq!(capture.rows.len(), 3);
+    decided(run, false);
+
+    let many = (0..300)
+        .map(|_| RowChange::Insert {
+            values: cells(&[("n", "4.25")]),
+        })
+        .collect();
+    let run = save(&session, Engine::Mysql, &table, many)
+        .map_err(|failure| failure.error)
+        .unwrap();
+    let messages = &run.report().executions[0].messages;
+    assert_eq!(messages.kept.len(), KEPT_MESSAGES);
+    assert_eq!(messages.dropped, 300 - KEPT_MESSAGES as u64);
+    decided(run, false);
+
+    exec(&session, &format!("drop table {table}"));
 }

@@ -33,6 +33,7 @@ pub enum HubEvent {
     Connected(SessionKey),
     Failed(SessionKey),
     PasswordNeeded(ConnectionId),
+    RowsRestored(SessionKey),
 }
 
 #[derive(Clone, Debug)]
@@ -148,6 +149,16 @@ impl ConnectionHub {
 
     pub fn session_state(&self, key: &SessionKey) -> Option<SessionState> {
         self.opened(key).map(|session| session.state())
+    }
+
+    pub fn is_read_only(&self, key: &SessionKey) -> bool {
+        self.session_state(key).map_or_else(
+            || {
+                self.profile(key.connection)
+                    .is_some_and(|profile| profile.read_only)
+            },
+            |state| state.read_only,
+        )
     }
 
     pub fn commit_mode(&self, key: &SessionKey) -> CommitMode {

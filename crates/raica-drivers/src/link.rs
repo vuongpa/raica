@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use raica_domain::{
-    Engine, Impact, NoUndo, Outcome, Result, Reversed, RowSink, SchemaObject, ServerMessages,
-    TableRef, TableStructure, TableSummary, Transport, Uncounted, UndoColumn, UndoTable,
-    sql::WriteTarget,
+    ColumnValues, Engine, Impact, NoUndo, Outcome, Result, Reversed, RowSink, SchemaObject,
+    ServerMessages, TableRef, TableStructure, TableSummary, Transport, Uncounted, UndoColumn,
+    UndoTable, sql::WriteTarget,
 };
 
 use crate::read_only::Answer;
@@ -79,6 +79,15 @@ pub(crate) trait Link: Send {
     async fn non_transactional(&mut self, _tables: &[TableRef]) -> Result<Option<String>> {
         Ok(None)
     }
+    async fn read_page(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
+        self.query(statement, max_rows).await
+    }
+    async fn begin_import(&mut self) -> Result<()> {
+        Ok(())
+    }
+    async fn end_import(&mut self) -> Result<()> {
+        Ok(())
+    }
     async fn begin_safe_run(&mut self) -> Result<()>;
     async fn count_safe_run(&mut self, ran: &[Ran]) -> Result<Counted>;
     async fn roll_back_safe_run(&mut self) -> Result<bool> {
@@ -101,6 +110,27 @@ pub(crate) trait Link: Send {
         condition: Option<&str>,
         limit: usize,
     ) -> Result<Vec<Vec<String>>>;
+    async fn rows_for(
+        &mut self,
+        table: &UndoTable,
+        reversed: Reversed,
+        conditions: &[String],
+    ) -> Result<Vec<Option<Vec<String>>>> {
+        let mut found = Vec::with_capacity(conditions.len());
+        for condition in conditions {
+            let mut rows = self
+                .matching_rows(table, reversed, Some(condition), 2)
+                .await?;
+            found.push(rows.pop().filter(|_| rows.is_empty()));
+        }
+        Ok(found)
+    }
+    async fn insert_row(
+        &mut self,
+        statement: &str,
+        table: &UndoTable,
+        values: &ColumnValues,
+    ) -> Result<Option<Vec<String>>>;
     async fn unfaithful_column(
         &mut self,
         _table: &UndoTable,

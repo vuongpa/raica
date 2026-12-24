@@ -1,5 +1,6 @@
 mod catalog;
 mod change;
+mod csv;
 mod error;
 mod export;
 mod import;
@@ -18,6 +19,7 @@ mod url;
 
 pub use catalog::*;
 pub use change::*;
+pub use csv::*;
 pub use error::*;
 pub use export::*;
 pub use import::*;

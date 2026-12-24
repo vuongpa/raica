@@ -6,8 +6,9 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    Capture, Engine, Error, Execution, Failure, NoUndo, Outcome, Refusal, Result, Reversibility,
-    RunReport, SafeRun, ServerMessages, TableRef, TransactionState, Verdict, Work,
+    Capture, CsvImport, Engine, Error, Execution, Failure, NoUndo, Outcome, Refusal, Result,
+    Reversibility, RowChange, RunReport, SafeRun, ServerMessages, TableRef, TransactionState,
+    Verdict, Work,
     sql::{Effect, Safety, safety_of, write_targets},
 };
 use tokio::{
@@ -17,6 +18,7 @@ use tokio::{
 
 use crate::{
     changes::{Batch, total},
+    import,
     lease::{Core, Lease, Part, parts, rows_of},
     link::{LinkTransaction, Ran},
     runtime::runtime,
@@ -29,6 +31,7 @@ pub(crate) enum Plan {
     Script(Vec<Vec<Part>>),
     Changes { table: TableRef, batch: Batch },
     Undo(Arc<Capture>),
+    Import(CsvImport),
 }
 
 impl Plan {
@@ -53,6 +56,7 @@ impl Plan {
                 Ok(Plan::Changes { table, batch })
             }
             Work::Undo(capture) => Ok(Plan::Undo(capture)),
+            Work::Import(import) => Ok(Plan::Import(import)),
         }
     }
 
@@ -66,13 +70,14 @@ impl Plan {
                 .collect(),
             Plan::Changes { table, .. } => vec![table.clone()],
             Plan::Undo(capture) => vec![capture.target.table.clone()],
+            Plan::Import(import) => vec![import.table.clone()],
         }
     }
 
     pub fn scripts(&self) -> impl Iterator<Item = &Part> {
         match self {
             Plan::Script(scripts) => scripts.as_slice(),
-            Plan::Changes { .. } | Plan::Undo(_) => &[],
+            Plan::Changes { .. } | Plan::Undo(_) | Plan::Import(_) => &[],
         }
         .iter()
         .flatten()
@@ -187,14 +192,22 @@ async fn rehearse(
         let unwritable = lease.link()?.unwritable_columns(table).await?;
         batch.refuse_unwritable(&unwritable)?;
     }
+    if let Plan::Import(import) = &request.plan {
+        let unwritable = lease.link()?.unwritable_columns(&import.table).await?;
+        import::refuse_unwritable(import, &unwritable)?;
+    }
     let backend = lease.link()?.backend().await?;
     if let Err(error) = lease.link()?.begin_safe_run().await {
         abandon(lease).await;
         return Err(error);
     }
+    lease.link()?.take_messages();
     match attempt(lease, request, heard).await {
         Ok(report) => Ok((report, backend)),
         Err(error) => {
+            if let Ok(link) = lease.link() {
+                heard.append(link.take_messages());
+            }
             abandon(lease).await;
             Err(error)
         }
@@ -210,6 +223,7 @@ async fn attempt(
     let mut executions = Vec::new();
     let mut ran = Vec::new();
     let mut prepared = undo::Prepared::Nothing;
+    let mut new_keys = Vec::new();
     let mut restoration = None;
     match &request.plan {
         Plan::Script(scripts) => {
@@ -238,11 +252,17 @@ async fn attempt(
                 });
             }
         }
-        Plan::Changes { batch, .. } => {
-            prepared = undo::Prepared::Refused(NoUndo::GridChange);
+        Plan::Changes { table, batch } => {
+            let changes: Vec<&RowChange> = batch.changes().collect();
+            prepared = undo::prepare_changes(lease, table, &changes).await?;
+            let named = match &prepared {
+                undo::Prepared::Read(before) => Some(&before.table),
+                _ => None,
+            };
             let started = Instant::now();
             let (link, running) = lease.link_and_running()?;
-            ran = batch.write(link, running).await?;
+            let written = batch.write(link, running, named).await?;
+            (ran, new_keys) = (written.ran, written.new_keys);
             executions.push(Execution {
                 outcome: Outcome::Affected(total(&ran)),
                 elapsed: started.elapsed(),
@@ -264,11 +284,33 @@ async fn attempt(
             });
             restoration = Some(restored);
         }
+        Plan::Import(import) => {
+            prepared = undo::Prepared::Refused(NoUndo::Import);
+            let started = Instant::now();
+            let (link, running) = lease.link_and_running()?;
+            let rows = import::write(link, running, engine, import).await?;
+            still_inside(lease).await?;
+            ran.push(Ran {
+                statement: import::head(engine, import),
+                affected: rows,
+            });
+            executions.push(Execution {
+                outcome: Outcome::Affected(rows),
+                elapsed: started.elapsed(),
+                switched: None,
+                messages: ServerMessages::default(),
+            });
+        }
+    }
+    if !matches!(request.plan, Plan::Script(_))
+        && let Some(written) = executions.last_mut()
+    {
+        written.messages = lease.link()?.take_messages();
     }
     let counted = lease.link()?.count_safe_run(&ran).await?;
     let undo = match restoration {
         Some(restored) => {
-            undo::wrote_only_these(&counted, ran.len())?;
+            undo::wrote_only_these(&counted, &restored.capture)?;
             Reversibility::Restores {
                 restored: Arc::new(restored.capture),
                 statements: ran.iter().map(|ran| ran.statement.clone()).collect(),
@@ -277,7 +319,7 @@ async fn attempt(
         }
         None => {
             let affected = ran.iter().map(|ran| ran.affected).sum();
-            undo::conclude(lease, prepared, affected, &counted).await?
+            undo::conclude(lease, prepared, affected, new_keys, &counted).await?
         }
     };
     lease.running().pause();

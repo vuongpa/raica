@@ -79,13 +79,18 @@ Thứ tự ưu tiên vẫn như 0.3: không mất hoặc sai dữ liệu, rồi 
 
 ### F9. Settings
 
-- Mở bằng `Ctrl+,` (macOS `Cmd+,`) và nút bánh răng trên thanh tiêu đề. Một hộp có các mục bên trái, đổi là thấy ngay, có "Khôi phục mặc định". Lưu cùng workspace; file cũ không có mục này vẫn đọc được. Giá trị mặc định đúng bằng giao diện hiện tại.
-- Giao diện: chủ đề (Theo hệ thống, Sáng, Tối), ngôn ngữ, màu nhấn (vài màu có sẵn), mật độ (Gọn, Thoáng), phông chữ giao diện và cỡ (11 đến 16).
-- Trình soạn SQL: phông chữ code và cỡ (11 đến 20), độ rộng tab, tự xuống dòng, kiểu chữ từ khoá khi định dạng (HOA, thường, giữ nguyên).
-- Lưới dữ liệu: số dòng mỗi lần nạp (100, 200, 500, 1.000), kẻ sọc dòng, chữ hiện cho NULL.
+- Mở bằng `Ctrl+,` (macOS `Cmd+,`) và nút bánh răng trên thanh tiêu đề. Một hộp có các mục bên trái, đổi là thấy ngay, có "Khôi phục mặc định" cho từng mục và cho tất cả. Lưu cùng workspace; file cũ không có mục này vẫn đọc được.
+
+Cỡ chữ mặc định mới: chữ giao diện (menu, thanh công cụ, tab, cây, hộp thoại, nút) **13**; lưới dữ liệu và trình soạn SQL **12**, dòng sát như hiện nay. Chỉ chỗ nhiều dữ liệu mới dùng chữ nhỏ. Chiều cao dòng, nút, ô nhập và icon đi theo cỡ chữ của vùng đó.
+
+- Giao diện: chủ đề (Theo hệ thống, Sáng, Tối), ngôn ngữ, màu nhấn (vài màu có sẵn), phông chữ, cỡ chữ (11 đến 18), mật độ (Gọn, Thoáng), bo góc (0, 2, 4).
+- Cây đối tượng: cỡ chữ riêng (11 đến 18), bên trái hay bên phải, hiện số dòng ước lượng.
+- Trình soạn SQL: phông chữ code, cỡ (10 đến 22), giãn dòng (Sát, Vừa, Thoáng), độ rộng tab, tự xuống dòng, hiện số dòng, gợi ý khi gõ, kiểu chữ từ khoá khi định dạng (HOA, thường, giữ nguyên).
+- Lưới dữ liệu: phông chữ (giao diện hoặc code), cỡ (10 đến 18), mật độ dòng, kẻ sọc dòng, đường kẻ (cả hai, chỉ ngang, không), chữ hiện cho NULL, số dòng mỗi lần nạp (100, 200, 500, 1.000).
+- Cửa sổ: hiện thanh trạng thái, mở lại tab lần trước.
 - Không cho chỉnh: màu của Production, thời gian chờ của Safe run, việc hỏi trước lệnh phá huỷ. Đó là lời hứa an toàn, không phải sở thích.
 - Miễn phí toàn bộ.
-- Chấp nhận: ở cỡ chữ lớn nhất và mật độ Thoáng, không chữ nào bị cắt ở lưới, cây, tab, menu, hộp thoại, với cả tiếng Việt, ở cửa sổ 960x600.
+- Chấp nhận: ở cỡ chữ lớn nhất và mật độ Thoáng, không chữ nào bị cắt ở lưới, cây, tab, menu, hộp thoại, với cả tiếng Việt, ở cửa sổ 960x600. Mỗi thiết lập đổi đúng thứ nó nói và còn nguyên sau khi mở lại app.
 
 ## Pro
 

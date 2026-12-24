@@ -11,9 +11,10 @@ use mysql_async::{
     prelude::Queryable,
 };
 use raica_domain::{
-    ConnectionProfile, Driver, Engine, Error, ErrorAt, KEPT_MESSAGES, NoUndo, Outcome, ReadLimits,
-    Result, ResultSet, Reversed, RowSink, SchemaObject, ServerMessage, ServerMessages, Session,
-    Severity, SslMode, TableRef, TableStructure, TableSummary, Transport, UndoColumn, UndoTable,
+    ColumnValues, ConnectionProfile, Driver, Engine, Error, ErrorAt, KEPT_MESSAGES, NoUndo,
+    Outcome, ReadLimits, Result, ResultSet, Reversed, RowSink, SchemaObject, ServerMessage,
+    ServerMessages, Session, Severity, SslMode, TableRef, TableStructure, TableSummary, Transport,
+    UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, quote_identifier, risk_of, statements, text_literal},
 };
 
@@ -23,9 +24,12 @@ use crate::{
     session::ManagedSession,
     tls,
     tunnel::{self, Forward},
-    undo::selection,
+    undo::{keys_of, selection},
 };
 
+const IMPORT_MODE: &str = "SET SESSION sql_mode = CONCAT_WS(',', \
+    NULLIF(REPLACE(@@SESSION.sql_mode, 'NO_BACKSLASH_ESCAPES', ''), ''), \
+    'STRICT_ALL_TABLES', 'NO_AUTO_VALUE_ON_ZERO')";
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
 const READ_ONLY_VIOLATION: u16 = 1792;
 const PARSE_ERROR: u16 = 1064;
@@ -218,6 +222,7 @@ impl Connector for MysqlConnector {
             broken: false,
             limits_before: None,
             inexact: None,
+            mode_before_import: None,
             heard: ServerMessages::default(),
         });
         Ok(Opened {
@@ -269,6 +274,7 @@ struct MysqlLink {
     broken: bool,
     limits_before: Option<(u64, u64, u64)>,
     inexact: Option<(String, String)>,
+    mode_before_import: Option<String>,
     heard: ServerMessages,
 }
 
@@ -300,6 +306,7 @@ impl MysqlLink {
             None => None,
         };
         let counted = u64::from(self.connection.get_warnings());
+        let heard_before = self.heard.kept.len() as u64 + self.heard.dropped;
         let asked = format!("SHOW WARNINGS LIMIT {}", KEPT_MESSAGES + 1);
         let Ok(mut found) = self
             .connection
@@ -327,9 +334,18 @@ impl MysqlLink {
             });
         }
         if failure.is_none() {
-            let shown = self.heard.kept.len() as u64 + self.heard.dropped;
+            let shown = self.heard.kept.len() as u64 + self.heard.dropped - heard_before;
             self.heard.dropped += counted.saturating_sub(shown);
         }
+    }
+
+    async fn change(&mut self, statement: &str) -> Result<(u64, Option<u64>)> {
+        let done = self.connection.query_drop(statement).await;
+        let affected = self.connection.affected_rows();
+        let generated = self.connection.last_insert_id();
+        self.listen(done.as_ref().err()).await;
+        done.map_err(|error| self.failure(error))?;
+        Ok((affected, generated))
     }
 
     async fn read(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
@@ -437,8 +453,7 @@ impl Link for MysqlLink {
     }
 
     async fn run(&mut self, statement: &str) -> Result<u64> {
-        self.command(statement).await?;
-        Ok(self.connection.affected_rows())
+        Ok(self.change(statement).await?.0)
     }
 
     async fn unwritable_columns(&mut self, table: &TableRef) -> Result<Vec<String>> {
@@ -509,6 +524,24 @@ impl Link for MysqlLink {
         rolled_back
     }
 
+    async fn begin_import(&mut self) -> Result<()> {
+        self.mode_before_import = self
+            .connection
+            .query_first("SELECT @@SESSION.sql_mode")
+            .await
+            .map_err(|error| self.failure(error))?;
+        self.command(IMPORT_MODE).await
+    }
+
+    async fn end_import(&mut self) -> Result<()> {
+        let Some(mode) = self.mode_before_import.take() else {
+            return Ok(());
+        };
+        let mode = text_literal(Engine::Mysql, &mode);
+        self.command(&format!("SET SESSION sql_mode = {mode}"))
+            .await
+    }
+
     async fn begin_safe_run(&mut self) -> Result<()> {
         self.limits_before = self
             .connection
@@ -574,6 +607,63 @@ impl Link for MysqlLink {
             selection(Engine::Mysql, table)
         );
         self.exact_rows(&sql, &table.columns).await
+    }
+
+    async fn insert_row(
+        &mut self,
+        statement: &str,
+        table: &UndoTable,
+        values: &ColumnValues,
+    ) -> Result<Option<Vec<String>>> {
+        let keys = keys_of(table);
+        let numbered = undo::numbered_column(&mut self.connection, &table.table)
+            .await
+            .map_err(|error| self.failure(error))?;
+        let typed = |name: &str| {
+            let (_, cell) = values.iter().find(|(column, _)| column == name)?;
+            cell.as_text()
+                .map(|value| text_literal(Engine::Mysql, value))
+        };
+        let selection = selection(Engine::Mysql, &keys);
+        let matching = |terms: &Vec<(String, String)>| {
+            let condition = terms
+                .iter()
+                .map(|(column, value)| {
+                    format!("{} = {value}", quote_identifier(Engine::Mysql, column))
+                })
+                .collect::<Vec<_>>()
+                .join(" AND ");
+            format!("{selection} WHERE {condition} FOR UPDATE")
+        };
+        let all_typed: Option<Vec<(String, String)>> = keys
+            .columns
+            .iter()
+            .map(|column| Some((column.name.clone(), typed(&column.name)?)))
+            .collect();
+        let taken = match &all_typed {
+            Some(terms) => !self
+                .exact_rows(&matching(terms), &keys.columns)
+                .await?
+                .is_empty(),
+            None => false,
+        };
+        let (_, generated) = self.change(statement).await?;
+        let named: Option<Vec<(String, String)>> = keys
+            .columns
+            .iter()
+            .map(|column| {
+                let value = match generated {
+                    Some(number) if numbered.as_ref() == Some(&column.name) => number.to_string(),
+                    _ => typed(&column.name)?,
+                };
+                Some((column.name.clone(), value))
+            })
+            .collect();
+        let Some(named) = named.filter(|_| generated.is_some() || !taken) else {
+            return Ok(None);
+        };
+        let mut rows = self.exact_rows(&matching(&named), &keys.columns).await?;
+        Ok(rows.pop().filter(|_| rows.is_empty()))
     }
 
     async fn unfaithful_column(

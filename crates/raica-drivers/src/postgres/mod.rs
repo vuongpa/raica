@@ -17,10 +17,10 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    ConnectionProfile, Driver, Engine, Error, Impact, NoUndo, Outcome, ReadLimits, Refusal, Result,
-    ResultSet, Reversed, RowEffect, RowSink, SchemaObject, ServerMessage, ServerMessages, Session,
-    Severity, SslMode, TableRef, TableStructure, TableSummary, Transport, Uncounted, UndoColumn,
-    UndoTable,
+    ColumnValues, ConnectionProfile, Driver, Engine, Error, Impact, NoUndo, Outcome, ReadLimits,
+    Refusal, Result, ResultSet, Reversed, RowEffect, RowSink, SchemaObject, ServerMessage,
+    ServerMessages, Session, Severity, SslMode, TableRef, TableStructure, TableSummary, Transport,
+    Uncounted, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, first_word, qualified_name, quote_identifier, risk_of, statements},
 };
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -36,9 +36,10 @@ use crate::{
     session::ManagedSession,
     tls,
     tunnel::{self, Forward},
-    undo::selection,
+    undo::{keys_of, selection},
 };
 
+const PARSEABLE: &str = "SET LOCAL DateStyle = 'ISO'; SET LOCAL extra_float_digits = 1; ";
 const READ_ONLY_DEFAULT: &str = "SET default_transaction_read_only = on";
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
@@ -437,11 +438,12 @@ impl PostgresLink {
         statement: &str,
         columns: rows::Described,
         max_rows: usize,
+        formats: &str,
     ) -> Result<Outcome> {
         let nested = self.in_transaction().await?;
         let fetch = max_rows.saturating_add(1).min(i32::MAX as usize);
         let cursor = format!(
-            "DECLARE raica_cursor NO SCROLL CURSOR FOR {statement}\n;FETCH FORWARD {fetch} FROM raica_cursor;CLOSE raica_cursor"
+            "{formats}DECLARE raica_cursor NO SCROLL CURSOR FOR {statement}\n;FETCH FORWARD {fetch} FROM raica_cursor;CLOSE raica_cursor"
         );
         let script = if nested {
             cursor
@@ -453,6 +455,42 @@ impl PostgresLink {
             let _ = self.client.batch_execute("ROLLBACK").await;
         }
         outcome.map_err(|error| self.failure(error))
+    }
+
+    async fn answer(&mut self, statement: &str, max_rows: usize, formats: &str) -> Result<Outcome> {
+        Self::reject_client_copy(statement)?;
+        if self.read_only {
+            let _ = self.client.batch_execute(READ_ONLY_DEFAULT).await;
+        }
+        let mut columns = rows::Described::default();
+        if let [range] = statements(statement, Engine::Postgres).as_slice() {
+            let single = &statement[range.clone()];
+            let keyword = leading_keyword(single);
+            let selects = matches!(keyword.as_str(), "SELECT" | "VALUES" | "TABLE" | "WITH");
+            if selects
+                || matches!(
+                    keyword.as_str(),
+                    "SHOW" | "EXPLAIN" | "INSERT" | "UPDATE" | "DELETE" | "MERGE"
+                )
+            {
+                let prepared = self
+                    .client
+                    .prepare(single)
+                    .await
+                    .map_err(|error| self.failure_in(error, single, range.start))?;
+                columns = rows::Described::of(&prepared);
+            }
+            if selects && risk_of(single, Engine::Postgres) == Risk::Read {
+                self.take_messages();
+                return self
+                    .through_cursor(single, columns, max_rows, formats)
+                    .await;
+            }
+        }
+        self.take_messages();
+        rows::read(&self.client, statement, columns, max_rows)
+            .await
+            .map_err(|error| self.failure_in(error, statement, 0))
     }
 }
 
@@ -505,37 +543,11 @@ impl Link for PostgresLink {
     }
 
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
-        Self::reject_client_copy(statement)?;
-        if self.read_only {
-            let _ = self.client.batch_execute(READ_ONLY_DEFAULT).await;
-        }
-        let mut columns = rows::Described::default();
-        if let [range] = statements(statement, Engine::Postgres).as_slice() {
-            let single = &statement[range.clone()];
-            let keyword = leading_keyword(single);
-            let selects = matches!(keyword.as_str(), "SELECT" | "VALUES" | "TABLE" | "WITH");
-            if selects
-                || matches!(
-                    keyword.as_str(),
-                    "SHOW" | "EXPLAIN" | "INSERT" | "UPDATE" | "DELETE" | "MERGE"
-                )
-            {
-                let prepared = self
-                    .client
-                    .prepare(single)
-                    .await
-                    .map_err(|error| self.failure_in(error, single, range.start))?;
-                columns = rows::Described::of(&prepared);
-            }
-            if selects && risk_of(single, Engine::Postgres) == Risk::Read {
-                self.take_messages();
-                return self.through_cursor(single, columns, max_rows).await;
-            }
-        }
-        self.take_messages();
-        rows::read(&self.client, statement, columns, max_rows)
-            .await
-            .map_err(|error| self.failure_in(error, statement, 0))
+        self.answer(statement, max_rows, "").await
+    }
+
+    async fn read_page(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
+        self.answer(statement, max_rows, PARSEABLE).await
     }
 
     fn take_messages(&mut self) -> ServerMessages {
@@ -679,18 +691,92 @@ impl Link for PostgresLink {
         if places.is_empty() {
             return Ok(Vec::new());
         }
-        let columns = selection(Engine::Postgres, table);
-        let columns = columns
-            .strip_suffix(&target)
-            .unwrap_or(&columns)
-            .to_string();
-        let sql = format!("{columns}{}", undo::located(&table.table, places));
+        let places: Vec<String> = places
+            .into_iter()
+            .filter_map(|row| row.into_iter().next().flatten())
+            .collect();
+        let selection = selection(Engine::Postgres, table);
+        let sql = format!("{selection} {}", undo::among(&places));
         self.enter_exact().await?;
         let rows = self.exact_rows(&sql, &table.columns).await;
         let left = self.leave_exact().await;
         let rows = rows?;
         left?;
         Ok(rows)
+    }
+
+    async fn rows_for(
+        &mut self,
+        table: &UndoTable,
+        reversed: Reversed,
+        conditions: &[String],
+    ) -> Result<Vec<Option<Vec<String>>>> {
+        let target = qualified_name(Engine::Postgres, &table.table);
+        let lock = match reversed {
+            Reversed::Update => "FOR NO KEY UPDATE",
+            Reversed::Delete => "FOR UPDATE",
+        };
+        let mut places = Vec::with_capacity(conditions.len());
+        for condition in conditions {
+            let sql = format!("SELECT ctid FROM {target} WHERE ({condition}\n) LIMIT 2 {lock}");
+            let mut found = undo::texts(&self.client, &sql)
+                .await
+                .map_err(|error| self.failure(error))?;
+            let place = found.pop().filter(|_| found.is_empty());
+            places.push(place.and_then(|row| row.into_iter().next().flatten()));
+        }
+        let listed: Vec<String> = places.iter().flatten().cloned().collect();
+        if listed.is_empty() {
+            return Ok(vec![None; conditions.len()]);
+        }
+        let columns = selection(Engine::Postgres, table);
+        let columns = columns.strip_prefix("SELECT ").unwrap_or(&columns);
+        let sql = format!("SELECT ctid, {columns} {}", undo::among(&listed));
+        self.enter_exact().await?;
+        let rows = undo::texts(&self.client, &sql)
+            .await
+            .map_err(|error| self.failure(error));
+        let left = self.leave_exact().await;
+        let rows = rows?;
+        left?;
+        let mut read: HashMap<String, Vec<String>> = rows
+            .into_iter()
+            .filter_map(|mut row| {
+                let place = row.remove(0)?;
+                Some((place, undo::literals(row, &table.columns)))
+            })
+            .collect();
+        Ok(places
+            .into_iter()
+            .map(|place| read.remove(&place?))
+            .collect())
+    }
+
+    async fn insert_row(
+        &mut self,
+        statement: &str,
+        table: &UndoTable,
+        _values: &ColumnValues,
+    ) -> Result<Option<Vec<String>>> {
+        let sql = format!("{statement} RETURNING ctid");
+        let places: Vec<String> = undo::texts(&self.client, &sql)
+            .await
+            .map_err(|error| self.failure(error))?
+            .into_iter()
+            .filter_map(|row| row.into_iter().next().flatten())
+            .collect();
+        if places.len() != 1 {
+            return Ok(None);
+        }
+        let keys = keys_of(table);
+        let selection = selection(Engine::Postgres, &keys);
+        let sql = format!("{selection} {}", undo::among(&places));
+        self.enter_exact().await?;
+        let rows = self.exact_rows(&sql, &keys.columns).await;
+        let left = self.leave_exact().await;
+        let mut rows = rows?;
+        left?;
+        Ok(rows.pop())
     }
 
     async fn enter_exact(&mut self) -> Result<()> {

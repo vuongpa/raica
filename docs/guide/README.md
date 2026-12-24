@@ -6,6 +6,7 @@ Raica is a database client for PostgreSQL, MySQL, MariaDB, and SQLite on Linux a
 - [Connect to a database](connect.md). Paste a URL, import, SSH tunnel, TLS, passwords.
 - [Safe run and undo](safe-run.md). What happens before and after you write to production.
 - [Daily work](daily-work.md). Tables, filters, editing, the SQL editor, export, history.
+- [Compare and analyze (Pro)](pro.md). Schema compare, data compare, slow queries.
 - [AI tools](ai-tools.md). Let Claude or Cursor read a database, and nothing else.
 - [Keyboard shortcuts](shortcuts.md).
 - [Privacy and safety](privacy.md). Network use, files on your computer, limits.

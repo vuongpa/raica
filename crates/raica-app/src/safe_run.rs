@@ -10,8 +10,8 @@ use gpui::{
     AnyElement, App, AsyncWindowContext, IntoElement, ParentElement as _, Styled as _, Window, div,
 };
 use raica_domain::{
-    Capture, ConnectionId, Engine, Error, Outcome, Refusal, Result, Reversibility, RunReport,
-    SafeRun, ServerMessages, Skipped, UNDO_DAYS, UndoId, UndoRecord, UndoStore, Verdict,
+    Capture, ConnectionId, Engine, Error, Outcome, Refusal, Result, Reversibility, RowEffect,
+    RunReport, SafeRun, ServerMessages, Skipped, UNDO_DAYS, UndoId, UndoRecord, UndoStore, Verdict,
     sql::hazards,
 };
 use raica_ui::{
@@ -114,18 +114,27 @@ fn sample(capture: &Capture, backwards: bool, strings: &dyn Strings) -> Vec<Stri
                 .take(SAMPLE_VALUES)
                 .map(|value| {
                     let column = &value.column;
-                    let before = &value.before;
-                    match &value.after {
-                        Some(after) if backwards => format!("{column}: {after} → {before}"),
-                        Some(after) => format!("{column}: {before} → {after}"),
-                        None => format!("{column}: {before}"),
+                    match (&value.before, &value.after) {
+                        (Some(before), Some(after)) if backwards => {
+                            format!("{column}: {after} → {before}")
+                        }
+                        (Some(before), Some(after)) => format!("{column}: {before} → {after}"),
+                        (before, after) => {
+                            let only = before.as_ref().or(after.as_ref());
+                            format!("{column}: {}", only.map_or("", String::as_str))
+                        }
                     }
                 })
                 .collect();
             if row.values.len() > SAMPLE_VALUES {
                 values.push("…".into());
             }
-            format!("{}   {}", row.key, values.join(" · "))
+            let mark = match (row.effect, backwards) {
+                (RowEffect::Inserted, false) | (RowEffect::Deleted, true) => "+ ",
+                (RowEffect::Deleted, false) | (RowEffect::Inserted, true) => "- ",
+                _ => "",
+            };
+            format!("{mark}{}   {}", row.key, values.join(" · "))
         })
         .collect();
     if capture.rows.len() > SAMPLE_ROWS {

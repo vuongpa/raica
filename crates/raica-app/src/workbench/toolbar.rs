@@ -13,6 +13,7 @@ use crate::{
         LinkState, SessionKey, TransactionOp, open_connection_dialog, open_import_dialog,
     },
     i18n::{self, tr},
+    pro,
     workbench::{Workbench, environment_tone, help::help_button, work_tab::WorkTab},
 };
 
@@ -134,10 +135,9 @@ impl Workbench {
             })
             .collect();
         let selected = current.and_then(|current| ids.iter().position(|id| *id == current));
-        let busy = self
-            .tabs
-            .get(self.active)
-            .is_some_and(|tab| tab.is_busy(cx) || matches!(tab, WorkTab::Table(_)));
+        let busy = self.tabs.get(self.active).is_some_and(|tab| {
+            tab.is_busy(cx) || matches!(tab, WorkTab::Table(_) | WorkTab::Pro(_))
+        });
         let shell = cx.entity();
         Select::new("connection-select")
             .surface(Surface::Toolbar)
@@ -178,6 +178,7 @@ impl Workbench {
         let session = key.as_ref().and_then(|key| hub.session_state(key));
         let connected = link == Some(LinkState::Open);
         let pending = session.is_some_and(|s| s.transaction != TransactionState::Idle);
+        let importing = session.is_some_and(|s| s.importing > 0);
         let guarded = environment.is_some_and(|env| env.policy().commit_mode == CommitMode::Safe);
         let manual = session.is_some_and(|s| s.commit_mode == CommitMode::Manual);
         let (automatic, automatic_label) = if guarded {
@@ -293,6 +294,10 @@ impl Workbench {
             ),
             "SQL",
         ))
+        .child(labelled(
+            pro::menu_button(shell.clone()).tooltip(pro::tr(cx).tools()),
+            pro::tr(cx).tools_label(),
+        ))
         .child(Separator::new().surface(Surface::Toolbar))
         .child(mode)
         .child(labelled(
@@ -301,7 +306,7 @@ impl Workbench {
                 "commit",
                 IconName::Commit,
                 strings.commit_hint(),
-                connected && pending,
+                connected && pending && !importing,
                 |shell, window, cx| shell.transaction(TransactionOp::Commit, window, cx),
             ),
             "Commit",

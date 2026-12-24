@@ -9,9 +9,9 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    Cell, Column, ColumnKind, ConnectionProfile, Driver, Engine, Error, ErrorAt, NoUndo, Outcome,
-    ReadLimits, Refusal, Result, ResultSet, Reversed, RowSink, SchemaObject, Session, TableRef,
-    TableStructure, TableSummary, UndoColumn, UndoTable,
+    Cell, Column, ColumnKind, ColumnValues, ConnectionProfile, Driver, Engine, Error, ErrorAt,
+    NoUndo, Outcome, ReadLimits, Refusal, Result, ResultSet, Reversed, RowSink, SchemaObject,
+    Session, TableRef, TableStructure, TableSummary, UndoColumn, UndoTable,
     sql::{WriteTarget, quote_identifier, statements},
 };
 use rusqlite::{
@@ -27,7 +27,7 @@ use crate::{
     paths::expand_home,
     read_only::{self, Answer},
     session::ManagedSession,
-    undo::selection,
+    undo::{keys_of, selection},
 };
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -298,6 +298,24 @@ impl Link for SqliteLink {
             .unwrap_or_default();
         let sql = format!("{}{filter} LIMIT {limit}", selection(Engine::Sqlite, table));
         self.exact_rows(&sql, &table.columns).await
+    }
+
+    async fn insert_row(
+        &mut self,
+        statement: &str,
+        table: &UndoTable,
+        _values: &ColumnValues,
+    ) -> Result<Option<Vec<String>>> {
+        let keys = keys_of(table);
+        let named = keys
+            .columns
+            .iter()
+            .map(|column| quote_identifier(Engine::Sqlite, &column.name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!("{statement} RETURNING {named}");
+        let mut rows = self.exact_rows(&sql, &keys.columns).await?;
+        Ok(rows.pop().filter(|_| rows.is_empty()))
     }
 
     async fn set_read_only(&mut self, read_only: bool) -> Result<()> {

@@ -1267,7 +1267,7 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
     }
 
     fn undo_restores(&self, rows: u64) -> String {
-        format!("Restores {}", self.rows(rows))
+        format!("Undoes the change to {}", self.rows(rows))
     }
 
     fn undo_skipped(&self, rows: u64) -> String {
@@ -1432,6 +1432,102 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
 
     fn duplicate_of(&self, name: &str) -> String {
         format!("{name} copy")
+    }
+
+    fn csv_import(&self) -> &'static str {
+        "Import CSV…"
+    }
+
+    fn csv_title(&self) -> &'static str {
+        "Import a CSV file"
+    }
+
+    fn csv_into(&self, table: &str) -> String {
+        format!("Into {table}")
+    }
+
+    fn csv_file(&self) -> &'static str {
+        "File"
+    }
+
+    fn csv_delimiter(&self) -> &'static str {
+        "Delimiter"
+    }
+
+    fn csv_tab(&self) -> &'static str {
+        "Tab"
+    }
+
+    fn csv_header(&self) -> &'static str {
+        "First line holds column names"
+    }
+
+    fn csv_null(&self) -> &'static str {
+        "NULL is"
+    }
+
+    fn csv_empty_value(&self) -> &'static str {
+        "an empty value"
+    }
+
+    fn csv_column(&self, number: u64) -> String {
+        format!("Column {number}")
+    }
+
+    fn csv_file_column(&self) -> &'static str {
+        "File column"
+    }
+
+    fn csv_first_value(&self) -> &'static str {
+        "First value"
+    }
+
+    fn csv_table_column(&self) -> &'static str {
+        "Table column"
+    }
+
+    fn csv_skip(&self) -> &'static str {
+        "Skip"
+    }
+
+    fn csv_preview(&self, rows: u64) -> String {
+        format!("First {}", self.rows(rows))
+    }
+
+    fn csv_empty(&self) -> &'static str {
+        "The file has no rows"
+    }
+
+    fn csv_no_columns(&self) -> &'static str {
+        "Choose at least one column to fill"
+    }
+
+    fn csv_guarded_title(&self, environment: &str) -> String {
+        format!("Import into {environment}?")
+    }
+
+    fn csv_guarded_message(&self, file: &str, table: &str) -> String {
+        format!("Every row of {file} will be inserted into {table} in one transaction.")
+    }
+
+    fn csv_import_to(&self, environment: &str) -> String {
+        format!("Import into {environment}")
+    }
+
+    fn csv_importing(&self, rows: u64) -> String {
+        format!("Importing, {} sent", self.rows(rows))
+    }
+
+    fn csv_imported(&self, rows: u64) -> String {
+        format!("Imported {}", self.rows(rows))
+    }
+
+    fn csv_failed(&self, detail: &str) -> String {
+        format!("Nothing was imported: {detail}")
+    }
+
+    fn csv_unknown(&self, detail: &str) -> String {
+        format!("The import may or may not have finished, check the data: {detail}")
     }
 
     fn import_connections(&self) -> &'static str {

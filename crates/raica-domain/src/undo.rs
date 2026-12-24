@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::{ConnectionId, TableRef};
+use crate::{ConnectionId, RowEffect, TableRef};
 
 pub const UNDO_ROW_LIMIT: usize = 1000;
 pub const UNDO_BYTE_LIMIT: usize = 8 * 1024 * 1024;
@@ -66,8 +66,25 @@ impl UndoTable {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UndoRow {
-    pub before: Vec<String>,
+    pub before: Option<Vec<String>>,
     pub after: Option<Vec<String>>,
+}
+
+impl UndoRow {
+    pub fn either(&self) -> &[String] {
+        self.before
+            .as_deref()
+            .or(self.after.as_deref())
+            .unwrap_or_default()
+    }
+
+    pub fn effect(&self) -> RowEffect {
+        match (&self.before, &self.after) {
+            (None, _) => RowEffect::Inserted,
+            (Some(_), None) => RowEffect::Deleted,
+            (Some(_), Some(_)) => RowEffect::Updated,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,12 +97,13 @@ pub struct Capture {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShownValue {
     pub column: String,
-    pub before: String,
+    pub before: Option<String>,
     pub after: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShownRow {
+    pub effect: RowEffect,
     pub key: String,
     pub values: Vec<ShownValue>,
 }
@@ -96,23 +114,21 @@ impl Capture {
             .iter()
             .take(limit)
             .map(|row| ShownRow {
-                key: self.target.label_of(&row.before),
+                effect: row.effect(),
+                key: self.target.label_of(row.either()),
                 values: self
                     .target
                     .columns
                     .iter()
                     .enumerate()
                     .filter_map(|(index, column)| {
-                        let before = row.before.get(index)?;
-                        let after = match &row.after {
-                            Some(after) => Some(after.get(index)?),
-                            None => None,
-                        };
-                        let worth = !column.key && after.is_none_or(|after| after != before);
+                        let at = |row: &Option<Vec<String>>| row.as_ref()?.get(index).cloned();
+                        let (before, after) = (at(&row.before), at(&row.after));
+                        let worth = !column.key && before != after;
                         worth.then(|| ShownValue {
                             column: column.name.clone(),
-                            before: shown(column, before),
-                            after: after.map(|after| shown(column, after)),
+                            before: before.map(|before| shown(column, &before)),
+                            after: after.map(|after| shown(column, &after)),
                         })
                     })
                     .collect(),
@@ -146,10 +162,10 @@ pub fn shown(column: &UndoColumn, literal: &str) -> String {
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum NoUndo {
+    #[error("rows imported from a file cannot be undone")]
+    Import,
     #[error("only a single statement can be undone")]
     Script,
-    #[error("changes saved from the data grid cannot be undone yet")]
-    GridChange,
     #[error("only a plain UPDATE or DELETE on one table can be undone")]
     Statement,
     #[error("the statement contains a subquery")]
@@ -172,6 +188,8 @@ pub enum NoUndo {
     KeyChanged(String),
     #[error("a row has NULL in its primary key")]
     NullKey,
+    #[error("the server does not report the key of a new row")]
+    NewKey,
     #[error("the table has the trigger {0}")]
     Trigger(String),
     #[error("the foreign key {0} cascades or rewrites rows")]
@@ -302,21 +320,50 @@ mod tests {
                 ],
                 origin: Vec::new(),
             },
-            rows: vec![UndoRow {
-                before: vec!["'1'".into(), "_utf8mb4 X'6FC3A9'".into(), "NULL".into()],
-                after: Some(vec!["'1'".into(), "_utf8mb4 X'78'".into(), "NULL".into()]),
-            }],
+            rows: vec![
+                UndoRow {
+                    before: Some(vec![
+                        "'1'".into(),
+                        "_utf8mb4 X'6FC3A9'".into(),
+                        "NULL".into(),
+                    ]),
+                    after: Some(vec!["'1'".into(), "_utf8mb4 X'78'".into(), "NULL".into()]),
+                },
+                UndoRow {
+                    before: None,
+                    after: Some(vec!["'2'".into(), "_utf8mb4 X'79'".into(), "NULL".into()]),
+                },
+            ],
         };
         assert_eq!(
             capture.sample(3),
-            [ShownRow {
-                key: "id='1'".into(),
-                values: vec![ShownValue {
-                    column: "name".into(),
-                    before: "'oé'".into(),
-                    after: Some("'x'".into()),
-                }],
-            }]
+            [
+                ShownRow {
+                    effect: RowEffect::Updated,
+                    key: "id='1'".into(),
+                    values: vec![ShownValue {
+                        column: "name".into(),
+                        before: Some("'oé'".into()),
+                        after: Some("'x'".into()),
+                    }],
+                },
+                ShownRow {
+                    effect: RowEffect::Inserted,
+                    key: "id='2'".into(),
+                    values: vec![
+                        ShownValue {
+                            column: "name".into(),
+                            before: None,
+                            after: Some("'y'".into()),
+                        },
+                        ShownValue {
+                            column: "note".into(),
+                            before: None,
+                            after: Some("NULL".into()),
+                        },
+                    ],
+                },
+            ]
         );
     }
 }

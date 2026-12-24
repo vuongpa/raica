@@ -42,6 +42,7 @@ impl TransactionState {
 pub struct SessionState {
     pub commit_mode: CommitMode,
     pub read_only: bool,
+    pub importing: u32,
     pub transaction: TransactionState,
     pub rows: u64,
     pub opened: Option<Instant>,

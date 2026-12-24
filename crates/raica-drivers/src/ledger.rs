@@ -40,6 +40,25 @@ impl Ledger {
         is_open(self.transaction())
     }
 
+    pub fn import_started(&self) {
+        self.lock().importing += 1;
+    }
+
+    pub fn import_ended(&self) {
+        let mut state = self.lock();
+        state.importing = state.importing.saturating_sub(1);
+    }
+
+    pub fn may_commit(&self) -> Result<()> {
+        let state = self.state();
+        let joins =
+            state.commit_mode == CommitMode::Manual || state.transaction != TransactionState::Idle;
+        if state.importing > 0 && joins {
+            return Err(Error::Refused(Refusal::ImportRunning));
+        }
+        Ok(())
+    }
+
     pub fn set_mode(&self, commit_mode: CommitMode) {
         self.lock().commit_mode = commit_mode;
     }

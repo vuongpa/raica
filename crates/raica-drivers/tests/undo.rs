@@ -3,8 +3,9 @@ mod support;
 use std::{fs, path::PathBuf, sync::Arc, thread, time::Duration};
 
 use raica_domain::{
-    Capture, CommitMode, ConnectionId, ConnectionProfile, Engine, Environment, Error, NoUndo,
-    Outcome, Refusal, Reversibility, SafeRun, Session, Skip, Skipped, Verdict, Work,
+    Capture, Cell, CommitMode, ConnectionId, ConnectionProfile, Engine, Environment, Error, NoUndo,
+    Outcome, PageRequest, Refusal, Reversibility, RowChange, SafeRun, Session, Skip, Skipped,
+    TableRef, Verdict, Work,
 };
 use support::*;
 
@@ -117,13 +118,44 @@ impl Bench {
     }
 
     fn commit(&self, statement: &str) -> Arc<Capture> {
-        let run = self.run(statement);
-        let capture = match &run.report().undo {
-            Reversibility::Ready(capture) => capture.clone(),
-            other => panic!("{statement}: {other:?}"),
+        ready(self.run(statement), statement)
+    }
+
+    fn save(&self, table: &str, changes: &[RowChange]) -> Arc<dyn SafeRun> {
+        self.start(Work::Changes {
+            table: TableRef {
+                schema: self.schema.clone(),
+                name: table.into(),
+            },
+            changes: changes.to_vec(),
+        })
+        .unwrap_or_else(|error| panic!("{changes:?}: {error}"))
+    }
+
+    fn commit_save(&self, table: &str, changes: &[RowChange]) -> Arc<Capture> {
+        ready(self.save(table, changes), &format!("{changes:?}"))
+    }
+
+    fn save_refused(&self, table: &str, changes: &[RowChange]) -> NoUndo {
+        let run = self.save(table, changes);
+        let refused = match &run.report().undo {
+            Reversibility::Refused(refused) => refused.clone(),
+            other => panic!("{changes:?}: {other:?}"),
         };
-        settle(run, true);
-        capture
+        settle(run, false);
+        refused
+    }
+
+    fn save_round_trip(&self, table: &str, changes: &[RowChange], snapshot: &str) {
+        let before = self.read(snapshot);
+        let capture = self.commit_save(table, changes);
+        let after = self.read(snapshot);
+        assert_ne!(before, after, "{changes:?} changed nothing");
+        let rows = capture.rows.len();
+        assert_eq!(self.undo(&capture, false), (rows, Vec::new()));
+        assert_eq!(self.read(snapshot), after, "a rolled back undo wrote");
+        assert_eq!(self.undo(&capture, true), (rows, Vec::new()));
+        assert_eq!(self.read(snapshot), before, "{:?} {changes:?}", self.engine);
     }
 
     fn refused(&self, statement: &str) -> NoUndo {
@@ -211,6 +243,44 @@ fn settle(run: Arc<dyn SafeRun>, commit: bool) {
         Verdict::RolledBack
     };
     assert_eq!(block_on(run.verdict()).unwrap(), expected);
+}
+
+fn ready(run: Arc<dyn SafeRun>, what: &str) -> Arc<Capture> {
+    let capture = match &run.report().undo {
+        Reversibility::Ready(capture) => capture.clone(),
+        other => panic!("{what}: {other:?}"),
+    };
+    settle(run, true);
+    capture
+}
+
+fn cells(pairs: &[(&str, Option<&str>)]) -> Vec<(String, Cell)> {
+    pairs
+        .iter()
+        .map(|(column, value)| {
+            let cell = value.map_or(Cell::Null, Cell::text);
+            (column.to_string(), cell)
+        })
+        .collect()
+}
+
+fn update(id: &str, values: &[(&str, Option<&str>)]) -> RowChange {
+    RowChange::Update {
+        key: cells(&[("id", Some(id))]),
+        values: cells(values),
+    }
+}
+
+fn insert(values: &[(&str, Option<&str>)]) -> RowChange {
+    RowChange::Insert {
+        values: cells(values),
+    }
+}
+
+fn delete(id: &str) -> RowChange {
+    RowChange::Delete {
+        key: cells(&[("id", Some(id))]),
+    }
 }
 
 fn skipped(key: &str, why: Skip) -> Skipped {
@@ -875,7 +945,7 @@ fn an_undo_that_would_not_read_back_writes_nothing() {
         ]);
         let capture = bench.commit("update {s}.v set n = '9.00'");
         let mut spoiled = Capture::clone(&capture);
-        spoiled.rows[1].before[1] = unstorable.into();
+        spoiled.rows[1].before.as_mut().unwrap()[1] = unstorable.into();
         assert!(
             matches!(bench.undo_refused(&Arc::new(spoiled)), NoUndo::ReadBack(_)),
             "{engine:?}"
@@ -1040,4 +1110,383 @@ fn sqlite_undo_is_refused_when_the_file_was_replaced() {
         refused,
         Err(Error::Refused(Refusal::Undo(NoUndo::OtherServer)))
     );
+}
+
+const PEOPLE: &str = "select id, name, note from {s}.people order by id";
+
+#[test]
+fn grid_undo_reverses_updates_deletes_and_new_rows() {
+    for engine in Engine::ALL {
+        let bench = Bench::new(engine);
+        people(&bench);
+        bench.save_round_trip("people", &[update("1", &[("name", Some("x"))])], PEOPLE);
+        bench.save_round_trip("people", &[delete("2")], PEOPLE);
+        bench.save_round_trip(
+            "people",
+            &[insert(&[
+                ("id", Some("9")),
+                ("name", Some("O'Brien \\ 🦦")),
+            ])],
+            PEOPLE,
+        );
+        bench.save_round_trip(
+            "people",
+            &[
+                delete("1"),
+                update("2", &[("name", None), ("note", Some("seen"))]),
+                insert(&[("id", Some("9")), ("name", Some("ivy"))]),
+                insert(&[("id", Some("10"))]),
+            ],
+            PEOPLE,
+        );
+        bench.save_round_trip(
+            "people",
+            &[
+                delete("1"),
+                insert(&[("id", Some("1")), ("name", Some("again"))]),
+            ],
+            PEOPLE,
+        );
+    }
+}
+
+#[test]
+fn grid_undo_removes_exactly_the_row_the_server_numbered() {
+    for engine in Engine::ALL {
+        let bench = Bench::new(engine);
+        let id = match engine {
+            Engine::Postgres => "serial primary key",
+            Engine::Mysql => "int auto_increment primary key",
+            Engine::Sqlite => "integer primary key",
+        };
+        bench.setup(&[
+            &format!("create table {{s}}.t (id {id}, name varchar(20) default 'anon')"),
+            "insert into {s}.t (name) values ('first'), ('anon')",
+        ]);
+        let snapshot = "select id, name from {s}.t order by id";
+        let changes = [insert(&[]), insert(&[("name", Some("anon"))])];
+        bench.save_round_trip("t", &changes, snapshot);
+        bench.save_round_trip("t", &[insert(&[("id", Some("40"))])], snapshot);
+
+        let capture = bench.commit_save("t", &changes);
+        bench.setup(&["insert into {s}.t (name) values ('later')"]);
+        let later = bench.read("select id from {s}.t where name = 'later'");
+        assert_eq!(bench.undo(&capture, true), (2, Vec::new()), "{engine:?}");
+        assert_eq!(
+            bench.read("select name from {s}.t order by id"),
+            ["first", "anon", "later"],
+            "{engine:?}"
+        );
+        assert_eq!(
+            bench.read("select id from {s}.t where name = 'later'"),
+            later
+        );
+    }
+}
+
+#[test]
+fn mysql_grid_undo_follows_a_number_typed_as_zero() {
+    let bench = Bench::new(Engine::Mysql);
+    bench.setup(&[
+        "create table {s}.t (id int auto_increment primary key, name varchar(20))",
+        "insert into {s}.t (name) values ('first')",
+    ]);
+    bench.save_round_trip(
+        "t",
+        &[insert(&[("id", Some("0")), ("name", Some("zero"))])],
+        "select id, name from {s}.t order by id",
+    );
+}
+
+#[test]
+fn grid_undo_leaves_rows_someone_else_touched() {
+    for engine in Engine::ALL {
+        let bench = Bench::new(engine);
+        people(&bench);
+        let label = |id: u32| match engine {
+            Engine::Sqlite => format!("id={id}"),
+            _ => format!("id='{id}'"),
+        };
+        let capture = bench.commit_save(
+            "people",
+            &[
+                delete("1"),
+                update("2", &[("name", Some("x"))]),
+                update("3", &[("name", Some("y"))]),
+                insert(&[("id", Some("8")), ("name", Some("mine"))]),
+                insert(&[("id", Some("9")), ("name", Some("mine"))]),
+                insert(&[("id", Some("10")), ("name", Some("mine"))]),
+            ],
+        );
+        bench.setup(&[
+            "insert into {s}.people values (1, 'theirs', null)",
+            "update {s}.people set note = 'theirs' where id = 2",
+            "delete from {s}.people where id = 3",
+            "update {s}.people set note = 'theirs' where id = 8",
+            "delete from {s}.people where id = 9",
+        ]);
+        let (restored, mut left) = bench.undo(&capture, true);
+        left.sort_by(|a, b| a.key.cmp(&b.key));
+        assert_eq!(restored, 1, "{engine:?}");
+        let mut expected = vec![
+            skipped(&label(1), Skip::Present),
+            skipped(&label(2), Skip::Changed),
+            skipped(&label(3), Skip::Gone),
+            skipped(&label(8), Skip::Changed),
+            skipped(&label(9), Skip::Gone),
+        ];
+        expected.sort_by(|a, b| a.key.cmp(&b.key));
+        assert_eq!(left, expected, "{engine:?}");
+        assert_eq!(
+            listing(&bench),
+            ["1|theirs|NULL", "2|x|theirs", "8|mine|theirs"],
+            "{engine:?}"
+        );
+    }
+}
+
+#[test]
+fn grid_undo_writes_back_in_the_reverse_order() {
+    for engine in Engine::ALL {
+        let bench = Bench::new(engine);
+        let parent = match engine {
+            Engine::Mysql => "parent int, foreign key (parent) references {s}.tree (id)",
+            Engine::Postgres => "parent int references {s}.tree (id)",
+            Engine::Sqlite => "parent int references tree (id)",
+        };
+        bench.setup(&[
+            &format!(
+                "create table {{s}}.tree (id int primary key, code varchar(10) unique, {parent})"
+            ),
+            "insert into {s}.tree values (1, 'a', null), (2, 'b', null)",
+        ]);
+        let snapshot = "select id, code, parent from {s}.tree order by id";
+        bench.save_round_trip(
+            "tree",
+            &[
+                insert(&[("id", Some("3")), ("code", Some("c"))]),
+                insert(&[
+                    ("id", Some("4")),
+                    ("code", Some("d")),
+                    ("parent", Some("3")),
+                ]),
+            ],
+            snapshot,
+        );
+        bench.save_round_trip(
+            "tree",
+            &[
+                update("1", &[("code", Some("z"))]),
+                update("2", &[("code", Some("a"))]),
+            ],
+            snapshot,
+        );
+        bench.setup(&["insert into {s}.tree values (5, 'e', null), (6, 'f', 5)"]);
+        bench.save_round_trip("tree", &[delete("6"), delete("5")], snapshot);
+    }
+}
+
+#[test]
+fn postgres_grid_undo_reads_keys_under_session_settings() {
+    let bench = Bench::new(Engine::Postgres);
+    bench.setup(&[
+        "create table {s}.seen (id timestamptz primary key, note text)",
+        "insert into {s}.seen values ('2024-03-05 10:00:00+00', 'kept')",
+    ]);
+    bench.session_settings(
+        &bench.prod,
+        &[
+            "set datestyle = 'German, DMY'",
+            "set timezone = 'Asia/Ho_Chi_Minh'",
+        ],
+    );
+    let key = texts(&rows(&bench.prod, &bench.sql("select id from {s}.seen")), 0).remove(0);
+    let snapshot = "select id, note from {s}.seen order by id";
+    let mut changes = vec![insert(&[("id", Some("06.03.2024 11:00:00"))])];
+    bench.save_round_trip("seen", &changes, snapshot);
+    changes.push(RowChange::Update {
+        key: cells(&[("id", Some(key.as_str()))]),
+        values: cells(&[("note", Some("changed"))]),
+    });
+    bench.save_round_trip("seen", &changes, snapshot);
+}
+
+#[test]
+fn grid_saves_that_cannot_be_undone_say_why() {
+    for engine in Engine::ALL {
+        let bench = Bench::new(engine);
+        people(&bench);
+        assert_eq!(
+            bench.save_refused("people", &[update("1", &[("id", Some("11"))])]),
+            NoUndo::KeyChanged("id".into()),
+            "{engine:?}"
+        );
+        assert_eq!(
+            bench.save_refused("people", &[update("1", &[("name", Some("ann"))])]),
+            NoUndo::Unchanged,
+            "{engine:?}"
+        );
+        let many: Vec<RowChange> = (0..1001)
+            .map(|id| insert(&[("id", Some(&(id + 100).to_string()))]))
+            .collect();
+        assert_eq!(
+            bench.save_refused("people", &many),
+            NoUndo::TooManyRows(1000),
+            "{engine:?}"
+        );
+        let trigger = match engine {
+            Engine::Postgres => {
+                bench.setup(&[
+                    "create function {s}.noop() returns trigger language plpgsql as 'begin return new; end'",
+                    "create trigger late before insert on {s}.people for each row execute function {s}.noop()",
+                ]);
+                "late"
+            }
+            Engine::Mysql => {
+                bench.setup(&[
+                    "create trigger {s}.late before insert on {s}.people for each row set @x = 1",
+                ]);
+                "late"
+            }
+            Engine::Sqlite => {
+                bench.setup(&["create trigger late before insert on people begin select 1; end"]);
+                "late"
+            }
+        };
+        assert_eq!(
+            bench.save_refused("people", &[insert(&[("id", Some("9"))])]),
+            NoUndo::Trigger(trigger.into()),
+            "{engine:?}"
+        );
+        let run = bench.save("people", &[insert(&[("id", Some("9"))])]);
+        settle(run, true);
+        assert_eq!(listing(&bench).len(), 4, "{engine:?}");
+    }
+}
+
+#[test]
+fn mysql_grid_undo_is_refused_when_the_new_key_cannot_be_known() {
+    let bench = Bench::new(Engine::Mysql);
+    bench.setup(&[
+        "create table {s}.t (id char(36) primary key default (uuid()), name varchar(20))",
+        "create table {s}.n (id int primary key, name varchar(20))",
+    ]);
+    assert_eq!(
+        bench.save_refused("t", &[insert(&[("name", Some("a"))])]),
+        NoUndo::NewKey
+    );
+    bench.session_settings(&bench.prod, &["set sql_mode = ''"]);
+    assert_eq!(
+        bench.save_refused("n", &[insert(&[("id", Some("1.6"))])]),
+        NoUndo::NewKey
+    );
+}
+
+fn under_german_kolkata(session: &Arc<dyn Session>) {
+    exec(session, "set datestyle = 'German'");
+    exec(session, "set timezone = 'Asia/Kolkata'");
+    exec(session, "set extra_float_digits = 0");
+}
+
+fn key_shown(session: &Arc<dyn Session>, bench: &Bench, table: &str, note: &str) -> Cell {
+    let request = PageRequest {
+        table: TableRef {
+            schema: bench.schema.clone(),
+            name: table.into(),
+        },
+        filter: Some(format!("note = '{note}'")),
+        sort: Vec::new(),
+        offset: 0,
+        limit: 10,
+    };
+    block_on(session.fetch_page(&request)).unwrap().rows[0][0].clone()
+}
+
+#[test]
+fn a_grid_save_changes_the_row_it_showed_whatever_the_session_formats() {
+    let bench = Bench::new(Engine::Postgres);
+    bench.setup(&[
+        "create table {s}.slots (at timestamptz primary key, note text)",
+        "insert into {s}.slots values ('2026-12-24 04:00:00+00', 'first'), \
+         ('2026-12-24 07:30:00+00', 'other')",
+        "create table {s}.ratios (at float8 primary key, note text)",
+        "insert into {s}.ratios values (0.1::float8 + 0.2, 'first'), (0.3, 'other')",
+    ]);
+    for (table, manual) in [("slots", false), ("ratios", false), ("slots", true)] {
+        let session = &bench.plain;
+        under_german_kolkata(session);
+        if manual {
+            block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
+            exec(
+                session,
+                &format!("update {}.{table} set note = note", bench.schema),
+            );
+        }
+        let key = key_shown(session, &bench, table, "first");
+        let change = RowChange::Update {
+            key: vec![("at".into(), key)],
+            values: vec![("note".into(), Cell::text("edited"))],
+        };
+        let target = TableRef {
+            schema: bench.schema.clone(),
+            name: table.into(),
+        };
+        assert_eq!(
+            block_on(session.apply(&target, &[change])),
+            Ok(1),
+            "{table}"
+        );
+        assert_eq!(texts(&rows(session, "show datestyle"), 0), ["German, DMY"]);
+        if manual {
+            block_on(session.commit()).unwrap();
+            block_on(session.set_commit_mode(CommitMode::Auto)).unwrap();
+        }
+        let notes = bench.read(&format!("select note from {{s}}.{table} order by at"));
+        let expected = match table {
+            "slots" => ["edited", "other"],
+            _ => ["other", "edited"],
+        };
+        assert_eq!(notes, expected, "{table} manual {manual}");
+        bench.setup(&[&format!(
+            "update {{s}}.{table} set note = 'first' where note = 'edited'"
+        )]);
+    }
+}
+
+#[test]
+fn a_grid_insert_by_an_account_without_table_wide_select_is_still_saved() {
+    let bench = Bench::new(Engine::Postgres);
+    people(&bench);
+    let role = format!("writer_{}", ConnectionId::new().0.simple());
+    bench.setup(&[
+        &format!("create role {role} login password 'raica'"),
+        &format!("grant usage on schema {{s}} to {role}"),
+        &format!("grant insert, update, delete on {{s}}.people to {role}"),
+        &format!("grant select (id, name, note) on {{s}}.people to {role}"),
+    ]);
+    let profile = ConnectionProfile {
+        user: role.clone(),
+        ..as_prod(&bench.profile)
+    };
+    let writer = connect(&profile, Some("raica")).unwrap();
+    let work = Work::Changes {
+        table: TableRef {
+            schema: bench.schema.clone(),
+            name: "people".into(),
+        },
+        changes: vec![insert(&[("id", Some("9")), ("name", Some("new"))])],
+    };
+    let saved = block_on(writer.safe_run(None, work, 1000, HOLD)).map(|run| {
+        let undo = run.report().undo.clone();
+        settle(run, true);
+        undo
+    });
+    let stored = bench.read("select name from {s}.people where id = 9");
+    drop(writer);
+    bench.setup(&[
+        &format!("drop owned by {role}"),
+        &format!("drop role {role}"),
+    ]);
+    assert!(matches!(saved, Ok(Reversibility::Refused(_))), "{saved:?}");
+    assert_eq!(stored, ["new"]);
 }

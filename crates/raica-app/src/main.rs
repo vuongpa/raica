@@ -11,6 +11,7 @@ mod i18n;
 mod keymap;
 mod mcp;
 mod navigator;
+mod pro;
 mod safe_run;
 mod safety;
 mod server_messages;

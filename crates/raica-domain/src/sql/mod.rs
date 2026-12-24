@@ -22,6 +22,7 @@ pub use filter::*;
 pub use format::*;
 pub use hazard::*;
 pub use highlight::*;
+pub use lex::{Kind, Token, tokens};
 pub use parameters::*;
 pub use reversal::*;
 pub use risk::*;

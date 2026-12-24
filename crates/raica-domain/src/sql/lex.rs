@@ -4,7 +4,7 @@ use super::split::statements;
 use crate::Engine;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     Comment,
     Word,
     Quoted,
@@ -13,12 +13,12 @@ pub(crate) enum Kind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Token {
+pub struct Token {
     pub kind: Kind,
     pub range: Range<usize>,
 }
 
-pub(crate) fn tokens(script: &str, engine: Engine) -> Vec<Token> {
+pub fn tokens(script: &str, engine: Engine) -> Vec<Token> {
     let mut tokens = scan(script, engine);
     tokens.retain(|token| token.kind != Kind::Comment);
     tokens

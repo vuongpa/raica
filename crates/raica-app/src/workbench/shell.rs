@@ -30,6 +30,7 @@ use crate::{
     i18n::{self, tr},
     keymap,
     navigator::{NavigatorEvent, NavigatorPanel, NodeRef},
+    pro::{OpenScript, ProKind, ProTab},
     services::Services,
     sql::{Placement, RunScope, SqlTab, SqlTabEvent},
     table::{TableTab, TableTabEvent, TableView},
@@ -76,12 +77,13 @@ impl Workbench {
             cx.observe_window_appearance(window, |shell, window, cx| {
                 shell.apply_appearance(window, cx)
             }),
-            cx.subscribe_in(&hub, window, |_, hub, event, window, cx| match event {
+            cx.subscribe_in(&hub, window, |shell, hub, event, window, cx| match event {
                 HubEvent::PasswordNeeded(connection) => {
                     open_password_prompt(hub.clone(), *connection, window, cx)
                 }
                 HubEvent::Failed(key) => open_tunnel_failure(hub, key, window, cx),
                 HubEvent::Connected(_) => {}
+                HubEvent::RowsRestored(key) => shell.transaction_ended(key, window, cx),
             }),
             cx.subscribe_in(&navigator, window, |shell, _, event, window, cx| {
                 shell.on_navigator(event, window, cx)
@@ -306,9 +308,17 @@ impl Workbench {
     }
 
     fn workspace(&self, cx: &App) -> Workspace {
+        let saved: Vec<(usize, SavedTab)> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .filter_map(|(index, tab)| Some((index, tab.snapshot(cx)?)))
+            .collect();
+        let before = saved.iter().filter(|(index, _)| *index < self.active);
+        let active = before.count().min(saved.len().saturating_sub(1));
         Workspace {
-            tabs: self.tabs.iter().map(|tab| tab.snapshot(cx)).collect(),
-            active: self.active,
+            tabs: saved.into_iter().map(|(_, tab)| tab).collect(),
+            active,
             theme: self.theme,
             language: self.language,
             local_reviewed: self.local_reviewed,
@@ -486,10 +496,11 @@ impl Workbench {
     }
 
     fn current(&self, cx: &App) -> Option<(ConnectionId, String)> {
-        if let Some(tab) = self.tabs.get(self.active) {
+        let shown = self.tabs.get(self.active);
+        let hub = self.hub.read(cx);
+        if let Some(tab) = shown.filter(|tab| hub.profile(tab.connection(cx)).is_some()) {
             return Some((tab.connection(cx), tab.database(cx)));
         }
-        let hub = self.hub.read(cx);
         self.selected
             .filter(|id| hub.profile(*id).is_some())
             .or_else(|| hub.profiles().first().map(|profile| profile.id))
@@ -514,6 +525,27 @@ impl Workbench {
             Ok(script) => self.open_script(script.id, database, window, cx),
             Err(error) => window.toast(Toast::error(tr(cx).error(&error)), cx),
         }
+    }
+
+    pub fn open_pro(&mut self, kind: ProKind, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self
+            .tabs
+            .iter()
+            .position(|tab| matches!(tab, WorkTab::Pro(pro) if pro.read(cx).kind == kind));
+        if let Some(index) = open {
+            return self.activate(index, window, cx);
+        }
+        let services = self.hub.read(cx).services().clone();
+        let connection = self.current(cx).map(|(connection, _)| connection);
+        let tab = cx.new(|cx| ProTab::new(kind, services, connection, window, cx));
+        cx.subscribe_in(&tab, window, |shell, _, event: &OpenScript, window, cx| {
+            let content = event.content.clone();
+            shell.new_script(event.connection, String::new(), content, window, cx)
+        })
+        .detach();
+        cx.observe(&tab, |_, _, cx| cx.notify()).detach();
+        self.tabs.push(WorkTab::Pro(tab));
+        self.activate(self.tabs.len() - 1, window, cx);
     }
 
     pub(super) fn open_script(
@@ -623,6 +655,11 @@ impl Workbench {
                 window,
                 cx,
             ),
+            NavigatorEvent::Import {
+                connection,
+                database,
+                table,
+            } => self.import_table((*connection, database.clone()), table.clone(), window, cx),
             NavigatorEvent::Generate {
                 connection,
                 database,
@@ -683,6 +720,27 @@ impl Workbench {
         );
         if let Some(WorkTab::Table(tab)) = self.tabs.get(self.active) {
             tab.update(cx, |tab, cx| tab.export_data(format, window, cx));
+        }
+    }
+
+    fn import_table(
+        &mut self,
+        (connection, database): (ConnectionId, String),
+        table: TableRef,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_table(
+            connection,
+            database,
+            table,
+            TableKind::Table,
+            Some(TableView::Data),
+            window,
+            cx,
+        );
+        if let Some(WorkTab::Table(tab)) = self.tabs.get(self.active) {
+            tab.update(cx, |tab, cx| tab.import_csv(window, cx));
         }
     }
 
@@ -1074,8 +1132,9 @@ impl Workbench {
         if let WorkTab::Sql(sql) = &tab {
             sql.update(cx, |sql, cx| sql.discard_if_empty(cx));
         }
-        let saved = tab.snapshot(cx);
-        if self.can_reopen(&saved, cx) {
+        if let Some(saved) = tab.snapshot(cx)
+            && self.can_reopen(&saved, cx)
+        {
             self.closed.push((index, saved));
             let excess = self.closed.len().saturating_sub(REOPENABLE_TABS);
             self.closed.drain(..excess);
@@ -1206,7 +1265,7 @@ impl Workbench {
                 let key = tab.read(cx).key(cx);
                 self.hub.update(cx, |hub, cx| hub.refresh_catalog(&key, cx));
             }
-            None => {}
+            Some(WorkTab::Pro(_)) | None => {}
         }
     }
 
@@ -1335,6 +1394,7 @@ impl Render for Workbench {
         let body = match self.tabs.get(self.active) {
             Some(WorkTab::Sql(tab)) => tab.clone().into_any_element(),
             Some(WorkTab::Table(tab)) => tab.clone().into_any_element(),
+            Some(WorkTab::Pro(tab)) => tab.clone().into_any_element(),
             None if self.hub.read(cx).profiles().is_empty() => self.first_run(cx),
             None => div().into_any_element(),
         };
@@ -1417,7 +1477,7 @@ impl Render for Workbench {
                 match shell.tabs.get(shell.active) {
                     Some(WorkTab::Table(tab)) => tab.update(cx, |tab, cx| tab.save(window, cx)),
                     Some(WorkTab::Sql(tab)) => tab.update(cx, |tab, cx| tab.save(window, cx)),
-                    None => {}
+                    Some(WorkTab::Pro(_)) | None => {}
                 }
             }))
             .on_action(

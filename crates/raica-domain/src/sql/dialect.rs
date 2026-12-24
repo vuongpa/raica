@@ -93,11 +93,11 @@ pub fn change_statement(engine: Engine, table: &TableRef, change: &RowChange) ->
         RowChange::Update { key, values } => format!(
             "UPDATE {target} SET {} WHERE {}",
             assignments(engine, values),
-            matching(engine, key)
+            key_condition(engine, key)
         ),
         RowChange::Insert { values } => insert(engine, &target, values),
         RowChange::Delete { key } => {
-            format!("DELETE FROM {target} WHERE {}", matching(engine, key))
+            format!("DELETE FROM {target} WHERE {}", key_condition(engine, key))
         }
     }
 }
@@ -116,7 +116,7 @@ fn assignments(engine: Engine, values: &ColumnValues) -> String {
         .join(", ")
 }
 
-fn matching(engine: Engine, key: &ColumnValues) -> String {
+pub fn key_condition(engine: Engine, key: &ColumnValues) -> String {
     if key.is_empty() {
         return "1 = 0".to_string();
     }
@@ -156,6 +156,34 @@ pub(super) fn literal(engine: Engine, cell: &Cell) -> String {
         Cell::Binary(_) => "raica_binary_value_is_not_editable".to_string(),
         Cell::Text(value) => text_literal(engine, value),
     }
+}
+
+pub fn insert_head(engine: Engine, table: &TableRef, columns: &[&str]) -> String {
+    let columns = columns
+        .iter()
+        .map(|column| quote_identifier(engine, column))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let verb = match engine {
+        Engine::Sqlite => "INSERT OR ABORT",
+        Engine::Postgres | Engine::Mysql => "INSERT",
+    };
+    format!("{verb} INTO {} ({columns})", qualified_name(engine, table))
+}
+
+pub fn insert_rows<'a>(
+    engine: Engine,
+    head: &str,
+    rows: impl Iterator<Item = &'a [Cell]>,
+) -> String {
+    let rows = rows
+        .map(|cells| {
+            let values: Vec<String> = cells.iter().map(|cell| literal(engine, cell)).collect();
+            format!("({})", values.join(", "))
+        })
+        .collect::<Vec<_>>()
+        .join(",\n");
+    format!("{head} VALUES\n{rows}")
 }
 
 pub fn text_literal(engine: Engine, value: &str) -> String {

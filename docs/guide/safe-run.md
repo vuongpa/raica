@@ -39,11 +39,13 @@ Choose **Manual commit** in the toolbar to keep a transaction open over several 
 
 ## Undo a committed change
 
-After you commit a safe run of a plain `UPDATE` or `DELETE`, you can undo it for 7 days.
+After you commit a safe run of a plain `UPDATE` or `DELETE`, or of a save from the data grid, you can undo it for 7 days.
 
 1. Press `Ctrl+H` outside the SQL editor, or choose the clock button.
 2. Choose **Undo** on the statement.
 3. Check the rows that will be restored, then choose **Commit**.
+
+A save from the grid is one entry in History, and one undo takes back all of it: changed rows get their old values, deleted rows are added again, and added rows are removed. In the dialog, `+` marks a row that will be added and `-` a row that will be removed.
 
 ![Statement history with the Undo button](../images/history-undo.png)
 
@@ -53,9 +55,10 @@ Undo writes a row only if it still holds what your statement left there. A row t
 
 ## When there is no undo
 
-The dialog tells you before you commit, with the reason. Undo works only for one `UPDATE` or `DELETE` on one ordinary table that ran in Safe run. It is not offered in these cases:
+The dialog tells you before you commit, with the reason. Undo works only for one `UPDATE` or `DELETE`, or one grid save, on one ordinary table that ran in Safe run. It is not offered in these cases:
 
-- Scripts, edits saved from the data grid, and statements with a subquery, a join, or `LIMIT`.
+- Scripts, and statements with a subquery, a join, or `LIMIT`.
+- On MySQL, a new row whose key the server does not report, for example a UUID default.
 - Functions whose result can differ on a second call.
 - Tables with no primary key, with triggers, with cascading foreign keys, with partitions or inheritance, or with generated or identity columns.
 - A change to the primary key itself.

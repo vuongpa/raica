@@ -28,12 +28,16 @@ With manual commit on Prod, a transaction left idle for 5 minutes is rolled back
 
 ## Undo
 
-A safe run of one plain `UPDATE` or `DELETE` can be undone from History for 7 days after it is committed. Raica keeps the old rows on your computer and writes them back through another safe run.
+A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, can be undone from History for 7 days after it is committed. Raica keeps the old rows on your computer and writes them back through another safe run.
 
 **Undo writes a row only if it still holds exactly what your statement left there.** A row changed, deleted or recreated since is listed and left alone.
 
 | Promise | Proof |
 |---|---|
+| A grid save that changes, deletes and adds rows is undone as a whole, in the reverse order, on all three engines | `grid_undo_reverses_updates_deletes_and_new_rows`, `grid_undo_writes_back_in_the_reverse_order` |
+| Undoing an added row removes exactly that row, by the key the server gave it | `grid_undo_removes_exactly_the_row_the_server_numbered`, `mysql_grid_undo_follows_a_number_typed_as_zero` |
+| After a grid save, rows someone else changed, deleted or recreated are listed and left alone | `grid_undo_leaves_rows_someone_else_touched` |
+| A grid save that cannot be undone says why before Commit, and can still be committed | `grid_saves_that_cannot_be_undone_say_why`, `mysql_grid_undo_is_refused_when_the_new_key_cannot_be_known` |
 | `NULL`, decimals, timestamps with time zones, binary, JSON, unicode and quotes come back exactly | `postgres_undo_puts_every_value_back`, `mysql_undo_puts_every_value_back`, `sqlite_undo_puts_every_value_back` |
 | Session settings at the time of the undo do not change what is written | `postgres_undo_is_not_moved_by_session_settings`, `mysql_undo_is_not_moved_by_session_settings` |
 | Columns the statement did not change are not written, and an automatic update time keeps its old value | `undo_leaves_columns_the_statement_did_not_change`, `mysql_undo_keeps_an_automatic_update_time`, `sqlite_undo_gives_a_deleted_row_its_rowid_back` |
@@ -50,6 +54,18 @@ A safe run of one plain `UPDATE` or `DELETE` can be undone from History for 7 da
 | The old rows are in files only your account can read, deleted after 7 days or with their connection | `keeps_undo_data_private_and_shrinks_it_in_place`, `deletes_undo_data_after_seven_days`, `deleting_a_connection_deletes_its_undo_data` |
 | The old rows are saved before Commit is possible, and dropped when nothing was committed | by hand |
 
+## Compare and analyze (Pro)
+
+| Promise | Proof |
+|---|---|
+| A schema script leaves out drops and type changes unless you tick them | `postgres_schema_script_makes_the_target_like_the_source`, `mysql_schema_script_makes_the_target_like_the_source`, `sqlite_schema_script_makes_the_target_like_the_source` |
+| A data script has no `DELETE` unless you tick it | `postgres_data_script_makes_the_target_like_the_source`, `mysql_data_script_makes_the_target_like_the_source`, `sqlite_data_script_makes_the_target_like_the_source` |
+| A table without a primary key is not compared | `data_compare_refuses_a_table_without_a_primary_key` |
+| A stopped data compare shows no result | `a_stopped_data_compare_reports_no_result` |
+| More than 10,000 differences give counts and no script | `more_than_ten_thousand_changes_get_a_count_and_no_script` |
+| Slow queries enables nothing on the server | `postgres_slow_queries_say_what_is_missing_and_enable_nothing` |
+| These screens connect read-only and open scripts in the editor without running them | by hand |
+
 ## Any connection
 
 | Promise | Proof |
@@ -58,12 +74,31 @@ A safe run of one plain `UPDATE` or `DELETE` can be undone from History for 7 da
 | A write that was cut off at a blank line is confirmed | `a_write_cut_at_a_blank_line_is_confirmed_on_any_connection` |
 | A read-only connection refuses writes, in the app and on the server | `enforces_read_only` |
 | Saving grid edits changes all rows or none when a row no longer matches | `applies_changes_and_rolls_back_conflicts` |
+| A grid edit changes the row the grid showed, whatever date format the session uses | `a_grid_save_changes_the_row_it_showed_whatever_the_session_formats` |
 | Losing a connection with uncommitted work is reported, not silently retried | `a_lost_connection_with_pending_work_is_reported` |
 | A connection that went silent, as after sleep or a network drop, is replaced, and uncommitted work on it is reported as lost (PostgreSQL, MySQL) | the four `*_after_the_network_goes_silent` and `*_when_the_network_goes_silent` tests |
 | Cancel drops what is waiting for the connection first; the statement running ahead of it is stopped only by cancelling again | `cancelling_what_is_waiting_leaves_the_running_statement_alone` |
 | Exporting all rows runs only a single query that reads, again, inside a read-only transaction | `only_a_single_read_that_returns_rows_can_be_run_again`, the three `exporting_every_row_reads_again_without_writing` tests |
 | On Prod, exporting all rows asks before it runs the query again | by hand |
 | MySQL statements that would commit your pending work by themselves are refused | `mysql_statements_that_would_commit_pending_work_are_refused`, `refuses_to_commit_pending_work_as_a_side_effect` |
+
+## CSV import
+
+Imported rows cannot be undone, and the safe run says so before Commit.
+
+| Promise | Proof |
+|---|---|
+| On Prod an import goes through Safe run; Rollback keeps nothing and Commit writes every value as it is in the file | `production_and_read_only_connections_hold_an_import_back`, `a_file_arrives_exactly_on_every_engine` |
+| One bad row keeps nothing and is named by its line in the file | `one_bad_row_leaves_nothing_and_names_its_line`, `a_nul_character_stops_a_postgres_import_at_its_line` |
+| A read-only connection takes no import | `production_and_read_only_connections_hold_an_import_back` |
+| A cancelled import keeps nothing, also when it is stopped during its last rows or while it waits for a lock | `a_running_import_can_be_cancelled_and_leaves_nothing`, `stop_is_obeyed_while_the_last_rows_are_going_in`, `stop_frees_an_import_that_waits_for_a_lock` |
+| Stopping an import keeps the edits already waiting for your Commit | `stopping_an_import_keeps_the_edits_already_waiting_for_commit` |
+| Commit is refused while an import is running | `a_commit_pressed_while_an_import_runs_does_not_commit_it` |
+| With manual commit the import joins your transaction and Rollback removes it | `an_import_runs_on_its_own_or_joins_an_open_transaction` |
+| A file whose first line changed since the preview is refused | `a_file_that_changed_since_the_preview_is_refused`, `a_headerless_file_that_changed_since_the_preview_is_refused` |
+| MySQL does not shorten or convert a value to make it fit | `mysql_does_not_bend_values_to_fit` |
+| A table without transactions is refused | `mysql_tables_without_transactions_take_no_import` |
+| An import never replaces a row, even in a SQLite table declared `ON CONFLICT REPLACE` | `sqlite_never_replaces_a_row_on_import` |
 
 ## Choosing the connection type
 
@@ -144,7 +179,7 @@ On MySQL and MariaDB a read-only transaction does not stop a procedure that comm
 
 **The connection type is your answer.** Safe run only happens on connections marked Prod. A port forward you set up yourself makes a remote server look like this computer, so Raica will not question marking it Local.
 
-**Undo is narrow and compares values, not history.** Edits made in the data grid, scripts with several statements, and writes made outside a safe run have no undo. A row that someone changed and then set back to exactly what your statement had written looks untouched, and undo will restore it. Whatever the write set in motion elsewhere, such as replication consumers, caches or messages, is not taken back. A copy of a server answering at the same address with the same identity cannot be told from the original.
+**Undo is narrow and compares values, not history.** Scripts with several statements and writes made outside a safe run have no undo. On MySQL, a new row whose key comes from a default other than `AUTO_INCREMENT`, or is stored differently from what was typed, has no undo. A row that someone changed and then set back to exactly what your statement had written looks untouched, and undo will restore it. Whatever the write set in motion elsewhere, such as replication consumers, caches or messages, is not taken back. A copy of a server answering at the same address with the same identity cannot be told from the original.
 
 **Undo keeps production values on your disk.** The files are not encrypted. They are removed after 7 days while Raica is running, or the next time it starts.
 
