@@ -18,7 +18,7 @@ GUIDE = ROOT / "docs" / "guide"
 FONTS = ROOT / "crates" / "raica-ui" / "assets" / "fonts"
 REPO = "https://github.com/vuongpa/raica"
 LOGO = ROOT / "design" / "logo" / "raica.svg"
-GUIDE_PAGES = ["README", "install", "connect", "safe-run", "daily-work", "shortcuts", "privacy", "troubleshooting"]
+GUIDE_PAGES = ["README", "install", "connect", "safe-run", "daily-work", "pro", "shortcuts", "privacy", "troubleshooting"]
 TEXT = {
     "en": {
         "home": "Home",
@@ -31,6 +31,7 @@ TEXT = {
         "switch": "Language",
         "security": "Security",
         "license": "Apache 2.0 license",
+        "license_pro": "Pro: Elastic License 2.0",
         "affiliation": "Not affiliated with DBeaver",
         "description": "A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.",
     },
@@ -45,6 +46,7 @@ TEXT = {
         "switch": "Ngôn ngữ",
         "security": "Bảo mật",
         "license": "Giấy phép Apache 2.0",
+        "license_pro": "Pro: Elastic License 2.0",
         "affiliation": "Không liên quan tới DBeaver",
         "description": "Chương trình database native cho PostgreSQL, MySQL, MariaDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.",
     },
@@ -248,6 +250,7 @@ def layout(page, pages):
 </main>
 <footer>
 <a href="{REPO}/blob/main/LICENSE">{words["license"]}</a>
+<a href="{REPO}/blob/main/crates/raica-app/src/pro/LICENSE">{words["license_pro"]}</a>
 <a href="{REPO}/blob/main/SECURITY.md">{words["security"]}</a>
 <a href="{REPO}/issues">Issues</a>
 <span>{words["affiliation"]}</span>

@@ -2,7 +2,7 @@
 
 ## Network
 
-Raica has no account, no telemetry, no crash reports, and no automatic update check. It connects only to the database servers you configure, and to their SSH hosts through your `ssh` when a connection uses a tunnel. It has no HTTP client.
+Raica has no telemetry, no crash reports, and no automatic update check. This beta has no account and no license check, including for the [Pro features](pro.md). It connects only to the database servers you configure, and to their SSH hosts through your `ssh` when a connection uses a tunnel. It has no HTTP client.
 
 **Help > Check for updates on GitHub** opens a page in your browser. **Help > Copy diagnostics** puts the Raica version, operating system, display server, and graphics adapter on your clipboard. It holds no host, user name, or password, and Raica sends nothing.
 
