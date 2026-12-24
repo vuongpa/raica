@@ -5,7 +5,11 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _,
 };
 
-use crate::theme::{Theme, size};
+use crate::{
+    focus::tab_stop,
+    theme::{Theme, size},
+    window_ext::WindowExt as _,
+};
 
 type Select = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
@@ -44,7 +48,8 @@ impl Segmented {
 }
 
 impl RenderOnce for Segmented {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let reachable = window.has_dialog(cx);
         let theme = Theme::of(cx);
         let normal = theme.palette.segment;
         let active = theme.palette.segment_selected;
@@ -73,6 +78,7 @@ impl RenderOnce for Segmented {
                     this.hover(|hover| hover.bg(normal.hover))
                 })
                 .child(label)
+                .when(reachable, |this| tab_stop(this, false, cx))
                 .when_some(on_select, |this, on_select| {
                     this.on_click(move |_, window, cx| on_select(index, window, cx))
                 })

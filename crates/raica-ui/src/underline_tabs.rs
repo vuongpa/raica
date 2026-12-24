@@ -6,7 +6,11 @@ use gpui::{
     transparent_black,
 };
 
-use crate::theme::{Surface, Theme, size};
+use crate::{
+    focus::tab_stop,
+    theme::{Surface, Theme, size},
+    window_ext::WindowExt as _,
+};
 
 type Select = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
@@ -45,7 +49,8 @@ impl UnderlineTabs {
 }
 
 impl RenderOnce for UnderlineTabs {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let reachable = window.has_dialog(cx);
         let theme = Theme::of(cx);
         let content = theme.surface(Surface::Content);
         let accent = theme.palette.accent;
@@ -63,6 +68,7 @@ impl RenderOnce for UnderlineTabs {
                 .border_color(if active { accent } else { transparent_black() })
                 .when(active, |this| this.font_weight(FontWeight::SEMIBOLD))
                 .child(label)
+                .when(reachable, |this| tab_stop(this, true, cx))
                 .when_some(on_select, |this, on_select| {
                     this.on_click(move |_, window, cx| on_select(index, window, cx))
                 })

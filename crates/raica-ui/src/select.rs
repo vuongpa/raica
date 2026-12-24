@@ -7,6 +7,7 @@ use gpui::{
 use gpui_base::ElementExt as _;
 
 use crate::{
+    focus::tab_stop,
     icon::{Icon, IconName},
     menu::{Menu, MenuItem},
     theme::{Surface, Theme, size},
@@ -100,6 +101,7 @@ impl RenderOnce for Select {
             .read(cx)
             .clone();
         let measured = anchor.clone();
+        let reachable = window.has_dialog(cx) && !self.disabled;
         let theme = Theme::of(cx);
         let surface = theme.surface(self.surface);
         let disabled = self.disabled;
@@ -152,6 +154,7 @@ impl RenderOnce for Select {
                     .inset_0()
                     .on_prepaint(move |bounds, _, _| measured.set(bounds)),
             )
+            .when(reachable, |this| tab_stop(this, false, cx))
             .when(!disabled, |this| {
                 this.on_click(move |_, window, cx| {
                     let menu =

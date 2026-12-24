@@ -12,6 +12,7 @@ mod context_menu;
 mod dialog;
 mod editor_style;
 mod find_bar;
+mod focus;
 mod fonts;
 mod form;
 mod highlight;

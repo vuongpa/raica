@@ -6,8 +6,10 @@ use gpui::{
 };
 
 use crate::{
+    focus::tab_stop,
     icon::{Icon, IconName},
     theme::{Surface, Theme, size},
+    window_ext::WindowExt as _,
 };
 
 type Change = Rc<dyn Fn(bool, &mut Window, &mut App)>;
@@ -54,7 +56,8 @@ impl Checkbox {
 }
 
 impl RenderOnce for Checkbox {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let reachable = window.has_dialog(cx) && !self.disabled;
         let theme = Theme::of(cx);
         let content = theme.surface(Surface::Content);
         let checked = self.checked;
@@ -97,6 +100,7 @@ impl RenderOnce for Checkbox {
                     }),
             )
             .children(self.label)
+            .when(reachable, |this| tab_stop(this, true, cx))
             .when_some(change, |this, change| {
                 this.on_click(move |_, window, cx| change(!checked, window, cx))
             })

@@ -9,6 +9,7 @@ use gpui::{
 use gpui_base::ElementExt as _;
 
 use crate::{
+    focus::{pressed_by_enter, ringed},
     icon::{Icon, IconName},
     menu::{Menu, MenuBuilder},
     spinner::Spinner,
@@ -276,10 +277,15 @@ impl RenderOnce for Button {
         let has_menu = menu.is_some();
         let square = self.square;
         let leading = self.leading;
+        let reachable = window.has_dialog(cx);
+        let enter_presses = self.kind != ButtonKind::Danger;
+        let unfilled = self.kind == ButtonKind::Ghost;
 
         gpui_base::Button::new(self.id)
             .disabled(disabled)
-            .focusable(false)
+            .focusable(reachable)
+            .when(reachable, |this| ringed(this, unfilled, cx))
+            .when(reachable && enter_presses, pressed_by_enter)
             .relative()
             .flex()
             .flex_none()

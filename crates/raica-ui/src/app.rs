@@ -6,7 +6,7 @@ use gpui::{
 use gpui_base::Root;
 
 use crate::{
-    code_editor, fonts,
+    code_editor, focus, fonts,
     labels::Labels,
     layers::Layers,
     menu_view, table,
@@ -23,6 +23,7 @@ pub fn init(appearance: Appearance, cx: &mut App) -> gpui::Result<()> {
     Root::register_plugin(cx, Layers::new);
     Root::register_plugin(cx, WindowFrame::new);
     menu_view::init(cx);
+    focus::init(cx);
     code_editor::init(cx);
     tree::init(cx);
     table::init(cx);
