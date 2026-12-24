@@ -1423,8 +1423,8 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
 
     fn transaction_lost(&self, writes: u64) -> String {
         format!(
-            "Connection lost, {} rolled back. Roll back to continue.",
-            self.counted(writes, "write was", "writes were")
+            "The transaction with {} is no longer open. Check the data, then roll back.",
+            self.counted(writes, "pending write", "pending writes")
         )
     }
 

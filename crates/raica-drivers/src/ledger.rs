@@ -146,12 +146,12 @@ impl Ledger {
         }
     }
 
-    pub fn record(&self, effect: Effect, succeeded: bool, status: LinkTransaction) {
+    pub fn record(&self, engine: Engine, effect: Effect, succeeded: bool, status: LinkTransaction) {
         let previous = self.transaction();
         let writes = previous.pending_writes();
         match status {
             LinkTransaction::Idle => {
-                let ended_on_purpose = succeeded
+                let ended_on_purpose = (succeeded && engine != Engine::Mysql)
                     || matches!(
                         effect,
                         Effect::Commit | Effect::Rollback | Effect::ImplicitCommit
@@ -233,22 +233,45 @@ mod tests {
     #[test]
     fn a_failed_statement_that_ends_the_transaction_loses_the_work() {
         let ledger = open(CommitMode::Manual, 1);
-        ledger.record(Effect::Write, false, LinkTransaction::Idle);
+        ledger.record(
+            Engine::Postgres,
+            Effect::Write,
+            false,
+            LinkTransaction::Idle,
+        );
         assert_eq!(ledger.transaction(), TransactionState::Lost { writes: 1 });
 
         let ledger = open(CommitMode::Manual, 1);
-        ledger.record(Effect::Commit, false, LinkTransaction::Idle);
+        ledger.record(
+            Engine::Postgres,
+            Effect::Commit,
+            false,
+            LinkTransaction::Idle,
+        );
+        assert_eq!(ledger.transaction(), TransactionState::Idle);
+    }
+
+    #[test]
+    fn a_mysql_statement_that_was_not_asked_to_end_the_transaction_loses_the_work() {
+        let ledger = open(CommitMode::Manual, 1);
+        ledger.record(Engine::Mysql, Effect::Write, true, LinkTransaction::Idle);
+        assert_eq!(ledger.transaction(), TransactionState::Lost { writes: 1 });
+
+        let ledger = open(CommitMode::Manual, 1);
+        ledger.record(Engine::Sqlite, Effect::Read, true, LinkTransaction::Idle);
         assert_eq!(ledger.transaction(), TransactionState::Idle);
     }
 
     #[test]
     fn only_successful_writes_are_counted() {
         let ledger = open(CommitMode::Manual, 0);
-        ledger.record(Effect::Read, true, LinkTransaction::Active);
-        ledger.record(Effect::Write, true, LinkTransaction::Active);
-        ledger.record(Effect::Write, false, LinkTransaction::Active);
+        let record =
+            |effect, succeeded, status| ledger.record(Engine::Postgres, effect, succeeded, status);
+        record(Effect::Read, true, LinkTransaction::Active);
+        record(Effect::Write, true, LinkTransaction::Active);
+        record(Effect::Write, false, LinkTransaction::Active);
         assert_eq!(ledger.transaction(), TransactionState::Open { writes: 1 });
-        ledger.record(Effect::Write, false, LinkTransaction::Aborted);
+        record(Effect::Write, false, LinkTransaction::Aborted);
         assert_eq!(ledger.transaction(), TransactionState::Failed { writes: 1 });
     }
 

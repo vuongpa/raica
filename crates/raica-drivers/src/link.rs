@@ -48,6 +48,12 @@ pub(crate) trait Link: Send {
         ServerMessages::default()
     }
     async fn run(&mut self, statement: &str) -> Result<u64>;
+    async fn mark_transaction(&mut self) -> Result<()> {
+        Ok(())
+    }
+    async fn check_transaction(&mut self) -> Result<()> {
+        Ok(())
+    }
     async fn stream(
         &mut self,
         statement: &str,

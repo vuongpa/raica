@@ -48,6 +48,7 @@ const SENDS_UTF8: &str = "SELECT current_setting('client_encoding') = 'UTF8'";
 const KEY_SETTINGS: &str =
     "SELECT current_setting('client_encoding') || ' ' || current_setting('lc_monetary')";
 const READ_ONLY_DEFAULT: &str = "SET default_transaction_read_only = on";
+const CHECK_TRANSACTION: &str = "SAVEPOINT raica_proof; RELEASE SAVEPOINT raica_proof";
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
 const KEEPALIVE_RETRIES: u32 = 3;
@@ -581,6 +582,21 @@ impl Link for PostgresLink {
             Outcome::Affected(affected) => Ok(affected),
             Outcome::Rows(_) => Ok(0),
         }
+    }
+
+    async fn check_transaction(&mut self) -> Result<()> {
+        let Err(error) = self.client.batch_execute(CHECK_TRANSACTION).await else {
+            return Ok(());
+        };
+        Err(match error.code() {
+            Some(state) if *state == SqlState::IN_FAILED_SQL_TRANSACTION => {
+                Error::Refused(Refusal::FailedTransaction)
+            }
+            Some(state) if *state == SqlState::NO_ACTIVE_SQL_TRANSACTION => {
+                Error::Refused(Refusal::TransactionEnded)
+            }
+            _ => self.failure(error),
+        })
     }
 
     async fn stream(

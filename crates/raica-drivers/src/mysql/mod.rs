@@ -38,6 +38,9 @@ const SYNTAX_ERROR: u16 = 1149;
 const NAME_THAT_TRIPS_THE_SKIP: &str = "NotValidForName";
 const CHANGES_NOT_UNDONE: u16 = 1196;
 const UNKNOWN_THREAD: u16 = 1094;
+const NO_SUCH_SAVEPOINT: u16 = 1305;
+const MARK_TRANSACTION: &str = "SAVEPOINT raica_open";
+const CHECK_TRANSACTION: &str = "RELEASE SAVEPOINT raica_open";
 const SAFE_RUN_LIMITS: &str = "SET SESSION innodb_lock_wait_timeout = 5, \
     SESSION lock_wait_timeout = 5, SESSION wait_timeout = 45";
 const KEY_SETTINGS: &str =
@@ -518,6 +521,20 @@ impl Link for MysqlLink {
         Ok(self.change(statement).await?.0)
     }
 
+    async fn mark_transaction(&mut self) -> Result<()> {
+        self.command(MARK_TRANSACTION).await
+    }
+
+    async fn check_transaction(&mut self) -> Result<()> {
+        match self.connection.query_drop(CHECK_TRANSACTION).await {
+            Ok(()) => Ok(()),
+            Err(MysqlError::Server(server)) if server.code == NO_SUCH_SAVEPOINT => {
+                Err(Error::Refused(Refusal::TransactionEnded))
+            }
+            Err(error) => Err(self.failure(error)),
+        }
+    }
+
     async fn unwritable_columns(&mut self, table: &TableRef) -> Result<Vec<String>> {
         catalog::bit_columns(&mut self.connection, table)
             .await
@@ -667,7 +684,8 @@ impl Link for MysqlLink {
             .await
             .map_err(|error| self.failure(error))?;
         self.command(SAFE_RUN_LIMITS).await?;
-        self.command("START TRANSACTION").await
+        self.command("START TRANSACTION").await?;
+        self.mark_transaction().await
     }
 
     async fn count_safe_run(&mut self, ran: &[Ran]) -> Result<Counted> {

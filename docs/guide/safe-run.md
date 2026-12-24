@@ -37,6 +37,8 @@ A blank line ends a statement. If a blank line cuts off the rest of a write, for
 
 Choose **Manual commit** in the toolbar to keep a transaction open over several statements. On Production, Raica asks before each write, and the status bar shows the pending rows and how long you have held them. A transaction that sits idle for 5 minutes is rolled back, with a warning one minute earlier.
 
+Commit succeeds only if the server still holds your whole transaction. A server can give it up on its own, for example after a failed statement on PostgreSQL or a deadlock on MySQL. Raica then says so, and nothing is reported as saved. Check the data, choose **Rollback**, and run your changes again.
+
 ## Undo a committed change
 
 After you commit a safe run of a plain `UPDATE` or `DELETE`, or of a save from the data grid, you can undo it for 7 days.

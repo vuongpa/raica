@@ -37,6 +37,8 @@ Một dòng trống kết thúc câu lệnh. Nếu dòng trống làm câu ghi b
 
 Chọn **Commit thủ công** trên thanh công cụ để giữ một transaction qua nhiều câu lệnh. Trên Production, Raica hỏi trước mỗi câu ghi, thanh trạng thái hiện số dòng đang chờ và thời gian bạn đã giữ. Transaction để yên 5 phút sẽ bị rollback, có cảnh báo trước một phút.
 
+Commit chỉ thành công khi server còn giữ nguyên cả transaction của bạn. Server có thể tự bỏ nó, ví dụ sau một câu lệnh lỗi trên PostgreSQL hoặc deadlock trên MySQL. Khi đó Raica báo rõ và không báo là đã lưu. Hãy kiểm tra dữ liệu, chọn **Rollback**, rồi chạy lại thay đổi của bạn.
+
 ## Hoàn tác thay đổi đã commit
 
 Sau khi commit qua Safe run một `UPDATE` hoặc `DELETE` đơn giản, hoặc một lần lưu dữ liệu sửa trên bảng, bạn có 7 ngày để hoàn tác.

@@ -164,7 +164,7 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
                 "Transaction đã lỗi, hãy ROLLBACK trước khi chạy tiếp".into()
             }
             Refusal::TransactionLost(writes) => format!(
-                "Mất kết nối, {} câu ghi chưa commit đã bị rollback. Hãy ROLLBACK để chạy tiếp",
+                "Transaction chứa {} câu ghi chưa commit không còn mở, hãy kiểm tra dữ liệu rồi ROLLBACK để chạy tiếp",
                 self.number(u64::from(*writes))
             ),
             Refusal::CommitUnknown => {
@@ -1610,7 +1610,7 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
 
     fn transaction_lost(&self, writes: u64) -> String {
         format!(
-            "Mất kết nối, {} câu ghi đã bị rollback. Hãy rollback để chạy tiếp.",
+            "Transaction chứa {} câu ghi chưa commit không còn mở. Kiểm tra dữ liệu rồi rollback.",
             self.number(writes)
         )
     }

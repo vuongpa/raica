@@ -91,11 +91,13 @@ impl Core {
             },
         };
         *slot = Some(link);
-        Ok(Lease {
+        let mut lease = Lease {
             core: self,
             slot,
             running,
-        })
+        };
+        lease.notice_ended_transaction().await;
+        Ok(lease)
     }
 
     pub fn try_lease(&self, ticket: u64) -> Option<Lease<'_>> {
@@ -294,6 +296,56 @@ impl<'a> Lease<'a> {
         self.link()?.run(statement).await
     }
 
+    async fn begin(&mut self) -> Result<()> {
+        self.run("BEGIN").await?;
+        self.mark().await;
+        Ok(())
+    }
+
+    async fn mark(&mut self) {
+        for _ in 0..CLEANUP_ATTEMPTS {
+            if let Some(link) = self.slot.as_mut()
+                && link.mark_transaction().await.is_ok()
+            {
+                return;
+            }
+        }
+    }
+
+    async fn notice_ended_transaction(&mut self) {
+        if self.core.engine == Engine::Postgres || !self.core.ledger.is_open() {
+            return;
+        }
+        if let Some(link) = self.slot.as_mut()
+            && matches!(
+                link.transaction_status(LinkTransaction::Active, true).await,
+                Ok(LinkTransaction::Idle)
+            )
+        {
+            self.core.ledger.discard();
+        }
+    }
+
+    async fn check_pending(&mut self) -> Result<()> {
+        let writes = self.core.ledger.transaction().pending_writes();
+        let Err(error) = self.link()?.check_transaction().await else {
+            return Ok(());
+        };
+        if error == Error::Refused(Refusal::TransactionEnded) {
+            self.core.ledger.discard();
+        } else {
+            match self.observe(LinkTransaction::Active, false).await {
+                Some(LinkTransaction::Active) => {}
+                Some(LinkTransaction::Aborted) => {
+                    self.core.ledger.set(TransactionState::Failed { writes });
+                }
+                Some(LinkTransaction::Idle) => self.core.ledger.discard(),
+                None => self.drop_link(),
+            }
+        }
+        Err(self.core.ledger.refusal().unwrap_or(error))
+    }
+
     pub async fn observe(
         &mut self,
         expected: LinkTransaction,
@@ -341,6 +393,12 @@ impl<'a> Lease<'a> {
 
     pub async fn commit_own(&mut self) -> Result<()> {
         self.running.pause();
+        if let Err(error) = self.link()?.check_transaction().await {
+            if self.run("ROLLBACK").await.is_err() {
+                *self.slot = None;
+            }
+            return Err(error);
+        }
         let Err(error) = self.run("COMMIT").await else {
             return Ok(());
         };
@@ -363,7 +421,8 @@ impl<'a> Lease<'a> {
         match self.observe(LinkTransaction::Idle, result.is_ok()).await {
             Some(LinkTransaction::Idle) => self.core.ledger.set(TransactionState::Idle),
             Some(LinkTransaction::Active) => {
-                self.core.ledger.set(TransactionState::Open { writes })
+                self.core.ledger.set(TransactionState::Open { writes });
+                self.mark().await;
             }
             Some(LinkTransaction::Aborted) => {
                 self.core.ledger.set(TransactionState::Failed { writes })
@@ -400,20 +459,24 @@ impl<'a> Lease<'a> {
         }
         let ledger = &self.core.ledger;
         ledger.admit(self.core.engine, part.effect)?;
+        if ledger.is_open() && part.commits(self.core.engine) {
+            self.check_pending().await?;
+        }
         let state = ledger.state();
         let opens = state.commit_mode == CommitMode::Manual
             && state.transaction == TransactionState::Idle
             && matches!(part.effect, Effect::Read | Effect::Write);
         if opens {
-            self.run("BEGIN").await?;
+            self.begin().await?;
             ledger.begun();
         }
+        let was_open = ledger.is_open();
         let expected = ledger.expected_after(part.effect);
         let result = self.link()?.query(&part.text, max_rows).await;
         heard.append(self.link()?.take_messages());
         match self.observe(expected, result.is_ok()).await {
             Some(status) => {
-                ledger.record(part.effect, result.is_ok(), status);
+                ledger.record(self.core.engine, part.effect, result.is_ok(), status);
                 if part.effect == Effect::Write
                     && let Ok(outcome) = &result
                 {
@@ -427,8 +490,11 @@ impl<'a> Lease<'a> {
                 }
             }
         }
+        let still_marked = was_open && matches!(part.effect, Effect::Read | Effect::Write);
         if opens && result.is_err() && ledger.is_open() {
             self.roll_back().await;
+        } else if !still_marked && matches!(ledger.transaction(), TransactionState::Open { .. }) {
+            self.mark().await;
         }
         result
     }
@@ -473,11 +539,14 @@ impl<'a> Lease<'a> {
         } else if result.is_err() && !self.alive().await {
             self.drop_link();
         }
+        if result.is_err() {
+            self.notice_ended_transaction().await;
+        }
         self.settle(result)
     }
 
     pub async fn write_alone(&mut self, job: &Job<'_>) -> Result<u64> {
-        self.run("BEGIN").await?;
+        self.begin().await?;
         let engine = self.core.engine;
         let link = self
             .slot
@@ -497,7 +566,7 @@ impl<'a> Lease<'a> {
     pub async fn write_joined(&mut self, job: &Job<'_>) -> Result<u64> {
         let opened = !self.core.ledger.is_open();
         if opened {
-            self.run("BEGIN").await?;
+            self.begin().await?;
             self.core.ledger.begun();
         }
         let mut written = self.run("SAVEPOINT raica_apply").await.map(|_| 0);
@@ -563,13 +632,17 @@ impl<'a> Lease<'a> {
             }
             _ => return Ok(()),
         };
+        self.check_pending().await?;
         let Err(error) = self.run("COMMIT").await else {
             ledger.set(TransactionState::Idle);
             return Ok(());
         };
         match self.observe(LinkTransaction::Active, false).await {
             Some(LinkTransaction::Idle) => ledger.set(TransactionState::Idle),
-            Some(LinkTransaction::Active) => ledger.set(TransactionState::Open { writes }),
+            Some(LinkTransaction::Active) => {
+                ledger.set(TransactionState::Open { writes });
+                self.mark().await;
+            }
             Some(LinkTransaction::Aborted) => ledger.set(TransactionState::Failed { writes }),
             None => {
                 *self.slot = None;
@@ -621,6 +694,15 @@ pub(crate) fn rows_of(outcome: &Outcome) -> u64 {
 pub(crate) struct Part {
     pub(crate) text: String,
     pub(crate) effect: Effect,
+}
+
+impl Part {
+    fn commits(&self, engine: Engine) -> bool {
+        matches!(
+            self.effect,
+            Effect::Commit | Effect::Chain | Effect::ImplicitCommit
+        ) && !heads(&self.text, engine).any(|head| head == "ROLLBACK" || head == "ABORT")
+    }
 }
 
 pub(crate) fn parts(script: &str, engine: Engine) -> Vec<Part> {

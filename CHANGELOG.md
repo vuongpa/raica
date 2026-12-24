@@ -11,6 +11,7 @@
 - With manual commit, Commit waits until a running import has finished. **Stop** keeps nothing of the file.
 - Fixed: after the character set of a session was changed, adding a row could store text other than what you typed. It is now refused, like a change or a deletion. A CSV import and an undo are refused the same way.
 - Fixed: with manual commit, **Stop** pressed at the wrong moment could lose the edits waiting for Commit, or leave PostgreSQL having dropped them while Commit still reported success.
+- Fixed: Commit could still report success when the changes waiting for it were gone: on PostgreSQL after a late Stop, on MySQL and MariaDB after a deadlock, a lock wait timeout, or a procedure rolled the transaction back. Raica now checks the transaction right before every `COMMIT` (the button, your own statement, a grid save, Safe run) and says what happened instead. On MySQL and MariaDB it also refuses your next statement, which would have committed by itself.
 - Fixed: a query that only advances a sequence, such as `select nextval(…)` inside `WITH`, offered Rollback although the sequence keeps its new value. On MariaDB, `next value for` was also taken for a read and ran without any check.
 - PostgreSQL notices and warnings, and MySQL warnings, show under the result that raised them and in the Safe run dialog.
 - `:name` parameters. Raica asks for each value as text, NULL, or raw, and shows the statement before it runs.
