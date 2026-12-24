@@ -31,7 +31,7 @@ Linux needs glibc 2.35 or newer, which means Ubuntu 22.04 or later. **The macOS 
 ## What is different
 
 - **Safe run.** See what a write does before you commit it. No answer in 30 seconds means rollback.
-- **Undo.** Take back a committed `UPDATE` or `DELETE` for 7 days, without overwriting what others changed since.
+- **Undo.** Take back a committed `UPDATE`, `DELETE`, or data grid save for 7 days, without overwriting what others changed since.
 - **Production looks like production.** Each connection has a type. Destructive statements name what they would destroy.
 - **Promises you can check.** [What Raica promises](docs/safety.md) names the test behind each one, marks the ones checked by hand, and says what Raica cannot stop.
 

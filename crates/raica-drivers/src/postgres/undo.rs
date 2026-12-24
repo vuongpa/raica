@@ -1,6 +1,6 @@
 use raica_domain::{
     Engine, NoUndo, TableRef, UndoColumn, UndoTable, ValueForm,
-    sql::{WriteTarget, qualified_name, quote_identifier},
+    sql::{WriteTarget, quote_identifier},
 };
 use tokio_postgres::{Client, Error, SimpleQueryMessage, types::ToSql};
 
@@ -183,15 +183,11 @@ pub(super) fn literals(row: Vec<Option<String>>, columns: &[UndoColumn]) -> Vec<
         .collect()
 }
 
-pub(super) fn located(table: &TableRef, rows: Vec<Vec<Option<String>>>) -> String {
-    let places = rows
-        .into_iter()
-        .filter_map(|row| row.into_iter().next().flatten())
+pub(super) fn among(places: &[String]) -> String {
+    let places = places
+        .iter()
         .map(|place| format!("\"{place}\""))
         .collect::<Vec<_>>()
         .join(",");
-    format!(
-        "{} WHERE ctid = ANY('{{{places}}}'::tid[])",
-        qualified_name(Engine::Postgres, table)
-    )
+    format!("WHERE ctid = ANY('{{{places}}}'::tid[])")
 }

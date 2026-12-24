@@ -1193,7 +1193,7 @@ impl Strings for English {
     }
 
     fn undo_restores(&self, rows: u64) -> String {
-        format!("Restores {}", self.rows(rows))
+        format!("Undoes the change to {}", self.rows(rows))
     }
 
     fn undo_skipped(&self, rows: u64) -> String {

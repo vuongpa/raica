@@ -161,7 +161,13 @@ fn words(statement: &str) -> Vec<String> {
 fn effect(words: &[String]) -> (RowEffect, Vec<Event>) {
     let has = |wanted: &str| words.iter().any(|word| word == wanted);
     match words.first().map(String::as_str).unwrap_or_default() {
-        "INSERT" if has("DUPLICATE") => (RowEffect::Touched, vec![Event::Insert, Event::Update]),
+        "INSERT"
+            if words
+                .windows(3)
+                .any(|phrase| phrase == ["ON", "DUPLICATE", "KEY"]) =>
+        {
+            (RowEffect::Touched, vec![Event::Insert, Event::Update])
+        }
         "INSERT" => (RowEffect::Inserted, vec![Event::Insert]),
         "UPDATE" => (RowEffect::Updated, vec![Event::Update]),
         "DELETE" => (RowEffect::Deleted, vec![Event::Delete]),

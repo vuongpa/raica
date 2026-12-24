@@ -39,11 +39,13 @@ Chọn **Commit thủ công** trên thanh công cụ để giữ một transacti
 
 ## Hoàn tác thay đổi đã commit
 
-Sau khi commit một `UPDATE` hoặc `DELETE` đơn giản qua Safe run, bạn có 7 ngày để hoàn tác.
+Sau khi commit qua Safe run một `UPDATE` hoặc `DELETE` đơn giản, hoặc một lần lưu dữ liệu sửa trên bảng, bạn có 7 ngày để hoàn tác.
 
 1. Bấm `Ctrl+H` khi con trỏ ở ngoài khung SQL, hoặc bấm nút đồng hồ.
 2. Bấm **Hoàn tác** ở câu lệnh cần gỡ.
 3. Kiểm lại các dòng sẽ được khôi phục rồi bấm **Commit**.
+
+Một lần lưu trên bảng là một mục trong lịch sử, hoàn tác một lần là gỡ hết: dòng đã sửa lấy lại giá trị cũ, dòng đã xoá được thêm lại, dòng đã thêm bị xoá. Trong hộp thoại, dấu `+` là dòng sẽ được thêm, dấu `-` là dòng sẽ bị xoá.
 
 ![Lịch sử câu lệnh với nút hoàn tác](../../images/history-undo.png)
 
@@ -53,9 +55,10 @@ Raica chỉ ghi lại một dòng khi dòng đó vẫn đúng như câu lệnh c
 
 ## Khi nào không hoàn tác được
 
-Hộp thoại nói trước khi bạn commit, kèm lý do. Hoàn tác chỉ áp dụng cho một câu `UPDATE` hoặc `DELETE` trên một bảng thường, chạy qua Safe run. Các trường hợp sau không có hoàn tác:
+Hộp thoại nói trước khi bạn commit, kèm lý do. Hoàn tác chỉ áp dụng cho một câu `UPDATE` hoặc `DELETE`, hoặc một lần lưu trên bảng, ở một bảng thường, chạy qua Safe run. Các trường hợp sau không có hoàn tác:
 
-- Script, dữ liệu sửa trên bảng, câu lệnh có subquery, join hoặc `LIMIT`.
+- Script, câu lệnh có subquery, join hoặc `LIMIT`.
+- Trên MySQL, dòng mới mà server không cho biết khoá, ví dụ khoá mặc định là UUID.
 - Hàm cho kết quả khác nhau giữa hai lần gọi.
 - Bảng không có khoá chính, có trigger, có khoá ngoại cascade, bảng chia partition hoặc kế thừa, có cột generated hay identity.
 - Câu lệnh đổi chính khoá chính.

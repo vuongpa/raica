@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Saves from the data grid through Safe run can be undone from History for 7 days: changed rows get their old values, deleted rows come back, and added rows are removed. Rows someone touched since are left alone.
+
 ## 0.3.0
 
 ### Before you upgrade

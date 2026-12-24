@@ -402,7 +402,7 @@ fn moves_the_sql_tabs_of_an_old_workspace_into_scripts_once() {
 
 fn undo_record(connection: ConnectionId, age: TimeDelta) -> UndoRecord {
     let row = |id: &str| UndoRow {
-        before: vec![id.to_string(), "'before'".into()],
+        before: Some(vec![id.to_string(), "'before'".into()]),
         after: None,
     };
     UndoRecord {

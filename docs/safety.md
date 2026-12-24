@@ -28,12 +28,16 @@ With manual commit on Prod, a transaction left idle for 5 minutes is rolled back
 
 ## Undo
 
-A safe run of one plain `UPDATE` or `DELETE` can be undone from History for 7 days after it is committed. Raica keeps the old rows on your computer and writes them back through another safe run.
+A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, can be undone from History for 7 days after it is committed. Raica keeps the old rows on your computer and writes them back through another safe run.
 
 **Undo writes a row only if it still holds exactly what your statement left there.** A row changed, deleted or recreated since is listed and left alone.
 
 | Promise | Proof |
 |---|---|
+| A grid save that changes, deletes and adds rows is undone as a whole, in the reverse order, on all three engines | `grid_undo_reverses_updates_deletes_and_new_rows`, `grid_undo_writes_back_in_the_reverse_order` |
+| Undoing an added row removes exactly that row, by the key the server gave it | `grid_undo_removes_exactly_the_row_the_server_numbered`, `mysql_grid_undo_follows_a_number_typed_as_zero` |
+| After a grid save, rows someone else changed, deleted or recreated are listed and left alone | `grid_undo_leaves_rows_someone_else_touched` |
+| A grid save that cannot be undone says why before Commit, and can still be committed | `grid_saves_that_cannot_be_undone_say_why`, `mysql_grid_undo_is_refused_when_the_new_key_cannot_be_known` |
 | `NULL`, decimals, timestamps with time zones, binary, JSON, unicode and quotes come back exactly | `postgres_undo_puts_every_value_back`, `mysql_undo_puts_every_value_back`, `sqlite_undo_puts_every_value_back` |
 | Session settings at the time of the undo do not change what is written | `postgres_undo_is_not_moved_by_session_settings`, `mysql_undo_is_not_moved_by_session_settings` |
 | Columns the statement did not change are not written, and an automatic update time keeps its old value | `undo_leaves_columns_the_statement_did_not_change`, `mysql_undo_keeps_an_automatic_update_time`, `sqlite_undo_gives_a_deleted_row_its_rowid_back` |
@@ -126,7 +130,7 @@ The Linux keyring is also tested against a real, private `gnome-keyring-daemon` 
 
 **The connection type is your answer.** Safe run only happens on connections marked Prod. A port forward you set up yourself makes a remote server look like this computer, so Raica will not question marking it Local.
 
-**Undo is narrow and compares values, not history.** Edits made in the data grid, scripts with several statements, and writes made outside a safe run have no undo. A row that someone changed and then set back to exactly what your statement had written looks untouched, and undo will restore it. Whatever the write set in motion elsewhere, such as replication consumers, caches or messages, is not taken back. A copy of a server answering at the same address with the same identity cannot be told from the original.
+**Undo is narrow and compares values, not history.** Scripts with several statements and writes made outside a safe run have no undo. On MySQL, a new row whose key comes from a default other than `AUTO_INCREMENT`, or is stored differently from what was typed, has no undo. A row that someone changed and then set back to exactly what your statement had written looks untouched, and undo will restore it. Whatever the write set in motion elsewhere, such as replication consumers, caches or messages, is not taken back. A copy of a server answering at the same address with the same identity cannot be told from the original.
 
 **Undo keeps production values on your disk.** The files are not encrypted. They are removed after 7 days while Raica is running, or the next time it starts.
 

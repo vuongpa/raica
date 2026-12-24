@@ -168,7 +168,6 @@ impl Strings for Vietnamese {
     fn no_undo(&self, reason: &NoUndo) -> String {
         match reason {
             NoUndo::Script => "chỉ hoàn tác được khi chạy đúng một câu".into(),
-            NoUndo::GridChange => "thay đổi lưu từ lưới dữ liệu chưa hoàn tác được".into(),
             NoUndo::Statement => {
                 "chỉ hoàn tác được UPDATE hoặc DELETE đơn giản trên một bảng".into()
             }
@@ -183,6 +182,7 @@ impl Strings for Vietnamese {
             NoUndo::Rewritten => "bảng có row level security hoặc rule".into(),
             NoUndo::NoPrimaryKey => "bảng không có khoá chính".into(),
             NoUndo::KeyChanged(column) => format!("câu lệnh đổi cột khoá chính {column}"),
+            NoUndo::NewKey => "máy chủ không cho biết khoá của dòng mới".into(),
             NoUndo::NullKey => "có dòng mang NULL trong khoá chính".into(),
             NoUndo::Trigger(name) => format!("bảng có trigger {name}"),
             NoUndo::Cascade(name) => format!("khoá ngoại {name} xoá hoặc sửa dây chuyền"),
@@ -1335,7 +1335,7 @@ impl Strings for Vietnamese {
     }
 
     fn undo_restores(&self, rows: u64) -> String {
-        format!("Khôi phục {}", self.rows(rows))
+        format!("Hoàn tác thay đổi của {}", self.rows(rows))
     }
 
     fn undo_skipped(&self, rows: u64) -> String {

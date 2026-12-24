@@ -7,7 +7,7 @@ use gpui::{
 };
 use raica_domain::{
     Cell, CommitMode, ConnectionId, Engine, Error, Outcome, PageRequest, Refusal, Result,
-    ResultSet, RowChange, SAFE_RUN_HOLD, Sort, TableKind, TableRef, TableStructure, Totals,
+    ResultSet, RowChange, SAFE_RUN_HOLD, Sort, TableKind, TableRef, TableStructure, Totals, UndoId,
     Verdict, Work,
     sql::{
         TemplateKind, change_statement, full_query, key_filter, narrow_filter, stable_order,
@@ -815,16 +815,21 @@ impl TableTab {
         statements: &[String],
         elapsed: u64,
         failure: Option<String>,
+        undo: Option<UndoId>,
         cx: &mut Context<Self>,
     ) {
+        let entries = match undo {
+            Some(_) => vec![statements.join(";\n")],
+            None => statements.to_vec(),
+        };
         self.hub.update(cx, |hub, cx| {
-            for statement in statements {
+            for statement in entries {
                 hub.record(
                     self.connection,
-                    statement.clone(),
+                    statement,
                     elapsed,
                     failure.clone(),
-                    None,
+                    undo,
                     cx,
                 );
             }
@@ -837,12 +842,13 @@ impl TableTab {
         statements: &[String],
         elapsed: u64,
         applied: Result<u64>,
+        undo: Option<UndoId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.saving = false;
         let failure = applied.as_ref().err().map(Error::to_string);
-        self.record_save(statements, elapsed, failure, cx);
+        self.record_save(statements, elapsed, failure, undo, cx);
         match applied {
             Ok(rows) => {
                 let strings = tr(cx);
@@ -887,7 +893,7 @@ impl TableTab {
             .await;
             let elapsed = started.elapsed().as_millis() as u64;
             this.update_in(cx, |tab, window, cx| {
-                tab.saved(&statements, elapsed, applied, window, cx)
+                tab.saved(&statements, elapsed, applied, None, window, cx)
             })
             .ok();
         })
@@ -908,6 +914,12 @@ impl TableTab {
         let work = Work::Changes {
             table: self.table.clone(),
             changes: changes.clone(),
+        };
+        let journal = safe_run::Journal {
+            store: self.hub.read(cx).services().undo.clone(),
+            connection: self.connection,
+            database: self.database.clone(),
+            statement: statements.join(";\n"),
         };
         self.start_saving(cx);
         self.rehearsing = true;
@@ -935,7 +947,7 @@ impl TableTab {
                             tab.sync_freeze(cx);
                             tab.confirm_irreversible(target, table, changes, window, cx);
                         }
-                        error => tab.saved(&statements, elapsed, Err(error), window, cx),
+                        error => tab.saved(&statements, elapsed, Err(error), None, window, cx),
                     })
                     .ok();
                     return;
@@ -950,22 +962,23 @@ impl TableTab {
                     Outcome::Rows(_) => 0,
                 })
                 .sum();
-            let verdict =
-                safe_run::decide(target, engine, statements.clone(), run.clone(), None, cx)
-                    .await
-                    .verdict;
+            let shown = statements.clone();
+            let safe_run::Decision { verdict, undo } =
+                safe_run::decide(target, engine, shown, run.clone(), Some(journal), cx).await;
             let elapsed = started.elapsed().as_millis() as u64;
             this.update_in(cx, |tab, window, cx| match verdict {
-                Ok(Verdict::Committed) => tab.saved(&statements, elapsed, Ok(rows), window, cx),
+                Ok(Verdict::Committed) => {
+                    tab.saved(&statements, elapsed, Ok(rows), undo, window, cx)
+                }
                 Ok(verdict) => {
                     tab.saving = false;
                     let rolled_back = Some(Error::RolledBack.to_string());
-                    tab.record_save(&statements, elapsed, rolled_back, cx);
+                    tab.record_save(&statements, elapsed, rolled_back, None, cx);
                     tab.notice = Some(safe_run::announce(verdict, window, cx));
                     tab.sync_freeze(cx);
                     cx.notify();
                 }
-                Err(error) => tab.saved(&statements, elapsed, Err(error), window, cx),
+                Err(error) => tab.saved(&statements, elapsed, Err(error), undo, window, cx),
             })
             .ok();
         })

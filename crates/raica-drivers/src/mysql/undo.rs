@@ -208,6 +208,19 @@ pub(super) async fn table(
     }))
 }
 
+pub(super) async fn numbered_column(
+    connection: &mut Conn,
+    table: &TableRef,
+) -> Result<Option<String>, Error> {
+    connection
+        .exec_first(
+            "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? \
+             AND TABLE_NAME = ? AND EXTRA LIKE '%auto_increment%'",
+            (&table.schema, &table.name),
+        )
+        .await
+}
+
 pub(super) async fn literals(
     connection: &mut Conn,
     sql: &str,

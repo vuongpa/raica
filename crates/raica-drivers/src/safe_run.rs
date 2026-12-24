@@ -6,8 +6,8 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    Capture, Engine, Error, Execution, NoUndo, Outcome, Refusal, Result, Reversibility, RunReport,
-    SafeRun, TableRef, TransactionState, Verdict, Work,
+    Capture, Engine, Error, Execution, Outcome, Refusal, Result, Reversibility, RowChange,
+    RunReport, SafeRun, TableRef, TransactionState, Verdict, Work,
     sql::{Effect, Safety, safety_of, write_targets},
 };
 use tokio::{
@@ -193,6 +193,7 @@ async fn attempt(lease: &mut Lease<'_>, request: &Request) -> Result<RunReport> 
     let mut executions = Vec::new();
     let mut ran = Vec::new();
     let mut prepared = undo::Prepared::Nothing;
+    let mut new_keys = Vec::new();
     let mut restoration = None;
     match &request.plan {
         Plan::Script(scripts) => {
@@ -219,11 +220,17 @@ async fn attempt(lease: &mut Lease<'_>, request: &Request) -> Result<RunReport> 
                 });
             }
         }
-        Plan::Changes { batch, .. } => {
-            prepared = undo::Prepared::Refused(NoUndo::GridChange);
+        Plan::Changes { table, batch } => {
+            let changes: Vec<&RowChange> = batch.changes().collect();
+            prepared = undo::prepare_changes(lease, table, &changes).await?;
+            let named = match &prepared {
+                undo::Prepared::Read(before) => Some(&before.table),
+                _ => None,
+            };
             let started = Instant::now();
             let (link, running) = lease.link_and_running()?;
-            ran = batch.write(link, running).await?;
+            let written = batch.write(link, running, named).await?;
+            (ran, new_keys) = (written.ran, written.new_keys);
             executions.push(Execution {
                 outcome: Outcome::Affected(total(&ran)),
                 elapsed: started.elapsed(),
@@ -247,7 +254,7 @@ async fn attempt(lease: &mut Lease<'_>, request: &Request) -> Result<RunReport> 
     let counted = lease.link()?.count_safe_run(&ran).await?;
     let undo = match restoration {
         Some(restored) => {
-            undo::wrote_only_these(&counted, ran.len())?;
+            undo::wrote_only_these(&counted, &restored.capture)?;
             Reversibility::Restores {
                 restored: Arc::new(restored.capture),
                 statements: ran.iter().map(|ran| ran.statement.clone()).collect(),
@@ -256,7 +263,7 @@ async fn attempt(lease: &mut Lease<'_>, request: &Request) -> Result<RunReport> 
         }
         None => {
             let affected = ran.iter().map(|ran| ran.affected).sum();
-            undo::conclude(lease, prepared, affected, &counted).await?
+            undo::conclude(lease, prepared, affected, new_keys, &counted).await?
         }
     };
     lease.running().pause();

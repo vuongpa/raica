@@ -1,5 +1,5 @@
 use raica_domain::{
-    Cell, Engine, Error, Refusal, Result, RowChange, TableRef, sql::change_statement,
+    Cell, Engine, Error, Refusal, Result, RowChange, TableRef, UndoTable, sql::change_statement,
 };
 
 use crate::{
@@ -7,14 +7,19 @@ use crate::{
     link::{Link, Ran},
 };
 
-enum Step {
-    Insert(String),
-    SingleRow(String),
+struct Step {
+    change: RowChange,
+    statement: String,
 }
 
 pub(crate) struct Batch {
     steps: Vec<Step>,
     written: Vec<String>,
+}
+
+pub(crate) struct Written {
+    pub ran: Vec<Ran>,
+    pub new_keys: Vec<Option<Vec<String>>>,
 }
 
 impl Batch {
@@ -34,6 +39,10 @@ impl Batch {
         u32::try_from(self.steps.len()).unwrap_or(u32::MAX)
     }
 
+    pub fn changes(&self) -> impl Iterator<Item = &RowChange> {
+        self.steps.iter().map(|step| &step.change)
+    }
+
     pub fn refuse_unwritable(&self, unwritable: &[String]) -> Result<()> {
         match self
             .written
@@ -45,27 +54,41 @@ impl Batch {
         }
     }
 
-    pub async fn write(&self, link: &mut dyn Link, running: &Running<'_>) -> Result<Vec<Ran>> {
+    pub async fn write(
+        &self,
+        link: &mut dyn Link,
+        running: &Running<'_>,
+        undo: Option<&UndoTable>,
+    ) -> Result<Written> {
         let mut ran = Vec::with_capacity(self.steps.len());
-        for step in &self.steps {
+        let mut new_keys = Vec::new();
+        for Step { change, statement } in &self.steps {
             if running.is_cancelled() {
                 return Err(Error::Cancelled);
             }
-            let (statement, affected) = match step {
-                Step::Insert(statement) => (statement, link.run(statement).await?),
-                Step::SingleRow(statement) => match link.run(statement).await? {
-                    1 => (statement, 1),
-                    affected => {
-                        return Err(Error::Conflict(Refusal::AmbiguousChange(affected)));
+            let affected = match change {
+                RowChange::Insert { values } => match undo {
+                    Some(table) => {
+                        new_keys.push(link.insert_row(statement, table, values).await?);
+                        1
                     }
+                    None => link.run(statement).await?,
                 },
+                RowChange::Update { .. } | RowChange::Delete { .. } => {
+                    match link.run(statement).await? {
+                        1 => 1,
+                        affected => {
+                            return Err(Error::Conflict(Refusal::AmbiguousChange(affected)));
+                        }
+                    }
+                }
             };
             ran.push(Ran {
                 statement: statement.clone(),
                 affected,
             });
         }
-        Ok(ran)
+        Ok(Written { ran, new_keys })
     }
 }
 
@@ -84,10 +107,9 @@ fn step(engine: Engine, table: &TableRef, change: &RowChange) -> Result<Step> {
             return Err(Error::Refused(Refusal::BinaryColumn(column.clone())));
         }
     }
-    let statement = change_statement(engine, table, change);
-    Ok(match change {
-        RowChange::Insert { .. } => Step::Insert(statement),
-        RowChange::Update { .. } | RowChange::Delete { .. } => Step::SingleRow(statement),
+    Ok(Step {
+        change: change.clone(),
+        statement: change_statement(engine, table, change),
     })
 }
 

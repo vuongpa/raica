@@ -11,9 +11,9 @@ use mysql_async::{
     prelude::Queryable,
 };
 use raica_domain::{
-    ConnectionProfile, Driver, Engine, Error, ErrorAt, NoUndo, Outcome, Result, Reversed, RowSink,
-    SchemaObject, Session, SslMode, TableRef, TableStructure, TableSummary, Transport, UndoColumn,
-    UndoTable,
+    ColumnValues, ConnectionProfile, Driver, Engine, Error, ErrorAt, NoUndo, Outcome, Result,
+    Reversed, RowSink, SchemaObject, Session, SslMode, TableRef, TableStructure, TableSummary,
+    Transport, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, quote_identifier, risk_of, statements, text_literal},
 };
 
@@ -22,7 +22,7 @@ use crate::{
     session::ManagedSession,
     tls,
     tunnel::{self, Forward},
-    undo::selection,
+    undo::{keys_of, selection},
 };
 
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
@@ -482,6 +482,64 @@ impl Link for MysqlLink {
             selection(Engine::Mysql, table)
         );
         self.exact_rows(&sql, &table.columns).await
+    }
+
+    async fn insert_row(
+        &mut self,
+        statement: &str,
+        table: &UndoTable,
+        values: &ColumnValues,
+    ) -> Result<Option<Vec<String>>> {
+        let keys = keys_of(table);
+        let numbered = undo::numbered_column(&mut self.connection, &table.table)
+            .await
+            .map_err(|error| self.failure(error))?;
+        let typed = |name: &str| {
+            let (_, cell) = values.iter().find(|(column, _)| column == name)?;
+            cell.as_text()
+                .map(|value| text_literal(Engine::Mysql, value))
+        };
+        let selection = selection(Engine::Mysql, &keys);
+        let matching = |terms: &Vec<(String, String)>| {
+            let condition = terms
+                .iter()
+                .map(|(column, value)| {
+                    format!("{} = {value}", quote_identifier(Engine::Mysql, column))
+                })
+                .collect::<Vec<_>>()
+                .join(" AND ");
+            format!("{selection} WHERE {condition} FOR UPDATE")
+        };
+        let all_typed: Option<Vec<(String, String)>> = keys
+            .columns
+            .iter()
+            .map(|column| Some((column.name.clone(), typed(&column.name)?)))
+            .collect();
+        let taken = match &all_typed {
+            Some(terms) => !self
+                .exact_rows(&matching(terms), &keys.columns)
+                .await?
+                .is_empty(),
+            None => false,
+        };
+        self.command(statement).await?;
+        let generated = self.connection.last_insert_id();
+        let named: Option<Vec<(String, String)>> = keys
+            .columns
+            .iter()
+            .map(|column| {
+                let value = match generated {
+                    Some(number) if numbered.as_ref() == Some(&column.name) => number.to_string(),
+                    _ => typed(&column.name)?,
+                };
+                Some((column.name.clone(), value))
+            })
+            .collect();
+        let Some(named) = named.filter(|_| generated.is_some() || !taken) else {
+            return Ok(None);
+        };
+        let mut rows = self.exact_rows(&matching(&named), &keys.columns).await?;
+        Ok(rows.pop().filter(|_| rows.is_empty()))
     }
 
     async fn unfaithful_column(

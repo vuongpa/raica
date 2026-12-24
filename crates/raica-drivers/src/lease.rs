@@ -434,10 +434,10 @@ impl<'a> Lease<'a> {
             .slot
             .as_mut()
             .ok_or(Error::Refused(Refusal::Disconnected))?;
-        let written = batch.write(link.as_mut(), &self.running).await;
+        let written = batch.write(link.as_mut(), &self.running, None).await;
         self.running.pause();
         match written {
-            Ok(ran) => self.commit_own().await.map(|()| total(&ran)),
+            Ok(written) => self.commit_own().await.map(|()| total(&written.ran)),
             Err(error) => {
                 self.roll_back().await;
                 Err(error)
@@ -458,9 +458,9 @@ impl<'a> Lease<'a> {
                 .as_mut()
                 .ok_or(Error::Refused(Refusal::Disconnected))?;
             written = batch
-                .write(link.as_mut(), &self.running)
+                .write(link.as_mut(), &self.running, None)
                 .await
-                .map(|ran| total(&ran));
+                .map(|written| total(&written.ran));
         }
         self.running.pause();
         if written.is_ok()

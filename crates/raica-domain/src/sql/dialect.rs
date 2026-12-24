@@ -93,11 +93,11 @@ pub fn change_statement(engine: Engine, table: &TableRef, change: &RowChange) ->
         RowChange::Update { key, values } => format!(
             "UPDATE {target} SET {} WHERE {}",
             assignments(engine, values),
-            matching(engine, key)
+            key_condition(engine, key)
         ),
         RowChange::Insert { values } => insert(engine, &target, values),
         RowChange::Delete { key } => {
-            format!("DELETE FROM {target} WHERE {}", matching(engine, key))
+            format!("DELETE FROM {target} WHERE {}", key_condition(engine, key))
         }
     }
 }
@@ -116,7 +116,7 @@ fn assignments(engine: Engine, values: &ColumnValues) -> String {
         .join(", ")
 }
 
-fn matching(engine: Engine, key: &ColumnValues) -> String {
+pub fn key_condition(engine: Engine, key: &ColumnValues) -> String {
     if key.is_empty() {
         return "1 = 0".to_string();
     }
