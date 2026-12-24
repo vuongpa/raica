@@ -110,6 +110,16 @@ fn is_keyword(word: &str) -> bool {
         .any(|extra| extra.eq_ignore_ascii_case(word))
 }
 
+pub fn tables_to_read(references: &[Reference]) -> Vec<TableRef> {
+    let mut tables = Vec::new();
+    for reference in references {
+        if !tables.contains(&reference.table) {
+            tables.push(reference.table.clone());
+        }
+    }
+    tables
+}
+
 pub fn references(text: &str, catalog: &Catalog) -> Vec<Reference> {
     let cleaned: String = text
         .chars()
@@ -316,6 +326,15 @@ mod tests {
             },
         );
         catalog
+    }
+
+    #[test]
+    fn a_table_named_many_times_is_read_once() {
+        let catalog = catalog();
+        let text = "insert into demo.orders values (1); ".repeat(200);
+        let references = references(&text, &catalog);
+        assert_eq!(references.len(), 200);
+        assert_eq!(tables_to_read(&references), [references[0].table.clone()]);
     }
 
     #[test]

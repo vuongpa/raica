@@ -63,13 +63,10 @@ impl CompletionSource for SqlCompletion {
             .unwrap_or_default();
         let asked = before.to_string();
         let opened = hub.read(cx).opened(&key).is_some();
-        let loads: Vec<_> = references
-            .iter()
+        let loads: Vec<_> = suggest::tables_to_read(&references)
+            .into_iter()
             .filter(|_| opened)
-            .map(|reference| {
-                let table = reference.table.clone();
-                hub.update(cx, |hub, cx| hub.structure(&key, table, cx))
-            })
+            .map(|table| hub.update(cx, |hub, cx| hub.structure(&key, table, cx)))
             .collect();
         cx.spawn(async move |cx| {
             for load in loads {
