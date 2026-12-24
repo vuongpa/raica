@@ -220,7 +220,11 @@ mod tests {
         ledger.discard();
         assert_eq!(ledger.transaction(), TransactionState::Lost { writes: 2 });
         assert!(ledger.admit(Engine::Postgres, Effect::Read, false).is_err());
-        assert!(ledger.admit(Engine::Postgres, Effect::Rollback, false).is_ok());
+        assert!(
+            ledger
+                .admit(Engine::Postgres, Effect::Rollback, false)
+                .is_ok()
+        );
 
         let ledger = open(CommitMode::Auto, 0);
         ledger.discard();
@@ -289,10 +293,6 @@ mod tests {
             ledger.admit(Engine::Mysql, Effect::Write, true),
             Err(Error::Refused(Refusal::ImplicitCommit(1)))
         );
-        assert!(
-            ledger
-                .admit(Engine::Postgres, Effect::Begin, false)
-                .is_ok()
-        );
+        assert!(ledger.admit(Engine::Postgres, Effect::Begin, false).is_ok());
     }
 }

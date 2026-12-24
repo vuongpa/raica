@@ -239,8 +239,7 @@ impl<'a> Analysis<'a> {
                 .get(index + 1)
                 .is_some_and(|next| next.is("FROM"))
         } else {
-            term.is("UPDATE")
-                && !matches!(self.terms[index - 1].text.as_str(), "FOR" | "KEY")
+            term.is("UPDATE") && !matches!(self.terms[index - 1].text.as_str(), "FOR" | "KEY")
         }
     }
 
@@ -683,8 +682,14 @@ mod tests {
     fn the_statement_after_a_search_or_cycle_clause_is_judged() {
         let walk = "with recursive a(x) as (select 1)";
         for (risk, main) in [
-            (Risk::Destructive, "search depth first by x set o delete from t"),
-            (Risk::Destructive, "cycle x set c using p update t set v = 1"),
+            (
+                Risk::Destructive,
+                "search depth first by x set o delete from t",
+            ),
+            (
+                Risk::Destructive,
+                "cycle x set c using p update t set v = 1",
+            ),
             (
                 Risk::Write,
                 "search depth first by x set o delete from t where id = 1",

@@ -243,7 +243,10 @@ mod tests {
     fn plan_options_are_read_by_their_shape() {
         for (statement, run) in [
             (r#"explain ("analyze") delete from t"#, "delete from t"),
-            (r#"explain (U&"\0061nalyze") delete from t"#, "delete from t"),
+            (
+                r#"explain (U&"\0061nalyze") delete from t"#,
+                "delete from t",
+            ),
             (
                 "explain (analyze 1, serialize none, memory 'on') delete from t",
                 "delete from t",
@@ -262,11 +265,7 @@ mod tests {
             "explain (verbose) delete from t",
             "explain (select 1) union (select 2)",
         ] {
-            assert_eq!(
-                inner(statement, Engine::Postgres),
-                statement,
-                "{statement}"
-            );
+            assert_eq!(inner(statement, Engine::Postgres), statement, "{statement}");
         }
         for statement in [
             "explain analyze format=row delete from t",

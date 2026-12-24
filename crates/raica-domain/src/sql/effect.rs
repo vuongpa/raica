@@ -221,7 +221,10 @@ mod tests {
             "admin show ddl",
             "-- nothing",
         ] {
-            assert!(!may_end_transaction(statement, Engine::Mysql), "{statement}");
+            assert!(
+                !may_end_transaction(statement, Engine::Mysql),
+                "{statement}"
+            );
         }
         for statement in [
             "execute s",

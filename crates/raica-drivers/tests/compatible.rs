@@ -637,7 +637,11 @@ fn cockroach_a_statement_that_commits_is_never_offered_a_rollback() {
     for (value, script) in [
         (
             "11",
-            ["begin", "update {t} set v = 11 where id = 1", "show commit timestamp"],
+            [
+                "begin",
+                "update {t} set v = 11 where id = 1",
+                "show commit timestamp",
+            ],
         ),
         (
             "12",
@@ -674,7 +678,10 @@ fn cockroach_a_statement_that_commits_is_never_offered_a_rollback() {
         block_on(session.rollback()).unwrap();
         assert_eq!(bench.values(), [value, "2", "3"], "{commits}");
     }
-    exec(&bench.plain, &bench.sql("update {t} set v = 1 where id = 1"));
+    exec(
+        &bench.plain,
+        &bench.sql("update {t} set v = 1 where id = 1"),
+    );
     let session = bench.manual();
     for statement in [
         "set force_savepoint_restart = on",
@@ -766,7 +773,10 @@ fn postgres_a_held_cursor_runs_its_query() {
     assert_eq!(bench.risk(declare), Risk::Write);
     let refused = block_on(bench.read_only().execute(None, &bench.sql(declare), 10));
     assert_eq!(refused.map(drop), Err(Error::ReadOnly));
-    bench.reads_freely(&bench.prod, "declare r cursor with hold for select * from {t}");
+    bench.reads_freely(
+        &bench.prod,
+        "declare r cursor with hold for select * from {t}",
+    );
 }
 
 struct Settled<'a>(&'a Bench);
