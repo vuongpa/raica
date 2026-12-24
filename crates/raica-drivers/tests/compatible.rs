@@ -167,6 +167,16 @@ impl Bench {
         );
     }
 
+    fn not_its_own_transaction(&self, statement: &str) {
+        let script = ["update {t} set v = 100 where id = 2", statement];
+        let error = self.safe_run(&script).map(drop);
+        assert_eq!(
+            error,
+            Err(Error::Refused(Refusal::OwnTransaction)),
+            "{statement}"
+        );
+    }
+
     fn manual(&self) -> Arc<dyn Session> {
         let session = self.connect();
         block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
@@ -471,6 +481,7 @@ fn tidb_a_session_setting_never_changes_the_server() {
 #[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
 fn tidb_read_only_is_never_accepted_and_ignored() {
     let bench = Bench::new(Server::Tidb);
+    let _turn = noop_functions();
     exec(&bench.plain, "set global tidb_enable_noop_functions = on");
     let looking = connect(
         &ConnectionProfile {
@@ -485,4 +496,442 @@ fn tidb_read_only_is_never_accepted_and_ignored() {
         let message = refused.unwrap_err().to_string();
         assert!(message.contains("noop"), "{message}");
     }
+}
+
+impl Bench {
+    fn read_only(&self) -> Arc<dyn Session> {
+        connect(
+            &ConnectionProfile {
+                read_only: true,
+                ..self.server.profile()
+            },
+            self.server.password(),
+        )
+        .unwrap()
+    }
+
+    fn asks_before_emptying_or_rewriting(&self, statement: &str) {
+        self.refused_outside_a_safe_run(statement);
+        assert_eq!(self.risk(statement), Risk::Destructive, "{statement}");
+        assert_eq!(self.values(), ["1", "2", "3"], "{statement}");
+    }
+
+    fn reads_freely(&self, session: &Arc<dyn Session>, statement: &str) {
+        let statement = self.sql(statement);
+        let ran = block_on(session.execute(None, &statement, 10));
+        assert_eq!(ran.map(drop), Ok(()), "{statement}");
+    }
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_a_write_inside_a_tidb_comment_is_not_a_read() {
+    let bench = Bench::new(Server::Tidb);
+    for write in [
+        "explain /*T! analyze */ delete from {t}",
+        "select 1 /*T! ; delete from {t} */",
+        "desc /*T![clustered_index] analyze */ update {t} set v = 9",
+        "explain /*T![auto_rand,clustered_index] analyze */ delete from {t}",
+        "/*T! delete from {t} */",
+        "delete from {t} /*T![no_such_feature] where id = 1 */",
+        "/*T! explain analyze */ /*M! select */ delete from {t}",
+    ] {
+        bench.asks_before_emptying_or_rewriting(write);
+    }
+    bench.reads_freely(&bench.prod, "select /*T! sql_no_cache */ * from {t}");
+    bench.reads_freely(&bench.prod, "select 1 /*T![clustered_index] + 1 */");
+}
+
+#[test]
+fn postgres_a_rollback_inside_a_script_cannot_commit_the_rest() {
+    let bench = Bench::new(Server::Postgres);
+    for script in [
+        "update {t} set v = 100 where id = 1; rollback; update {t} set v = 200 where id = 2",
+        "abort; delete from {t} where id = 3",
+        "update {t} set v = 100 where id = 1; /* note */ ROLLBACK; delete from {t}",
+        "update {t} set v = 100 where id = 1; rollback work",
+    ] {
+        let decided = bench.safe_run(&[script]).map(|run| {
+            run.decide(false);
+            block_on(run.verdict())
+        });
+        assert_eq!(bench.values(), ["1", "2", "3"], "{script}");
+        assert_eq!(
+            decided.map(drop),
+            Err(Error::Refused(Refusal::OwnTransaction)),
+            "{script}"
+        );
+    }
+}
+
+#[test]
+fn postgres_a_quoted_plan_option_is_still_an_option() {
+    let bench = Bench::new(Server::Postgres);
+    for write in [
+        r#"explain ("analyze") delete from {t}"#,
+        r#"explain ("analyze") update {t} set v = 9"#,
+        r#"explain (verbose, U&"\0061nalyze") delete from {t}"#,
+        r#"explain ("analyze" 'true', costs off) delete from {t}"#,
+    ] {
+        bench.asks_before_emptying_or_rewriting(write);
+    }
+    let read_only = bench.read_only();
+    bench.reads_freely(&read_only, r#"explain ("analyze") select * from {t}"#);
+    bench.reads_freely(&read_only, r#"explain ("verbose") delete from {t}"#);
+}
+
+#[test]
+fn postgres_a_write_after_a_search_or_cycle_clause_is_not_a_read() {
+    let bench = Bench::new(Server::Postgres);
+    let walk = "with recursive a(x) as (select 1 union all select x + 1 from a where x < 2)";
+    for main in [
+        "search depth first by x set o delete from {t}",
+        r#"search breadth first by x set "o" delete from {t}"#,
+        r#"search depth first by x set U&"o" delete from {t}"#,
+        "cycle x set looped using seen update {t} set v = 9",
+        "cycle x set looped to 'y' default 'n' using seen delete from {t}",
+        "search depth first by x set o cycle x set looped using seen delete from {t}",
+    ] {
+        for explain in ["", "explain analyze "] {
+            bench.asks_before_emptying_or_rewriting(&format!("{explain}{walk} {main}"));
+        }
+    }
+    let read_only = bench.read_only();
+    for read in [
+        "search depth first by x set o select * from a order by o",
+        "cycle x set looped using seen select * from a",
+    ] {
+        bench.reads_freely(&read_only, &format!("{walk} {read}"));
+    }
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_no_setting_lets_a_schema_change_commit_pending_writes() {
+    let bench = Bench::new(Server::Cockroach);
+    for (table, allow) in [
+        ("first", "explain analyze set autocommit_before_ddl = on"),
+        ("second", "explain analyze reset autocommit_before_ddl"),
+        (
+            "third",
+            r#"explain analyze set U&"autocommit\005Fbefore_ddl" = on"#,
+        ),
+    ] {
+        let session = bench.manual();
+        let _ = block_on(session.execute(None, allow, 10));
+        exec(&session, &bench.sql("update {t} set v = 100 where id = 1"));
+        let _ = block_on(session.execute(
+            None,
+            &bench.sql(&format!("create table {{s}}.{table} (a int)")),
+            10,
+        ));
+        block_on(session.rollback()).unwrap();
+        assert_eq!(bench.values(), ["1", "2", "3"], "{allow}");
+    }
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_a_statement_that_commits_is_never_offered_a_rollback() {
+    let bench = Bench::new(Server::Cockroach);
+    for (value, script) in [
+        (
+            "11",
+            ["begin", "update {t} set v = 11 where id = 1", "show commit timestamp"],
+        ),
+        (
+            "12",
+            [
+                "savepoint cockroach_restart",
+                "update {t} set v = 12 where id = 1",
+                "release savepoint cockroach_restart",
+            ],
+        ),
+        (
+            "13",
+            [
+                "savepoint cockroach_restart_again",
+                "update {t} set v = 13 where id = 1",
+                "release cockroach_restart_again",
+            ],
+        ),
+    ] {
+        let commits = script[2];
+        bench.not_its_own_transaction(commits);
+        let session = bench.manual();
+        if script[0] != "begin" {
+            exec(&session, script[0]);
+        }
+        for statement in &script[1..] {
+            exec(&session, &bench.sql(statement));
+        }
+        assert_eq!(
+            session.state().transaction,
+            TransactionState::Idle,
+            "{commits}"
+        );
+        bench.reads_freely(&session, "select * from {t}");
+        block_on(session.rollback()).unwrap();
+        assert_eq!(bench.values(), [value, "2", "3"], "{commits}");
+    }
+    exec(&bench.plain, &bench.sql("update {t} set v = 1 where id = 1"));
+    let session = bench.manual();
+    for statement in [
+        "set force_savepoint_restart = on",
+        "savepoint a",
+        "update {t} set v = 14 where id = 1",
+        "release savepoint a",
+    ] {
+        let _ = block_on(session.execute(None, &bench.sql(statement), 10));
+    }
+    block_on(session.rollback()).unwrap();
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+#[test]
+fn postgres_a_plan_option_with_a_value_is_not_the_statement() {
+    let bench = Bench::new(Server::Postgres);
+    for write in [
+        "explain (analyze 1) delete from {t}",
+        "explain (analyze, serialize none) delete from {t}",
+        "explain (analyze, serialize binary) update {t} set v = 9",
+        "explain (analyze true, serialize 'text', memory 1) delete from {t}",
+    ] {
+        bench.asks_before_emptying_or_rewriting(write);
+    }
+    let read_only = bench.read_only();
+    for read in [
+        "explain (analyze 1) select * from {t}",
+        "explain (analyze, serialize none) select * from {t}",
+        "explain (analyze, serialize binary) (select v from {t})",
+        "explain (analyze 0) delete from {t}",
+    ] {
+        assert_eq!(bench.risk(read), Risk::Read, "{read}");
+        bench.reads_freely(&read_only, read);
+    }
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_a_plan_format_is_not_the_statement() {
+    let bench = Bench::new(Server::Tidb);
+    for write in [
+        "explain analyze format=row delete from {t}",
+        "explain analyze format = brief update {t} set v = 9",
+        "desc analyze format=row delete from {t}",
+    ] {
+        bench.asks_before_emptying_or_rewriting(write);
+    }
+    for read in [
+        "explain analyze format=row select * from {t}",
+        "explain format=brief delete from {t}",
+    ] {
+        assert_eq!(bench.risk(read), Risk::Read, "{read}");
+        bench.reads_freely(&bench.prod, read);
+    }
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+fn noop_functions() -> MutexGuard<'static, ()> {
+    static SETTING: Mutex<()> = Mutex::new(());
+    SETTING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_reads_still_work_where_the_server_ignores_clauses() {
+    let bench = Bench::new(Server::Tidb);
+    let _turn = noop_functions();
+    exec(&bench.plain, "set global tidb_enable_noop_functions = on");
+    let session = bench.connect();
+    let locked = bench.sql("select v from {t} where id = 1 lock in share mode");
+    let locked = block_on(session.execute(None, &locked, 10)).map(drop);
+    let found = bench.sql("select sql_calc_found_rows v from {t}");
+    let found = block_on(session.execute(None, &found, 10)).map(drop);
+    let poured = stream(&session, &bench.sql("select v from {t} order by id")).map(drop);
+    exec(&bench.plain, "set global tidb_enable_noop_functions = off");
+    assert_eq!((locked, found, poured), (Ok(()), Ok(()), Ok(())));
+}
+
+#[test]
+fn postgres_a_held_cursor_runs_its_query() {
+    let bench = Bench::new(Server::Postgres);
+    exec(&bench.plain, &bench.sql("create sequence {s}.q"));
+    let declare = "declare c cursor with hold for select setval('{s}.q', 500)";
+    let ran = block_on(bench.prod.execute(None, &bench.sql(declare), 10));
+    assert_eq!(bench.single("select last_value from {s}.q", 0), "1");
+    assert_eq!(ran.map(drop), Err(Error::Refused(Refusal::NeedsSafeRun)));
+    bench.not_in_a_safe_run(&[declare]);
+    assert_eq!(bench.risk(declare), Risk::Write);
+    let refused = block_on(bench.read_only().execute(None, &bench.sql(declare), 10));
+    assert_eq!(refused.map(drop), Err(Error::ReadOnly));
+    bench.reads_freely(&bench.prod, "declare r cursor with hold for select * from {t}");
+}
+
+struct Settled<'a>(&'a Bench);
+
+impl Drop for Settled<'_> {
+    fn drop(&mut self) {
+        let statement = format!("rollback prepared '{}'", self.0.schema);
+        let _ = block_on(self.0.plain.execute_irreversible(None, &statement, 1));
+    }
+}
+
+#[test]
+fn postgres_a_prepared_transaction_is_not_settled_as_a_read() {
+    let bench = Bench::new(Server::Postgres);
+    let allowed = bench.single("show max_prepared_transactions", 0) != "0";
+    let _settled = Settled(&bench);
+    if allowed {
+        for statement in [
+            "begin".to_string(),
+            "insert into {t} values (4, 4)".to_string(),
+            format!("prepare transaction '{}'", bench.schema),
+        ] {
+            exec(&bench.plain, &bench.sql(&statement));
+        }
+    }
+    let waiting = || {
+        bench.single(
+            "select count(*) from pg_prepared_xacts where gid = '{s}'",
+            0,
+        )
+    };
+    for settle in ["rollback prepared '{s}'", "commit prepared '{s}'"] {
+        let read_only = bench.read_only();
+        let refused = block_on(read_only.execute(None, &bench.sql(settle), 10));
+        let ran = block_on(bench.prod.execute(None, &bench.sql(settle), 10));
+        assert_eq!(refused.map(drop), Err(Error::ReadOnly), "{settle}");
+        assert_eq!(
+            ran.map(drop),
+            Err(Error::Refused(Refusal::NeedsSafeRun)),
+            "{settle}"
+        );
+        bench.not_in_a_safe_run(&[settle]);
+        assert_eq!(bench.risk(settle), Risk::Write, "{settle}");
+        assert_eq!(waiting(), if allowed { "1" } else { "0" }, "{settle}");
+    }
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+fn refused_while_prepared(bench: &Bench) {
+    let session = bench.manual();
+    for statement in [
+        "prepare raica_drop from 'drop table if exists {s}.gone'",
+        "update {t} set v = 9 where id = 1",
+    ] {
+        exec(&session, &bench.sql(statement));
+    }
+    let ran = block_on(session.execute(None, "execute raica_drop", 10));
+    assert_eq!(
+        ran.map(drop),
+        Err(Error::Refused(Refusal::ImplicitCommit(1)))
+    );
+    block_on(session.rollback()).unwrap();
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+fn ordinary_statements_run_while_writes_are_pending(server: Server, also: &[&str]) {
+    let bench = Bench::new(server);
+    let session = bench.manual();
+    exec(&session, &bench.sql("update {t} set v = 9 where id = 1"));
+    let ordinary = [
+        "select * from {t}",
+        "(select 1) union (select 2)",
+        "with a as (select 1) select * from a",
+        "show tables",
+        "describe {t}",
+        "desc {t}",
+        "explain select * from {t}",
+        "use {s}",
+        "set @raica = 1",
+        "prepare raica_read from 'select 1'",
+        "deallocate prepare raica_read",
+        "insert into {t} values (4, 4)",
+        "replace into {t} values (4, 5)",
+        "delete from {t} where id = 4",
+        "do sleep(0)",
+        "savepoint mine",
+        "rollback to savepoint mine",
+        "release savepoint mine",
+    ];
+    for statement in ordinary.iter().chain(also) {
+        bench.reads_freely(&session, statement);
+    }
+    assert!(session.state().transaction.pending_writes() > 0);
+    block_on(session.rollback()).unwrap();
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+#[test]
+fn mysql_a_prepared_statement_cannot_commit_pending_writes() {
+    refused_while_prepared(&Bench::new(Server::Mysql));
+}
+
+#[test]
+fn mysql_ordinary_statements_run_while_writes_are_pending() {
+    ordinary_statements_run_while_writes_are_pending(
+        Server::Mysql,
+        &["table {t}", "values row(1)", "checksum table {t}"],
+    );
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn mariadb_a_statement_that_commits_is_refused_while_writes_are_pending() {
+    let bench = Bench::new(Server::Mariadb);
+    for statement in [
+        "backup stage start",
+        "backup lock {t}",
+        "execute immediate 'drop table if exists {s}.gone'",
+        "set statement max_statement_time=5 for execute immediate 'drop table if exists {s}.gone'",
+    ] {
+        bench.refused_while_pending(statement);
+    }
+    refused_while_prepared(&bench);
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn mariadb_ordinary_statements_run_while_writes_are_pending() {
+    ordinary_statements_run_while_writes_are_pending(
+        Server::Mariadb,
+        &[
+            "analyze select * from {t}",
+            "set statement max_statement_time=5 for select 1",
+            "values (1)",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_a_statement_that_commits_is_refused_while_writes_are_pending() {
+    let bench = Bench::new(Server::Tidb);
+    for statement in [
+        "flashback table {s}.nothere",
+        "recover table {s}.nothere",
+        "/*T! flashback table {s}.nothere */",
+    ] {
+        bench.refused_while_pending(statement);
+    }
+    refused_while_prepared(&bench);
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_ordinary_statements_run_while_writes_are_pending() {
+    ordinary_statements_run_while_writes_are_pending(Server::Tidb, &["trace select 1"]);
+}
+
+#[test]
+fn postgres_a_program_run_by_copy_is_not_offered_a_rollback() {
+    let bench = Bench::new(Server::Postgres);
+    let copy = "copy {t} from program 'echo 4,4' with (format csv)";
+    bench.not_in_a_safe_run(&[copy]);
+    bench.refused_outside_a_safe_run(copy);
+    assert_eq!(bench.risk(copy), Risk::Write);
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+    bench.roll_back_after_safe_run(&["copy {t} from '/dev/null'"], RowEffect::Inserted, 0);
 }
