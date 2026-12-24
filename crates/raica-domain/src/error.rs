@@ -121,6 +121,8 @@ pub enum Refusal {
     SshTarget { target: String, detail: String },
     #[error("{0}")]
     SshSettings(SshFault),
+    #[error("The statement passed the {0} s limit and was stopped")]
+    ReadTooSlow(u64),
     #[error("COPY over STDIN/STDOUT is not supported, run a SELECT and export CSV")]
     ClientCopy,
     #[error("Only a query that just reads can be run again to export every row")]

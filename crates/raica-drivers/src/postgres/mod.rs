@@ -17,10 +17,11 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    ConnectionProfile, Driver, Engine, Error, Impact, NoUndo, Outcome, Refusal, Result, Reversed,
-    RowEffect, RowSink, SchemaObject, ServerMessage, ServerMessages, Session, Severity, SslMode,
-    TableRef, TableStructure, TableSummary, Transport, Uncounted, UndoColumn, UndoTable,
-    sql::{Risk, WriteTarget, qualified_name, quote_identifier, risk_of, statements},
+    ConnectionProfile, Driver, Engine, Error, Impact, NoUndo, Outcome, ReadLimits, Refusal, Result,
+    ResultSet, Reversed, RowEffect, RowSink, SchemaObject, ServerMessage, ServerMessages, Session,
+    Severity, SslMode, TableRef, TableStructure, TableSummary, Transport, Uncounted, UndoColumn,
+    UndoTable,
+    sql::{Risk, WriteTarget, first_word, qualified_name, quote_identifier, risk_of, statements},
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_postgres::{
@@ -31,6 +32,7 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::{
     link::{Connector, Counted, Interrupter, Link, LinkTransaction, Opened, Ran},
+    read_only::{self, Answer},
     session::ManagedSession,
     tls,
     tunnel::{self, Forward},
@@ -50,6 +52,7 @@ const TUPLE_COUNTS: &str = "SELECT relid::int8, schemaname::text, relname::text,
     n_tup_ins, n_tup_upd, n_tup_del FROM pg_stat_xact_user_tables \
     ORDER BY schemaname, relname";
 const EXPORT_BATCH: usize = 1000;
+const ANSWER_BATCH: usize = 20;
 const BLOCKED: &str = "SELECT left(query, 300) FROM pg_stat_activity \
     WHERE $1 = ANY(pg_blocking_pids(pid))";
 
@@ -69,19 +72,33 @@ impl Driver for PostgresDriver {
         password: Option<&str>,
     ) -> Result<Arc<dyn Session>> {
         let forward = Forward::of(&self.ssh, profile)?;
-        let connector = PostgresConnector {
-            config: configuration(profile, password),
-            port: profile.port.unwrap_or(5432),
-            host: profile.host.trim().to_string(),
-            ssl: profile.ssl,
-            root_cert: profile.ssl_root_cert.clone(),
-            show_all_databases: profile.show_all_databases,
-        };
-        ManagedSession::connect(connector, forward, profile).await
+        ManagedSession::connect(connector(profile, password), forward, profile).await
+    }
+
+    async fn read_only_query(
+        &self,
+        profile: &ConnectionProfile,
+        password: Option<&str>,
+        statement: &str,
+        limits: ReadLimits,
+    ) -> Result<ResultSet> {
+        let forward = Forward::of(&self.ssh, profile)?;
+        read_only::query(connector(profile, password), forward, statement, limits).await
     }
 
     async fn test_tunnel(&self, profile: &ConnectionProfile) -> Result<()> {
         tunnel::probe(&self.ssh, profile).await
+    }
+}
+
+fn connector(profile: &ConnectionProfile, password: Option<&str>) -> PostgresConnector {
+    PostgresConnector {
+        config: configuration(profile, password),
+        port: profile.port.unwrap_or(5432),
+        host: profile.host.trim().to_string(),
+        ssl: profile.ssl,
+        root_cert: profile.ssl_root_cert.clone(),
+        show_all_databases: profile.show_all_databases,
     }
 }
 
@@ -369,6 +386,52 @@ impl PostgresLink {
         Ok(())
     }
 
+    async fn answer_from(&mut self, statement: &str, answer: &mut Answer) -> Result<()> {
+        let prepared = self
+            .client
+            .prepare(statement)
+            .await
+            .map_err(|error| self.failure(error))?;
+        let cursor = first_word(statement, Engine::Postgres).is_some_and(|word| {
+            matches!(word.as_str(), "SELECT" | "VALUES" | "TABLE" | "WITH" | "(")
+        });
+        if !cursor {
+            let columns = rows::Described::of(&prepared);
+            let outcome = rows::read(&self.client, statement, columns, answer.limits.rows)
+                .await
+                .map_err(|error| self.failure(error))?;
+            if let Outcome::Rows(set) = outcome {
+                answer.take_all(set);
+            }
+            return Ok(());
+        }
+        let declare = format!("DECLARE raica_read NO SCROLL CURSOR FOR {statement}");
+        self.client
+            .batch_execute(&declare)
+            .await
+            .map_err(|error| self.failure(error))?;
+        let fetch = format!("FETCH FORWARD {ANSWER_BATCH} FROM raica_read");
+        loop {
+            let columns = rows::Described::of(&prepared);
+            let outcome = rows::read(&self.client, &fetch, columns, ANSWER_BATCH)
+                .await
+                .map_err(|error| self.failure(error))?;
+            let Outcome::Rows(batch) = outcome else {
+                return Err(Error::Refused(Refusal::NotExportable));
+            };
+            let last = batch.rows.len() < ANSWER_BATCH;
+            answer.describe(batch.columns);
+            for row in batch.rows {
+                if !answer.take(row) {
+                    return Ok(());
+                }
+            }
+            if last {
+                return Ok(());
+            }
+        }
+    }
+
     async fn through_cursor(
         &mut self,
         statement: &str,
@@ -509,6 +572,26 @@ impl Link for PostgresLink {
             let _ = self.client.batch_execute("ROLLBACK").await;
         }
         result
+    }
+
+    async fn read_only_query(&mut self, statement: &str, answer: &mut Answer) -> Result<()> {
+        let limit = answer.limits.time.as_millis();
+        let begin = format!(
+            "BEGIN READ ONLY; SET LOCAL statement_timeout = {limit}; \
+             SET LOCAL lock_timeout = {limit}; \
+             SET LOCAL idle_in_transaction_session_timeout = {limit}"
+        );
+        self.client
+            .batch_execute(&begin)
+            .await
+            .map_err(|error| self.failure(error))?;
+        let answered = self.answer_from(statement, answer).await;
+        let rolled_back = self
+            .client
+            .batch_execute("ROLLBACK")
+            .await
+            .map_err(|error| self.failure(error));
+        answered.and(rolled_back)
     }
 
     async fn begin_safe_run(&mut self) -> Result<()> {

@@ -102,6 +102,14 @@ pub trait Session: Catalog + TransactionControl {
     async fn cancel(&self) -> Result<()>;
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadLimits {
+    pub rows: usize,
+    pub bytes: usize,
+    pub cell_bytes: usize,
+    pub time: Duration,
+}
+
 #[async_trait]
 pub trait Driver: Send + Sync {
     fn engine(&self) -> Engine;
@@ -110,6 +118,13 @@ pub trait Driver: Send + Sync {
         profile: &ConnectionProfile,
         password: Option<&str>,
     ) -> Result<Arc<dyn Session>>;
+    async fn read_only_query(
+        &self,
+        profile: &ConnectionProfile,
+        password: Option<&str>,
+        statement: &str,
+        limits: ReadLimits,
+    ) -> Result<ResultSet>;
     async fn test_tunnel(&self, _profile: &ConnectionProfile) -> Result<()> {
         Err(Error::Refused(Refusal::UnsupportedEngine(self.engine())))
     }

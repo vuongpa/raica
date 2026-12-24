@@ -2,28 +2,36 @@ mod catalog;
 mod tally;
 mod undo;
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use async_trait::async_trait;
 use raica_domain::{
     Cell, Column, ColumnKind, ConnectionProfile, Driver, Engine, Error, ErrorAt, NoUndo, Outcome,
-    Refusal, Result, ResultSet, Reversed, RowSink, SchemaObject, Session, TableRef, TableStructure,
-    TableSummary, UndoColumn, UndoTable,
-    sql::{WriteTarget, statements},
+    ReadLimits, Refusal, Result, ResultSet, Reversed, RowSink, SchemaObject, Session, TableRef,
+    TableStructure, TableSummary, UndoColumn, UndoTable,
+    sql::{WriteTarget, quote_identifier, statements},
 };
 use rusqlite::{
-    Connection, ErrorCode, InterruptHandle, OpenFlags, Row, Statement, types::ValueRef,
+    Connection, ErrorCode, InterruptHandle, OpenFlags, Row, Statement,
+    hooks::{AuthAction, AuthContext, Authorization},
+    limits::Limit,
+    types::ValueRef,
 };
 use tokio::task::block_in_place;
 
 use crate::{
     link::{Connector, Counted, Interrupter, Link, LinkTransaction, Opened, Ran},
     paths::expand_home,
+    read_only::{self, Answer},
     session::ManagedSession,
     undo::selection,
 };
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+const PROGRESS_STEPS: i32 = 1000;
 
 pub(crate) struct SqliteDriver;
 
@@ -38,21 +46,37 @@ impl Driver for SqliteDriver {
         profile: &ConnectionProfile,
         _password: Option<&str>,
     ) -> Result<Arc<dyn Session>> {
-        let connector = SqliteConnector {
-            path: expand_home(profile.database.trim()),
-        };
+        let connector = connector(profile, OpenFlags::SQLITE_OPEN_READ_WRITE);
         ManagedSession::connect(connector, None, profile).await
+    }
+
+    async fn read_only_query(
+        &self,
+        profile: &ConnectionProfile,
+        _password: Option<&str>,
+        statement: &str,
+        limits: ReadLimits,
+    ) -> Result<ResultSet> {
+        let connector = connector(profile, OpenFlags::SQLITE_OPEN_READ_ONLY);
+        read_only::query(connector, None, statement, limits).await
+    }
+}
+
+fn connector(profile: &ConnectionProfile, access: OpenFlags) -> SqliteConnector {
+    SqliteConnector {
+        path: expand_home(profile.database.trim()),
+        access,
     }
 }
 
 struct SqliteConnector {
     path: String,
+    access: OpenFlags,
 }
 
 impl SqliteConnector {
     fn open_file(&self) -> rusqlite::Result<Connection> {
-        let connection =
-            Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        let connection = Connection::open_with_flags(&self.path, self.access)?;
         connection.busy_timeout(BUSY_TIMEOUT)?;
         connection.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
         Ok(connection)
@@ -195,6 +219,27 @@ impl Link for SqliteLink {
         self.blocking(|connection| pour(connection, &statement[range], sink))?
     }
 
+    async fn read_only_query(&mut self, statement: &str, answer: &mut Answer) -> Result<()> {
+        let deadline = Instant::now() + answer.limits.time;
+        block_in_place(|| {
+            let connection = &mut self.connection;
+            connection
+                .progress_handler(PROGRESS_STEPS, Some(move || Instant::now() >= deadline))?;
+            connection.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
+            connection.execute_batch("BEGIN")?;
+            connect_virtual_tables(connection)?;
+            connection.authorizer(Some(allow_reading))?;
+            let answered = answer_from(connection, statement, answer);
+            connection.authorizer(None::<fn(AuthContext<'_>) -> Authorization>)?;
+            connection.execute_batch("ROLLBACK")?;
+            answered
+        })
+        .map_err(|error| match error {
+            rusqlite::Error::InvalidQuery => Error::ReadOnly,
+            error => Error::Query(message(error)),
+        })
+    }
+
     async fn transaction_status(
         &mut self,
         _expected: LinkTransaction,
@@ -263,6 +308,52 @@ impl Link for SqliteLink {
         self.read_only = read_only;
         Ok(())
     }
+}
+
+fn allow_reading(context: AuthContext<'_>) -> Authorization {
+    match context.action {
+        AuthAction::Select
+        | AuthAction::Read { .. }
+        | AuthAction::Function { .. }
+        | AuthAction::Recursive
+        | AuthAction::Pragma {
+            pragma_name: "data_version",
+            pragma_value: None,
+        } => Authorization::Allow,
+        _ => Authorization::Deny,
+    }
+}
+
+fn connect_virtual_tables(connection: &Connection) -> rusqlite::Result<()> {
+    let names: Vec<String> = connection
+        .prepare(
+            "select name from sqlite_schema \
+             where type = 'table' and sql like 'create virtual table%'",
+        )?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for name in names {
+        let name = quote_identifier(Engine::Sqlite, &name);
+        let _ = connection.prepare(&format!("select * from {name} limit 0"));
+    }
+    Ok(())
+}
+
+fn answer_from(connection: &Connection, sql: &str, answer: &mut Answer) -> rusqlite::Result<()> {
+    let mut statement = connection.prepare(sql)?;
+    if !statement.readonly() || statement.column_count() == 0 {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    let mut columns = described(&statement);
+    let mut rows = statement.raw_query();
+    while let Some(row) = rows.next()? {
+        let cells = read_row(row, &mut columns)?;
+        if !answer.take(cells) {
+            break;
+        }
+    }
+    answer.describe(columns);
+    Ok(())
 }
 
 fn run_one(connection: &Connection, sql: &str, max_rows: usize) -> rusqlite::Result<Outcome> {

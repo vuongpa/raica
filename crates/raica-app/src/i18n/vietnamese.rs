@@ -139,6 +139,9 @@ impl Strings for Vietnamese {
             Refusal::ClientCopy => {
                 "COPY qua STDIN/STDOUT chưa được hỗ trợ, hãy chạy SELECT rồi xuất CSV".into()
             }
+            Refusal::ReadTooSlow(seconds) => {
+                format!("Câu lệnh chạy quá {seconds} giây nên đã bị dừng")
+            }
             Refusal::NotExportable => {
                 "Chỉ câu chỉ đọc mới chạy lại được để xuất tất cả dòng".into()
             }

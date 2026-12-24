@@ -11,14 +11,15 @@ use mysql_async::{
     prelude::Queryable,
 };
 use raica_domain::{
-    ConnectionProfile, Driver, Engine, Error, ErrorAt, KEPT_MESSAGES, NoUndo, Outcome, Result,
-    Reversed, RowSink, SchemaObject, ServerMessage, ServerMessages, Session, Severity, SslMode,
-    TableRef, TableStructure, TableSummary, Transport, UndoColumn, UndoTable,
+    ConnectionProfile, Driver, Engine, Error, ErrorAt, KEPT_MESSAGES, NoUndo, Outcome, ReadLimits,
+    Result, ResultSet, Reversed, RowSink, SchemaObject, ServerMessage, ServerMessages, Session,
+    Severity, SslMode, TableRef, TableStructure, TableSummary, Transport, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, quote_identifier, risk_of, statements, text_literal},
 };
 
 use crate::{
     link::{Connector, Counted, Interrupter, Link, LinkTransaction, Opened, Ran},
+    read_only::{self, Answer},
     session::ManagedSession,
     tls,
     tunnel::{self, Forward},
@@ -64,17 +65,31 @@ impl Driver for MysqlDriver {
         password: Option<&str>,
     ) -> Result<Arc<dyn Session>> {
         let forward = Forward::of(&self.ssh, profile)?;
-        let connector = MysqlConnector {
-            options: options(profile, password),
-            host: profile.host.trim().to_string(),
-            ssl: profile.ssl,
-            root_cert: profile.ssl_root_cert.clone(),
-        };
-        ManagedSession::connect(connector, forward, profile).await
+        ManagedSession::connect(connector(profile, password), forward, profile).await
+    }
+
+    async fn read_only_query(
+        &self,
+        profile: &ConnectionProfile,
+        password: Option<&str>,
+        statement: &str,
+        limits: ReadLimits,
+    ) -> Result<ResultSet> {
+        let forward = Forward::of(&self.ssh, profile)?;
+        read_only::query(connector(profile, password), forward, statement, limits).await
     }
 
     async fn test_tunnel(&self, profile: &ConnectionProfile) -> Result<()> {
         tunnel::probe(&self.ssh, profile).await
+    }
+}
+
+fn connector(profile: &ConnectionProfile, password: Option<&str>) -> MysqlConnector {
+    MysqlConnector {
+        options: options(profile, password),
+        host: profile.host.trim().to_string(),
+        ssl: profile.ssl,
+        root_cert: profile.ssl_root_cert.clone(),
     }
 }
 
@@ -463,6 +478,35 @@ impl Link for MysqlLink {
             self.broken = true;
         }
         poured
+    }
+
+    async fn read_only_query(&mut self, statement: &str, answer: &mut Answer) -> Result<()> {
+        let limit = answer.limits.time;
+        let rows = answer.limits.rows.saturating_add(1);
+        let selects = format!("SET SESSION max_execution_time = {}", limit.as_millis());
+        if self.command(&selects).await.is_err() {
+            let mariadb = format!("SET SESSION max_statement_time = {}", limit.as_secs_f64());
+            self.command(&mariadb).await?;
+        }
+        let written: String = statement
+            .bytes()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        for step in [
+            "SET SESSION TRANSACTION READ ONLY".to_string(),
+            "START TRANSACTION READ ONLY".to_string(),
+            format!("SET @raica_statement = CONVERT(X'{written}' USING utf8mb4)"),
+            "PREPARE raica_read FROM @raica_statement".to_string(),
+            format!("SET SESSION sql_select_limit = {rows}"),
+        ] {
+            self.command(&step).await?;
+        }
+        let answered = self.read("EXECUTE raica_read", answer.limits.rows).await;
+        let rolled_back = self.command("ROLLBACK").await;
+        if let Outcome::Rows(set) = answered? {
+            answer.take_all(set);
+        }
+        rolled_back
     }
 
     async fn begin_safe_run(&mut self) -> Result<()> {

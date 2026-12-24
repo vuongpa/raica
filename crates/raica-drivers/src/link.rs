@@ -7,6 +7,8 @@ use raica_domain::{
     sql::WriteTarget,
 };
 
+use crate::read_only::Answer;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LinkTransaction {
     Idle,
@@ -52,6 +54,7 @@ pub(crate) trait Link: Send {
         own_transaction: bool,
         sink: &mut dyn RowSink,
     ) -> Result<()>;
+    async fn read_only_query(&mut self, statement: &str, answer: &mut Answer) -> Result<()>;
     async fn transaction_status(
         &mut self,
         expected: LinkTransaction,
