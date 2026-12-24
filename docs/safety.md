@@ -102,7 +102,8 @@ Imported rows cannot be undone, and the safe run says so before Commit.
 | One bad row keeps nothing and is named by its line in the file | `one_bad_row_leaves_nothing_and_names_its_line`, `a_nul_character_stops_a_postgres_import_at_its_line` |
 | A read-only connection takes no import | `production_and_read_only_connections_hold_an_import_back` |
 | A cancelled import keeps nothing, also when it is stopped during its last rows or while it waits for a lock | `a_running_import_can_be_cancelled_and_leaves_nothing`, `stop_is_obeyed_while_the_last_rows_are_going_in`, `stop_frees_an_import_that_waits_for_a_lock` |
-| Stopping an import keeps the edits already waiting for your Commit | `stopping_an_import_keeps_the_edits_already_waiting_for_commit` |
+| Stopping an import keeps the edits already waiting for your Commit, also when the stop reaches the server late | `stopping_an_import_keeps_the_edits_already_waiting_for_commit`, `a_cleanup_statement_that_fails_once_keeps_the_edits_waiting_for_commit` |
+| Commit is not reported as done when PostgreSQL has already given up the transaction | `a_commit_is_not_reported_once_postgres_has_given_up_the_transaction` |
 | Commit is refused while an import is running | `a_commit_pressed_while_an_import_runs_does_not_commit_it` |
 | With manual commit the import joins your transaction and Rollback removes it | `an_import_runs_on_its_own_or_joins_an_open_transaction` |
 | A file whose first line changed since the preview is refused | `a_file_that_changed_since_the_preview_is_refused`, `a_headerless_file_that_changed_since_the_preview_is_refused` |

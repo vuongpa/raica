@@ -5,7 +5,7 @@ use std::{fs, path::PathBuf, sync::Arc, sync::mpsc, thread, time::Duration};
 use raica_domain::{
     CommitMode, ConnectionId, ConnectionProfile, CsvFault, CsvFormat, CsvImport, Engine,
     Environment, Error, ImportColumn, NoUndo, Refusal, Reversibility, RowEffect, RowsDone, Session,
-    TableRef, Verdict, Work,
+    SslMode, TableRef, Verdict, Work,
 };
 use support::*;
 
@@ -91,6 +91,15 @@ impl Bench {
             "insert into {s}.people values (1, 'ann', null)",
         ]);
         bench
+    }
+
+    fn through(&self, relay: &Relay) -> Arc<dyn Session> {
+        let profile = ConnectionProfile {
+            port: Some(relay.port),
+            ssl: SslMode::Disable,
+            ..self.profile.clone()
+        };
+        connect(&profile, self.password).unwrap()
     }
 
     fn setup(&self, statements: &[&str]) {
@@ -500,6 +509,83 @@ fn a_headerless_file_that_changed_since_the_preview_is_refused() {
         Err(Error::Refused(Refusal::CsvChanged))
     );
     assert_eq!(bench.people(), ["1|ann|<null>"]);
+}
+
+#[test]
+fn a_cleanup_statement_that_fails_once_keeps_the_edits_waiting_for_commit() {
+    for (engine, server, statement) in [
+        (Engine::Postgres, 55433, "ROLLBACK TO SAVEPOINT raica_apply"),
+        (Engine::Postgres, 55433, "ROLLBACK TO SAVEPOINT raica_read"),
+        (Engine::Mysql, 53306, "ROLLBACK TO SAVEPOINT raica_apply"),
+    ] {
+        let mut bench = Bench::new(engine);
+        let relay = Relay::to(server);
+        let session = bench.through(&relay);
+        block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
+        exec(
+            &session,
+            &format!(
+                "insert into {}.people values (500000, 'mine', null)",
+                bench.schema
+            ),
+        );
+        let import = bench.import("people", &["id", "name"], "id,name\n2,bob\n1,taken\n");
+        relay.fail_once(statement);
+        let outcome = block_on(session.import(&import));
+        let committed = block_on(session.commit());
+        assert!(relay.has_failed_it(), "{engine:?} never sent {statement}");
+        assert!(
+            matches!(
+                outcome,
+                Err(Error::Refused(Refusal::ImportRow { line: 3, .. }))
+            ),
+            "{engine:?} {statement}: {outcome:?}"
+        );
+        assert_eq!(
+            (committed, bench.people().len()),
+            (Ok(()), 2),
+            "{engine:?} {statement}"
+        );
+    }
+}
+
+#[test]
+fn a_commit_is_not_reported_once_postgres_has_given_up_the_transaction() {
+    let mut bench = Bench::new(Engine::Postgres);
+    let relay = Relay::to(55433);
+    let session = bench.through(&relay);
+    block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
+    exec(
+        &session,
+        &format!(
+            "insert into {}.people values (500000, 'mine', null)",
+            bench.schema
+        ),
+    );
+    let import = bench.import("people", &["id", "name"], "id,name\n2,bob\n");
+    relay.fail_once("SAVEPOINT raica_read");
+    block_on(session.import(&import)).unwrap_err();
+    assert!(relay.has_failed_it());
+    assert_eq!(
+        block_on(session.commit()),
+        Err(Error::Refused(Refusal::FailedTransaction))
+    );
+    block_on(session.rollback()).unwrap();
+    assert_eq!(bench.people().len(), 1);
+}
+
+#[test]
+fn mysql_gets_its_sql_mode_back_when_the_first_try_fails() {
+    let mut bench = Bench::new(Engine::Mysql);
+    let relay = Relay::to(53306);
+    let session = bench.through(&relay);
+    let mode = || texts(&rows(&session, "select @@session.sql_mode"), 0);
+    let before = mode();
+    let import = bench.import("people", &["id", "name"], "id,name\n2,bob\n");
+    relay.fail_once("SET SESSION sql_mode = '");
+    let outcome = block_on(session.import(&import));
+    assert!(relay.has_failed_it());
+    assert_eq!((outcome, mode()), (Ok(1), before));
 }
 
 #[test]

@@ -1,7 +1,12 @@
 #![allow(dead_code)]
 
 use std::{
-    sync::{Arc, Mutex},
+    io::{Read, Write},
+    net::{Shutdown, TcpListener, TcpStream},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -13,6 +18,95 @@ use raica_domain::{
     Sort, TableKind, TableRef, TransactionState,
 };
 use raica_drivers::registry;
+
+type Lines = Arc<Mutex<Vec<(TcpStream, Arc<AtomicBool>)>>>;
+type Fault = Arc<Mutex<Option<String>>>;
+
+pub struct Relay {
+    pub port: u16,
+    lines: Lines,
+    fault: Fault,
+}
+
+impl Relay {
+    pub fn to(server: u16) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let lines: Lines = Arc::default();
+        let fault: Fault = Arc::default();
+        let accepted = lines.clone();
+        let armed = fault.clone();
+        thread::spawn(move || {
+            for client in listener.incoming().flatten() {
+                let upstream = TcpStream::connect(("127.0.0.1", server)).unwrap();
+                let silent = Arc::new(AtomicBool::new(false));
+                accepted
+                    .lock()
+                    .unwrap()
+                    .push((upstream.try_clone().unwrap(), silent.clone()));
+                forward(
+                    client.try_clone().unwrap(),
+                    upstream.try_clone().unwrap(),
+                    silent.clone(),
+                    Some(armed.clone()),
+                );
+                forward(upstream, client, silent, None);
+            }
+        });
+        Self { port, lines, fault }
+    }
+
+    pub fn go_silent(&self) {
+        for (upstream, silent) in self.lines.lock().unwrap().drain(..) {
+            silent.store(true, Ordering::SeqCst);
+            upstream.shutdown(Shutdown::Both).ok();
+        }
+    }
+
+    pub fn fail_once(&self, statement: &str) {
+        *self.fault.lock().unwrap() = Some(statement.to_string());
+    }
+
+    pub fn has_failed_it(&self) -> bool {
+        self.fault.lock().unwrap().is_none()
+    }
+}
+
+fn spoil(sent: &mut [u8], fault: &Fault) {
+    let mut armed = fault.lock().unwrap();
+    let Some(statement) = armed.as_deref().map(str::as_bytes) else {
+        return;
+    };
+    let found = sent
+        .windows(statement.len())
+        .position(|window| window == statement);
+    if let Some(start) = found {
+        sent[start] = b'_';
+        *armed = None;
+    }
+}
+
+fn forward(mut from: TcpStream, mut to: TcpStream, silent: Arc<AtomicBool>, fault: Option<Fault>) {
+    thread::spawn(move || {
+        let mut buffer = [0; 8192];
+        loop {
+            let read = from.read(&mut buffer).unwrap_or(0);
+            let muted = silent.load(Ordering::SeqCst);
+            if read == 0 {
+                if !muted {
+                    to.shutdown(Shutdown::Both).ok();
+                }
+                break;
+            }
+            if let Some(fault) = &fault {
+                spoil(&mut buffer[..read], fault);
+            }
+            if !muted && to.write_all(&buffer[..read]).is_err() {
+                break;
+            }
+        }
+    });
+}
 
 pub fn connect(profile: &ConnectionProfile, password: Option<&str>) -> Result<Arc<dyn Session>> {
     let driver = registry().driver(profile.engine).expect("driver");

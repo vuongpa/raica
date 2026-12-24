@@ -45,7 +45,10 @@ pub(crate) async fn write(
     link.begin_import().await?;
     let written = write_batches(link, running, engine, import).await;
     running.pause();
-    let ended = link.end_import().await;
+    let mut ended = link.end_import().await;
+    if ended.is_err() {
+        ended = link.end_import().await;
+    }
     let total = written?;
     ended?;
     Ok(total)

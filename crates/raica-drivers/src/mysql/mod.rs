@@ -647,12 +647,16 @@ impl Link for MysqlLink {
     }
 
     async fn end_import(&mut self) -> Result<()> {
-        let Some(mode) = self.mode_before_import.take() else {
+        let Some(mode) = self.mode_before_import.as_deref() else {
             return Ok(());
         };
-        let mode = text_literal(Engine::Mysql, &mode);
-        self.command(&format!("SET SESSION sql_mode = {mode}"))
-            .await
+        let restore = format!(
+            "SET SESSION sql_mode = {}",
+            text_literal(Engine::Mysql, mode)
+        );
+        self.command(&restore).await?;
+        self.mode_before_import = None;
+        Ok(())
     }
 
     async fn begin_safe_run(&mut self) -> Result<()> {

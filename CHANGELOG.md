@@ -6,6 +6,7 @@
 - Import a CSV file into a table from the tree or the table tab. All rows go in one transaction, a bad row is reported with its line, and on Production it goes through Safe run.
 - With manual commit, Commit waits until a running import has finished. **Stop** keeps nothing of the file.
 - Fixed: after the character set of a session was changed, adding a row could store text other than what you typed. It is now refused, like a change or a deletion. A CSV import and an undo are refused the same way.
+- Fixed: with manual commit, **Stop** pressed at the wrong moment could lose the edits waiting for Commit, or leave PostgreSQL having dropped them while Commit still reported success.
 - PostgreSQL notices and warnings, and MySQL warnings, show under the result that raised them and in the Safe run dialog.
 - `:name` parameters. Raica asks for each value as text, NULL, or raw, and shows the statement before it runs.
 - `Ctrl+Shift+F` formats SQL. It changes only spacing, line breaks, and keyword case.

@@ -1,81 +1,12 @@
 mod support;
 
-use std::{
-    io::{Read, Write},
-    net::{Shutdown, TcpListener, TcpStream},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
-    thread,
-    time::Duration,
-};
+use std::{sync::mpsc, thread, time::Duration};
 
 use raica_domain::{CommitMode, ConnectionProfile, Engine, Error, Refusal, TransactionState};
 use support::*;
 
 const PASSWORD: Option<&str> = Some("raica");
 const PATIENCE: Duration = Duration::from_secs(20);
-
-type Lines = Arc<Mutex<Vec<(TcpStream, Arc<AtomicBool>)>>>;
-
-struct Relay {
-    port: u16,
-    lines: Lines,
-}
-
-impl Relay {
-    fn to(server: u16) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let lines: Lines = Arc::default();
-        let accepted = lines.clone();
-        thread::spawn(move || {
-            for client in listener.incoming().flatten() {
-                let upstream = TcpStream::connect(("127.0.0.1", server)).unwrap();
-                let silent = Arc::new(AtomicBool::new(false));
-                accepted
-                    .lock()
-                    .unwrap()
-                    .push((upstream.try_clone().unwrap(), silent.clone()));
-                forward(
-                    client.try_clone().unwrap(),
-                    upstream.try_clone().unwrap(),
-                    silent.clone(),
-                );
-                forward(upstream, client, silent);
-            }
-        });
-        Self { port, lines }
-    }
-
-    fn go_silent(&self) {
-        for (upstream, silent) in self.lines.lock().unwrap().drain(..) {
-            silent.store(true, Ordering::SeqCst);
-            upstream.shutdown(Shutdown::Both).ok();
-        }
-    }
-}
-
-fn forward(mut from: TcpStream, mut to: TcpStream, silent: Arc<AtomicBool>) {
-    thread::spawn(move || {
-        let mut buffer = [0; 8192];
-        loop {
-            let read = from.read(&mut buffer).unwrap_or(0);
-            let muted = silent.load(Ordering::SeqCst);
-            if read == 0 {
-                if !muted {
-                    to.shutdown(Shutdown::Both).ok();
-                }
-                break;
-            }
-            if !muted && to.write_all(&buffer[..read]).is_err() {
-                break;
-            }
-        }
-    });
-}
 
 fn profile(engine: Engine, port: u16) -> ConnectionProfile {
     let user = match engine {

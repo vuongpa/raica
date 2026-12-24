@@ -27,6 +27,7 @@ use crate::{
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const PING_TIMEOUT: Duration = Duration::from_secs(5);
 const PROBE_ATTEMPTS: usize = 2;
+const CLEANUP_ATTEMPTS: usize = 3;
 
 type Slot = Option<Box<dyn Link>>;
 
@@ -433,24 +434,40 @@ impl<'a> Lease<'a> {
     }
 
     pub async fn shield(&mut self) -> Result<bool> {
-        let open = matches!(
-            self.core.ledger.transaction(),
-            TransactionState::Open { .. }
-        );
-        if open {
-            self.link()?.shield().await?;
+        let TransactionState::Open { writes } = self.core.ledger.transaction() else {
+            return Ok(false);
+        };
+        self.running.pause();
+        let shielded = self.link()?.shield().await;
+        self.running.resume();
+        let Err(error) = shielded else {
+            return Ok(true);
+        };
+        match self.observe(LinkTransaction::Active, false).await {
+            Some(LinkTransaction::Active) => {}
+            Some(LinkTransaction::Aborted) => {
+                self.core.ledger.set(TransactionState::Failed { writes });
+            }
+            Some(LinkTransaction::Idle) | None => self.drop_link(),
         }
-        Ok(open)
+        Err(error)
+    }
+
+    async fn unshield(&mut self) -> bool {
+        for _ in 0..CLEANUP_ATTEMPTS {
+            if let Some(link) = self.slot.as_mut()
+                && link.unshield().await.is_ok()
+            {
+                return true;
+            }
+        }
+        false
     }
 
     pub async fn conclude<T>(&mut self, shielded: bool, result: Result<T>) -> Result<T> {
         self.running.pause();
         if shielded {
-            let restored = match self.slot.as_mut() {
-                Some(link) => link.unshield().await.is_ok(),
-                None => false,
-            };
-            if !restored {
+            if !self.unshield().await {
                 self.drop_link();
             }
         } else if result.is_err() && !self.alive().await {
@@ -511,9 +528,19 @@ impl<'a> Lease<'a> {
         }
     }
 
+    async fn discard_savepoint(&mut self) -> bool {
+        for _ in 0..CLEANUP_ATTEMPTS {
+            if self.run("ROLLBACK TO SAVEPOINT raica_apply").await.is_ok()
+                && self.run("RELEASE SAVEPOINT raica_apply").await.is_ok()
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     async fn undo_batch(&mut self, opened: bool) {
-        let undone = self.run("ROLLBACK TO SAVEPOINT raica_apply").await.is_ok()
-            && self.run("RELEASE SAVEPOINT raica_apply").await.is_ok();
+        let undone = self.discard_savepoint().await;
         if opened {
             self.roll_back().await;
         } else if !undone {
