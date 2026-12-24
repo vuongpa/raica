@@ -44,6 +44,7 @@ Trên kết nối Production, các dòng được chạy thử bằng Safe run t
 - File phải là UTF-8. Không có tuỳ chọn xoá sạch hay tạo lại bảng.
 - Với MySQL, việc nhập chạy ở chế độ strict nên giá trị không vừa cột sẽ báo lỗi. SQLite chứa được chữ trong mọi cột, trừ bảng `STRICT`.
 - Không nhập được vào cột nhị phân hay cột `BIT` của MySQL, vào view, hay qua kết nối chỉ đọc.
+- **Dừng** kết thúc việc nhập và không giữ dòng nào của file. Ở chế độ commit tay, các sửa đổi đang chờ vẫn còn, và nút **Commit** bật lại khi nhập xong.
 
 ## Chép và đếm
 

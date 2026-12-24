@@ -62,6 +62,7 @@ A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, c
 | A write that was cut off at a blank line is confirmed | `a_write_cut_at_a_blank_line_is_confirmed_on_any_connection` |
 | A read-only connection refuses writes, in the app and on the server | `enforces_read_only` |
 | Saving grid edits changes all rows or none when a row no longer matches | `applies_changes_and_rolls_back_conflicts` |
+| A grid edit changes the row the grid showed, whatever date format the session uses | `a_grid_save_changes_the_row_it_showed_whatever_the_session_formats` |
 | Losing a connection with uncommitted work is reported, not silently retried | `a_lost_connection_with_pending_work_is_reported` |
 | A connection that went silent, as after sleep or a network drop, is replaced, and uncommitted work on it is reported as lost (PostgreSQL, MySQL) | the four `*_after_the_network_goes_silent` and `*_when_the_network_goes_silent` tests |
 | Cancel drops what is waiting for the connection first; the statement running ahead of it is stopped only by cancelling again | `cancelling_what_is_waiting_leaves_the_running_statement_alone` |
@@ -78,9 +79,11 @@ Imported rows cannot be undone, and the safe run says so before Commit.
 | On Prod an import goes through Safe run; Rollback keeps nothing and Commit writes every value as it is in the file | `production_and_read_only_connections_hold_an_import_back`, `a_file_arrives_exactly_on_every_engine` |
 | One bad row keeps nothing and is named by its line in the file | `one_bad_row_leaves_nothing_and_names_its_line`, `a_nul_character_stops_a_postgres_import_at_its_line` |
 | A read-only connection takes no import | `production_and_read_only_connections_hold_an_import_back` |
-| A cancelled import keeps nothing | `a_running_import_can_be_cancelled_and_leaves_nothing` |
+| A cancelled import keeps nothing, also when it is stopped during its last rows or while it waits for a lock | `a_running_import_can_be_cancelled_and_leaves_nothing`, `stop_is_obeyed_while_the_last_rows_are_going_in`, `stop_frees_an_import_that_waits_for_a_lock` |
+| Stopping an import keeps the edits already waiting for your Commit | `stopping_an_import_keeps_the_edits_already_waiting_for_commit` |
+| Commit is refused while an import is running | `a_commit_pressed_while_an_import_runs_does_not_commit_it` |
 | With manual commit the import joins your transaction and Rollback removes it | `an_import_runs_on_its_own_or_joins_an_open_transaction` |
-| A file whose first line changed since the preview is refused | `a_file_that_changed_since_the_preview_is_refused` |
+| A file whose first line changed since the preview is refused | `a_file_that_changed_since_the_preview_is_refused`, `a_headerless_file_that_changed_since_the_preview_is_refused` |
 | MySQL does not shorten or convert a value to make it fit | `mysql_does_not_bend_values_to_fit` |
 | A table without transactions is refused | `mysql_tables_without_transactions_take_no_import` |
 | An import never replaces a row, even in a SQLite table declared `ON CONFLICT REPLACE` | `sqlite_never_replaces_a_row_on_import` |

@@ -44,6 +44,7 @@ On a Production connection the rows are tried in a safe run first, and nothing i
 - The file must be UTF-8. There is no option to empty or recreate the table first.
 - A MySQL import uses strict mode, so a value that does not fit is an error. SQLite stores any text in any column unless the table is `STRICT`.
 - You cannot import into binary or MySQL `BIT` columns, views, or read-only connections.
+- **Stop** ends the import and keeps nothing of the file. With manual commit, edits already waiting stay, and **Commit** is available again when the import has finished.
 
 ## Copy and count
 

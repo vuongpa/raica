@@ -4,6 +4,8 @@
 
 - Saves from the data grid through Safe run can be undone from History for 7 days: changed rows get their old values, deleted rows come back, and added rows are removed. Rows someone touched since are left alone.
 - Import a CSV file into a table from the tree or the table tab. All rows go in one transaction, a bad row is reported with its line, and on Production it goes through Safe run.
+- With manual commit, Commit waits until a running import has finished. **Stop** keeps nothing of the file.
+- Fixed: with some PostgreSQL `DateStyle` and time zone settings, saving a grid edit of a row keyed by a timestamp could match no row, or another row. Table grids now show PostgreSQL dates in ISO form.
 
 ## 0.3.0
 
