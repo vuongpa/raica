@@ -19,7 +19,7 @@ pub enum Blocked {
     TakesLocks,
     #[error("{0} can act outside a read-only transaction and is not accepted")]
     ReachesOutside(String),
-    #[error("MySQL executable comments (/*! and /*M!) are not accepted, even inside text")]
+    #[error("MySQL executable comments (/*!, /*M! and /*T!) are not accepted, even inside text")]
     ExecutableComment,
 }
 
@@ -50,7 +50,9 @@ const QUERY_WORDS: [&str; 8] = [
 ];
 
 fn has_executable_comment(statement: &str) -> bool {
-    statement.contains("/*!") || statement.contains("/*M!")
+    ["/*!", "/*M!", "/*T!"]
+        .iter()
+        .any(|opener| statement.contains(opener))
 }
 
 pub fn one_statement(statement: &str, engine: Engine) -> bool {

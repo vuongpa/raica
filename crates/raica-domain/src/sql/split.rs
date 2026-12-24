@@ -69,7 +69,8 @@ fn significant(script: &str, engine: Engine) -> Vec<Significant> {
                 }
                 continue;
             }
-            Some(Gate::MariaDb(_)) if effect_of(text, engine) != Effect::Read => {}
+            Some(Gate::MariaDb(_) | Gate::TiDb { .. })
+                if effect_of(text, engine) != Effect::Read => {}
             _ if token.kind == Kind::Comment => continue,
             _ => {}
         }

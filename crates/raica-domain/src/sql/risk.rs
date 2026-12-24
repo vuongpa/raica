@@ -496,6 +496,32 @@ mod tests {
     }
 
     #[test]
+    fn a_comment_only_tidb_runs_is_read_both_ways() {
+        check(
+            Risk::Destructive,
+            Engine::Mysql,
+            &[
+                "explain /*T! analyze */ delete from t",
+                "desc /*T![clustered_index] analyze */ update t set v = 9",
+                "select 1 /*T! ; delete from t */",
+                "delete from t /*T! where id = 1 */",
+                "delete from t /*T![nope] where id = 1 */",
+                "delete from t /*T! */ /*M! where id = 1 */",
+                "/*T! drop table t */",
+            ],
+        );
+        check(
+            Risk::Read,
+            Engine::Mysql,
+            &[
+                "select /*T! sql_no_cache */ * from t",
+                "select 1 /*T![clustered_index] + 1 */",
+                "select '/*T! ; delete from t */'",
+            ],
+        );
+    }
+
+    #[test]
     fn a_write_is_seen_under_every_quoting_rule_a_session_may_use() {
         check(
             Risk::Destructive,
