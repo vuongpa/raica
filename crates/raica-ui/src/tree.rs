@@ -454,7 +454,8 @@ impl TreeView {
                 Some(
                     div()
                         .w_full()
-                        .px(theme.shape.row_inset)
+                        .pl(theme.shape.row_inset)
+                        .pr(theme.shape.row_inset + size::SCROLLBAR)
                         .child(element)
                         .into_any_element(),
                 )
