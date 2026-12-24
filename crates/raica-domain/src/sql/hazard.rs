@@ -2,6 +2,7 @@ use super::{
     lex::{Kind, Token, tokens},
     risk::{Risk, risk_of},
     split::statements,
+    wrapped::unwrap,
 };
 use crate::Engine;
 
@@ -20,7 +21,7 @@ pub fn hazards(statement: &str, engine: Engine) -> Vec<Hazard> {
         .into_iter()
         .map(|range| &statement[range])
         .filter(|single| risk_of(single, engine) == Risk::Destructive)
-        .map(|single| Reader::new(single, engine).hazard())
+        .map(|single| Reader::new(unwrap(single, engine).inner, engine).hazard())
         .collect()
 }
 
@@ -178,6 +179,21 @@ mod tests {
             assert_eq!(
                 hazards(statement, Engine::Postgres),
                 vec![expected],
+                "{statement}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_wrapped_statement_names_what_it_would_destroy() {
+        for statement in [
+            "set statement max_statement_time=1 for delete from shop.t",
+            "analyze format=json delete from shop.t",
+            "desc analyze delete from shop.t",
+        ] {
+            assert_eq!(
+                hazards(statement, Engine::Mysql),
+                vec![Hazard::DeleteAllRows("shop.t".into())],
                 "{statement}"
             );
         }

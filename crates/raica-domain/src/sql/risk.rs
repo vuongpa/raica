@@ -2,6 +2,7 @@ use super::{
     calls::{advances_mysql_sequence, calls_any},
     lex::{Kind, readings, tokens},
     split::statements,
+    wrapped::{Shell, unwrap},
 };
 use crate::Engine;
 
@@ -23,9 +24,22 @@ pub fn risk_of(statement: &str, engine: Engine) -> Risk {
 pub(super) fn risk_as(reading: &str, engine: Engine) -> Risk {
     statements(reading, engine)
         .into_iter()
-        .map(|range| Analysis::new(&reading[range], engine).classify(0))
+        .map(|range| risk_of_one(&reading[range], engine))
         .max()
         .unwrap_or(Risk::Read)
+}
+
+fn risk_of_one(statement: &str, engine: Engine) -> Risk {
+    let wrapped = unwrap(statement, engine);
+    wrapped
+        .shells
+        .iter()
+        .map(|(shell, prefix)| match shell {
+            Shell::SetStatement => Analysis::new(prefix, engine).classify(),
+            Shell::Block => Risk::Write,
+            Shell::Analyze | Shell::Trace | Shell::Explain => Risk::Read,
+        })
+        .fold(Analysis::new(wrapped.inner, engine).classify(), Risk::max)
 }
 
 const MUTATING_FUNCTIONS: [&str; 14] = [
@@ -87,7 +101,7 @@ impl<'a> Analysis<'a> {
         let terms = tokens(statement, engine)
             .into_iter()
             .map(|token| {
-                if token.kind == Kind::Symbol(')') {
+                if matches!(token.kind, Kind::Symbol(')' | ']')) {
                     depth = depth.saturating_sub(1);
                 }
                 let term = Term {
@@ -95,7 +109,7 @@ impl<'a> Analysis<'a> {
                     text: statement[token.range].to_ascii_uppercase(),
                     depth,
                 };
-                if token.kind == Kind::Symbol('(') {
+                if matches!(token.kind, Kind::Symbol('(' | '[')) {
                     depth += 1;
                 }
                 term
@@ -108,15 +122,14 @@ impl<'a> Analysis<'a> {
         }
     }
 
-    fn classify(&self, from: usize) -> Risk {
-        let Some(head) = self.word_from(from) else {
+    fn classify(&self) -> Risk {
+        let Some(head) = self.word_from(0) else {
             return Risk::Read;
         };
         match self.terms[head].text.as_str() {
             "SELECT" | "VALUES" | "TABLE" | "WITH" => self.query(head),
-            "EXPLAIN" => self.explain(head),
-            "SHOW" | "DESCRIBE" | "DESC" | "USE" | "HELP" | "FETCH" | "CLOSE" | "MOVE"
-            | "DECLARE" | "LISTEN" | "UNLISTEN" | "DEALLOCATE" => Risk::Read,
+            "SHOW" | "EXPLAIN" | "DESCRIBE" | "DESC" | "USE" | "HELP" | "FETCH" | "CLOSE"
+            | "MOVE" | "DECLARE" | "LISTEN" | "UNLISTEN" | "DEALLOCATE" => Risk::Read,
             "BEGIN" | "COMMIT" | "END" | "ROLLBACK" | "SAVEPOINT" | "RELEASE" | "ABORT" => {
                 write_if(self.lifts_read_only())
             }
@@ -124,13 +137,17 @@ impl<'a> Analysis<'a> {
             "SET" => write_if(
                 self.lifts_read_only()
                     || advances_mysql_sequence(self.statement, self.engine)
+                    || self.sets_the_server(head)
                     || ["GLOBAL", "PERSIST", "PERSIST_ONLY", "PASSWORD"]
                         .iter()
                         .any(|word| self.has(word)),
             ),
-            "RESET" => {
-                write_if(self.engine == Engine::Mysql || self.has("ALL") || self.lifts_read_only())
-            }
+            "RESET" => write_if(
+                self.engine == Engine::Mysql
+                    || self.has("ALL")
+                    || self.lifts_read_only()
+                    || self.sets_the_server(head),
+            ),
             "PRAGMA" => self.pragma(),
             "DELETE" | "UPDATE" => self.rows_change(head),
             "DROP" | "TRUNCATE" => Risk::Destructive,
@@ -145,6 +162,25 @@ impl<'a> Analysis<'a> {
 
     fn has(&self, word: &str) -> bool {
         self.terms.iter().any(|term| term.is(word))
+    }
+
+    fn sets_the_server(&self, head: usize) -> bool {
+        let next = |offset: usize, word: &str| {
+            self.terms
+                .get(head + offset)
+                .is_some_and(|term| term.is(word))
+        };
+        match self.engine {
+            Engine::Postgres => next(1, "CLUSTER"),
+            Engine::Mysql => {
+                next(1, "CONFIG")
+                    || next(1, "BINDING")
+                    || (next(1, "DEFAULT") && next(2, "ROLE"))
+                    || self.has("TIDB_ENABLE_NOOP_FUNCTIONS")
+                    || self.has("TIDB_ENABLE_LEGACY_INSTANCE_SCOPE")
+            }
+            Engine::Sqlite => false,
+        }
     }
 
     fn lifts_read_only(&self) -> bool {
@@ -172,9 +208,9 @@ impl<'a> Analysis<'a> {
         if term.kind != Kind::Word {
             return Risk::Read;
         }
-        let follows_bracket = index
-            .checked_sub(1)
-            .is_some_and(|previous| matches!(self.terms[previous].kind, Kind::Symbol('(' | ')')));
+        let follows_bracket = index.checked_sub(1).is_some_and(|previous| {
+            matches!(self.terms[previous].kind, Kind::Symbol('(' | ')' | '['))
+        });
         let calls = self
             .terms
             .get(index + 1)
@@ -197,33 +233,6 @@ impl<'a> Analysis<'a> {
             Risk::Write
         } else {
             Risk::Destructive
-        }
-    }
-
-    fn explain(&self, head: usize) -> Risk {
-        let target = (head + 1..self.terms.len()).find(|&index| {
-            [
-                "SELECT", "INSERT", "UPDATE", "DELETE", "WITH", "VALUES", "TABLE", "CREATE",
-                "EXECUTE", "DECLARE", "MERGE", "REPLACE",
-            ]
-            .iter()
-            .any(|word| self.terms[index].is(word))
-        });
-        let Some(target) = target else {
-            return Risk::Read;
-        };
-        let analyzes = (head + 1..target).any(|index| {
-            let term = &self.terms[index];
-            let disabled = self
-                .terms
-                .get(index + 1)
-                .is_some_and(|next| matches!(next.text.as_str(), "FALSE" | "OFF" | "0"));
-            (term.is("ANALYZE") || term.is("ANALYSE")) && !disabled
-        });
-        if analyzes {
-            self.classify(target)
-        } else {
-            Risk::Read
         }
     }
 
@@ -526,6 +535,117 @@ mod tests {
                 "{statement}"
             );
         }
+    }
+
+    #[test]
+    fn a_statement_wrapped_in_another_is_judged_by_what_it_runs() {
+        check(
+            Risk::Destructive,
+            Engine::Mysql,
+            &[
+                "set statement max_statement_time=1 for drop table t",
+                "set statement a=1 for set statement b=2 for delete from t",
+                "analyze delete from t",
+                "analyze format=json update t set a = 1",
+                "desc analyze delete from t",
+                "describe analyze update t set a = 1",
+                "trace delete from t",
+                "begin not atomic delete from t",
+                "/*M!100100 begin not atomic drop table t; end */",
+            ],
+        );
+        check(
+            Risk::Write,
+            Engine::Mysql,
+            &[
+                "set statement max_statement_time=1 for insert into t values (1)",
+                "set statement max_statement_time=nextval(s) for select 1",
+                "analyze insert into t values (1)",
+                "desc analyze replace into t values (1)",
+                "begin not atomic select 1",
+            ],
+        );
+        check(
+            Risk::Read,
+            Engine::Mysql,
+            &[
+                "set statement max_statement_time=1 for select * from t",
+                "analyze select * from t",
+                "analyze format=json select * from t",
+                "desc analyze select 1",
+                "describe t",
+                "explain format=json delete from t",
+                "trace select 1",
+            ],
+        );
+        check(
+            Risk::Destructive,
+            Engine::Postgres,
+            &[
+                "explain analyze truncate t",
+                "explain analyze alter table t drop column a",
+                "explain analyse (verbose) delete from t",
+                "select * from [delete from t returning a]",
+                "select * from [update t set a = 1 returning a] where a > 0",
+                "select 1 from t where id in (select id from [delete from t returning id])",
+            ],
+        );
+        check(
+            Risk::Write,
+            Engine::Postgres,
+            &[
+                "explain analyze upsert into t values (1)",
+                "select * from [delete from t where a = 1 returning a]",
+                "explain analyze set cluster setting a.b = 1",
+                "explain analyze something_new t",
+            ],
+        );
+        check(
+            Risk::Read,
+            Engine::Postgres,
+            &[
+                "explain upsert into t values (1)",
+                "explain analyze (select 1) union (select 2)",
+                "select a[1], b[2:3] from t",
+                "select array[1, 2] from t where a = any(array[3])",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_set_that_reaches_past_the_session_is_a_write() {
+        check(
+            Risk::Write,
+            Engine::Postgres,
+            &[
+                "set cluster setting sql.defaults.distsql = 'off'",
+                "SET /* x */ CLUSTER SETTING a.b = 1",
+                "reset cluster setting a.b",
+            ],
+        );
+        check(
+            Risk::Write,
+            Engine::Mysql,
+            &[
+                "set config tikv `split.qps-threshold` = 1000",
+                "set config pd log.level = 'info'",
+                "set config '127.0.0.1:20160' a = 1",
+                "set binding disabled for select * from t",
+                "set default role all to u",
+                "set @@tidb_enable_noop_functions = 1",
+                "set session tidb_enable_legacy_instance_scope = on",
+            ],
+        );
+        check(
+            Risk::Read,
+            Engine::Mysql,
+            &[
+                "set @cluster = 1",
+                "set @a = 'config'",
+                "set role all",
+                "set names utf8mb4 collate utf8mb4_bin",
+            ],
+        );
     }
 
     #[test]

@@ -1,7 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mysql_async::{Conn, Error, prelude::Queryable};
-use raica_domain::{Engine, Impact, RowEffect, TableRef, Uncounted, sql::write_targets};
+use raica_domain::{
+    Engine, Impact, RowEffect, TableRef, Uncounted,
+    sql::{without_set_statement, write_targets},
+};
 
 use crate::link::{Counted, Ran};
 
@@ -187,7 +190,7 @@ pub(super) async fn count(connection: &mut Conn, ran: &[Ran]) -> Result<Counted,
     let mut rows: BTreeMap<(String, RowEffect), u64> = BTreeMap::new();
     let mut written = Vec::new();
     for ran in ran {
-        let (effect, events) = effect(&words(&ran.statement));
+        let (effect, events) = effect(&words(without_set_statement(&ran.statement, Engine::Mysql)));
         let targets: Vec<Name> = write_targets(&ran.statement, Engine::Mysql)
             .iter()
             .map(|table| schema.name_of(table))
