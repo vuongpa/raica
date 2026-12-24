@@ -756,6 +756,7 @@ impl ConnectionHub {
             elapsed_ms,
             error,
             undo,
+            from_ai: false,
         };
         cx.background_executor()
             .spawn(async move {

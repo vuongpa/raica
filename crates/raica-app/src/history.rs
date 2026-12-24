@@ -145,6 +145,9 @@ impl HistoryPanel {
             HistoryOutcome::RolledBack => Some(strings.history_rolled_back()),
             HistoryOutcome::Failed => Some(strings.history_failed()),
         };
+        if entry.from_ai {
+            meta = format!("{meta} · {}", strings.history_from_ai());
+        }
         if let Some(mark) = mark {
             meta = format!("{meta} · {mark}");
         }

@@ -25,6 +25,7 @@ pub struct ProfileDraft {
     pub environment: Option<Environment>,
     pub read_only: bool,
     pub show_all_databases: bool,
+    pub ai_access: bool,
     pub name: String,
     pub host: String,
     pub port: String,
@@ -57,6 +58,7 @@ impl From<&ConnectionProfile> for ProfileDraft {
             environment: Some(profile.environment),
             read_only: profile.read_only,
             show_all_databases: profile.show_all_databases,
+            ai_access: profile.ai_access,
             name: profile.name.clone(),
             host: profile.host.clone(),
             port: text(profile.port),
@@ -171,6 +173,7 @@ impl ProfileDraft {
             environment,
             read_only: self.read_only,
             show_all_databases: self.show_all_databases && self.engine == Engine::Postgres,
+            ai_access: self.ai_access,
         })
     }
 }

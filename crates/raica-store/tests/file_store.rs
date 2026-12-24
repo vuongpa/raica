@@ -109,6 +109,7 @@ fn returns_newest_history_first_and_skips_broken_lines() {
         elapsed_ms: 1,
         error: None,
         undo: None,
+        from_ai: false,
     };
     store.append(&entry("select 1")).unwrap();
     let path = scratch.0.join("nested/history.jsonl");

@@ -208,6 +208,7 @@ pub struct ConnectionProfile {
     pub environment: Environment,
     pub read_only: bool,
     pub show_all_databases: bool,
+    pub ai_access: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ssh: Option<SshTunnel>,
 }

@@ -45,6 +45,49 @@ impl Strings for Vietnamese {
         "%d/%m %H:%M:%S"
     }
 
+    fn command_help(&self) -> &'static str {
+        "Cách dùng:
+  raica              Mở cửa sổ
+  raica mcp          MCP server chỉ đọc cho công cụ AI, qua stdin và stdout
+  raica --version    In phiên bản
+  raica --help       In trợ giúp này
+
+`raica mcp` chỉ dùng được kết nối đã bật \"Cho công cụ AI đọc\".
+Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tools.md"
+    }
+
+    fn unknown_argument(&self, argument: &str) -> String {
+        format!("Không hiểu tham số: {argument}\nChạy raica --help để xem raica nhận gì.")
+    }
+
+    fn ai_access_option(&self) -> &'static str {
+        "Cho công cụ AI đọc"
+    }
+
+    fn ai_access_note(&self) -> &'static str {
+        "Công cụ dùng raica mcp truy vấn được. Dữ liệu đọc được sẽ gửi tới công cụ AI."
+    }
+
+    fn ai_access_needs_saved_password(&self) -> &'static str {
+        "Công cụ AI không dùng được kết nối hỏi mật khẩu mỗi lần."
+    }
+
+    fn ai_access_prod_title(&self) -> &'static str {
+        "Cho công cụ AI đọc Production?"
+    }
+
+    fn ai_access_prod_message(&self) -> &'static str {
+        "Công cụ AI sẽ truy vấn được database Production này. Dữ liệu truy vấn được sẽ gửi tới công cụ AI và đơn vị vận hành nó. Lớp bảo vệ chắc chắn là tài khoản database chỉ có quyền đọc."
+    }
+
+    fn ai_access_allow(&self) -> &'static str {
+        "Cho công cụ AI đọc"
+    }
+
+    fn history_from_ai(&self) -> &'static str {
+        "AI chạy"
+    }
+
     fn app_name(&self) -> &'static str {
         "Raica"
     }

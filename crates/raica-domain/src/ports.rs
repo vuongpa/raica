@@ -184,6 +184,7 @@ pub fn duplicate_connection(
     let copy = ConnectionProfile {
         id: ConnectionId::new(),
         name,
+        ai_access: false,
         ..source.clone()
     };
     store.save(
@@ -212,6 +213,8 @@ pub struct HistoryEntry {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo: Option<UndoId>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_ai: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -377,6 +380,7 @@ mod tests {
             elapsed_ms: 0,
             error,
             undo: None,
+            from_ai: false,
         };
         assert_eq!(entry(None).outcome(), HistoryOutcome::Succeeded);
         assert_eq!(
