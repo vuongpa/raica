@@ -129,7 +129,7 @@ impl SchemaView {
                     let engine = target.engine();
                     let wanted = read(source, from).await?;
                     let current = read(target, to.clone()).await?;
-                    Ok::<_, Error>(diff(engine, &wanted, &current, &to))
+                    Ok::<_, Error>(diff(engine.dialect(), &wanted, &current, &to))
                 })
                 .await;
             this.update(cx, |view, cx| {

@@ -20,7 +20,7 @@ impl SqlTab {
             selection.clone()
         };
         let case = settings(cx).editor.keyword_case;
-        let Some(formatted) = format_sql(&text, self.engine(cx), within, case) else {
+        let Some(formatted) = format_sql(&text, self.engine(cx).dialect(), within, case) else {
             self.notice = Some(Message::text(|strings| strings.format_refused()));
             return cx.notify();
         };

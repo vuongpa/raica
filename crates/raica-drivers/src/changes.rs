@@ -1,5 +1,5 @@
 use raica_domain::{
-    Cell, ColumnValues, CsvImport, Engine, Error, Refusal, Result, RowChange, TableRef, UndoTable,
+    Cell, ColumnValues, CsvImport, Dialect, Error, Refusal, Result, RowChange, TableRef, UndoTable,
     sql::change_statement,
 };
 
@@ -15,7 +15,7 @@ struct Step {
 }
 
 pub(crate) struct Batch {
-    engine: Engine,
+    dialect: Dialect,
     steps: Vec<Step>,
     written: Vec<String>,
     keys: Vec<ColumnValues>,
@@ -38,14 +38,14 @@ impl Job<'_> {
         &self,
         link: &mut dyn Link,
         running: &Running<'_>,
-        engine: Engine,
+        dialect: Dialect,
     ) -> Result<u64> {
         match self {
             Job::Changes(batch) => batch
                 .write(link, running, None)
                 .await
                 .map(|written| total(&written.ran)),
-            Job::Import(import) => import::write(link, running, engine, import).await,
+            Job::Import(import) => import::write(link, running, dialect, import).await,
         }
     }
 }
@@ -56,18 +56,18 @@ pub(crate) struct Written {
 }
 
 impl Batch {
-    pub fn plan(engine: Engine, table: &TableRef, changes: &[RowChange]) -> Result<Self> {
+    pub fn plan(dialect: Dialect, table: &TableRef, changes: &[RowChange]) -> Result<Self> {
         let steps = changes
             .iter()
             .filter(
                 |change| !matches!(change, RowChange::Update { values, .. } if values.is_empty()),
             )
-            .map(|change| step(engine, table, change))
+            .map(|change| step(dialect, table, change))
             .collect::<Result<_>>()?;
         let written = changes.iter().flat_map(written_columns).cloned().collect();
         let keys = changes.iter().filter_map(key_of).cloned().collect();
         Ok(Self {
-            engine,
+            dialect,
             steps,
             written,
             keys,
@@ -129,7 +129,11 @@ impl Batch {
                         }
                         None => link.run(statement).await?,
                     };
-                    if added == 0 && self.engine == Engine::Sqlite {
+                    let skips_quietly = match self.dialect {
+                        Dialect::Sqlite => true,
+                        Dialect::Postgres | Dialect::Mysql => false,
+                    };
+                    if added == 0 && skips_quietly {
                         return Err(Error::Conflict(Refusal::SkippedInsert));
                     }
                     added
@@ -156,7 +160,7 @@ pub(crate) fn total(ran: &[Ran]) -> u64 {
     ran.iter().map(|ran| ran.affected).sum()
 }
 
-fn step(engine: Engine, table: &TableRef, change: &RowChange) -> Result<Step> {
+fn step(dialect: Dialect, table: &TableRef, change: &RowChange) -> Result<Step> {
     let cells = match change {
         RowChange::Update { key, values } => key.iter().chain(values),
         RowChange::Insert { values } => values.iter().chain(&[]),
@@ -177,7 +181,7 @@ fn step(engine: Engine, table: &TableRef, change: &RowChange) -> Result<Step> {
     }
     Ok(Step {
         change: change.clone(),
-        statement: change_statement(engine, table, change),
+        statement: change_statement(dialect, table, change),
     })
 }
 

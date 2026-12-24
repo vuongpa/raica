@@ -31,7 +31,7 @@ impl CompletionSource for SqlCompletion {
         let hub = self.hub.clone();
         let key = self.key.clone();
         let engine = hub.read(cx).engine(key.connection);
-        let statement = statement_at(text, engine, cursor)
+        let statement = statement_at(text, engine.dialect(), cursor)
             .filter(|range| range.start <= cursor)
             .unwrap_or(cursor..cursor);
         let Some(before) = text.get(statement.start..cursor) else {

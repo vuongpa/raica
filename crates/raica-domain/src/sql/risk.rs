@@ -4,7 +4,7 @@ use super::{
     split::statements,
     wrapped::{Shell, unwrap},
 };
-use crate::Engine;
+use crate::Dialect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Risk {
@@ -13,33 +13,33 @@ pub enum Risk {
     Destructive,
 }
 
-pub fn risk_of(statement: &str, engine: Engine) -> Risk {
-    readings(statement, engine)
+pub fn risk_of(statement: &str, dialect: Dialect) -> Risk {
+    readings(statement, dialect)
         .iter()
-        .map(|reading| risk_as(reading, engine))
+        .map(|reading| risk_as(reading, dialect))
         .max()
         .unwrap_or(Risk::Read)
 }
 
-pub(super) fn risk_as(reading: &str, engine: Engine) -> Risk {
-    statements(reading, engine)
+pub(super) fn risk_as(reading: &str, dialect: Dialect) -> Risk {
+    statements(reading, dialect)
         .into_iter()
-        .map(|range| risk_of_one(&reading[range], engine))
+        .map(|range| risk_of_one(&reading[range], dialect))
         .max()
         .unwrap_or(Risk::Read)
 }
 
-fn risk_of_one(statement: &str, engine: Engine) -> Risk {
-    let wrapped = unwrap(statement, engine);
+fn risk_of_one(statement: &str, dialect: Dialect) -> Risk {
+    let wrapped = unwrap(statement, dialect);
     wrapped
         .shells
         .iter()
         .map(|(shell, prefix)| match shell {
-            Shell::SetStatement => Analysis::new(prefix, engine).classify(),
+            Shell::SetStatement => Analysis::new(prefix, dialect).classify(),
             Shell::Block => Risk::Write,
             Shell::Analyze | Shell::Trace | Shell::Explain => Risk::Read,
         })
-        .fold(Analysis::new(wrapped.inner, engine).classify(), Risk::max)
+        .fold(Analysis::new(wrapped.inner, dialect).classify(), Risk::max)
 }
 
 const MUTATING_FUNCTIONS: [&str; 14] = [
@@ -92,13 +92,13 @@ impl Term {
 struct Analysis<'a> {
     statement: &'a str,
     terms: Vec<Term>,
-    engine: Engine,
+    dialect: Dialect,
 }
 
 impl<'a> Analysis<'a> {
-    fn new(statement: &'a str, engine: Engine) -> Self {
+    fn new(statement: &'a str, dialect: Dialect) -> Self {
         let mut depth = 0usize;
-        let terms = tokens(statement, engine)
+        let terms = tokens(statement, dialect)
             .into_iter()
             .map(|token| {
                 if matches!(token.kind, Kind::Symbol(')' | ']')) {
@@ -118,7 +118,7 @@ impl<'a> Analysis<'a> {
         Self {
             statement,
             terms,
-            engine,
+            dialect,
         }
     }
 
@@ -136,14 +136,14 @@ impl<'a> Analysis<'a> {
             "START" => write_if(!self.has("TRANSACTION") || self.lifts_read_only()),
             "SET" => write_if(
                 self.lifts_read_only()
-                    || advances_mysql_sequence(self.statement, self.engine)
+                    || advances_mysql_sequence(self.statement, self.dialect)
                     || self.sets_the_server(head)
                     || ["GLOBAL", "PERSIST", "PERSIST_ONLY", "PASSWORD"]
                         .iter()
                         .any(|word| self.has(word)),
             ),
             "RESET" => write_if(
-                self.engine == Engine::Mysql
+                self.dialect.rules().reset_reaches_server
                     || self.has("ALL")
                     || self.lifts_read_only()
                     || self.sets_the_server(head),
@@ -170,16 +170,16 @@ impl<'a> Analysis<'a> {
                 .get(head + offset)
                 .is_some_and(|term| term.is(word))
         };
-        match self.engine {
-            Engine::Postgres => next(1, "CLUSTER"),
-            Engine::Mysql => {
+        match self.dialect {
+            Dialect::Postgres => next(1, "CLUSTER"),
+            Dialect::Mysql => {
                 next(1, "CONFIG")
                     || next(1, "BINDING")
                     || (next(1, "DEFAULT") && next(2, "ROLE"))
                     || self.has("TIDB_ENABLE_NOOP_FUNCTIONS")
                     || self.has("TIDB_ENABLE_LEGACY_INSTANCE_SCOPE")
             }
-            Engine::Sqlite => false,
+            Dialect::Sqlite => false,
         }
     }
 
@@ -195,8 +195,8 @@ impl<'a> Analysis<'a> {
 
     fn query(&self, head: usize) -> Risk {
         let called = write_if(
-            calls_any(self.statement, self.engine, &MUTATING_FUNCTIONS)
-                || advances_mysql_sequence(self.statement, self.engine),
+            calls_any(self.statement, self.dialect, &MUTATING_FUNCTIONS)
+                || advances_mysql_sequence(self.statement, self.dialect),
         );
         (head..self.terms.len())
             .map(|index| self.risk_inside_query(index))
@@ -278,9 +278,9 @@ mod tests {
     use super::*;
     use crate::sql::{Safety, safety_of};
 
-    fn check(risk: Risk, engine: Engine, statements: &[&str]) {
+    fn check(risk: Risk, dialect: Dialect, statements: &[&str]) {
         for statement in statements {
-            assert_eq!(risk_of(statement, engine), risk, "{statement}");
+            assert_eq!(risk_of(statement, dialect), risk, "{statement}");
         }
     }
 
@@ -288,7 +288,7 @@ mod tests {
     fn reads() {
         check(
             Risk::Read,
-            Engine::Postgres,
+            Dialect::Postgres,
             &[
                 "select * from t",
                 "  -- drop table x\nselect 'delete from t'",
@@ -308,7 +308,7 @@ mod tests {
         );
         check(
             Risk::Read,
-            Engine::Sqlite,
+            Dialect::Sqlite,
             &["pragma table_info(t)", "pragma main.user_version"],
         );
     }
@@ -317,7 +317,7 @@ mod tests {
     fn string_functions_named_like_statements_are_reads() {
         check(
             Risk::Read,
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 "select (insert('abc', 1, 1, 'x'))",
                 "select replace('a', 'a', 'b')",
@@ -329,7 +329,7 @@ mod tests {
     fn writes() {
         check(
             Risk::Write,
-            Engine::Postgres,
+            Dialect::Postgres,
             &[
                 "insert into t values (1)",
                 "update t set a = 1 where id = 2",
@@ -356,7 +356,7 @@ mod tests {
         );
         check(
             Risk::Write,
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 "set global max_connections = 1",
                 "set @@session.transaction_read_only = 0",
@@ -366,7 +366,7 @@ mod tests {
         );
         check(
             Risk::Write,
-            Engine::Sqlite,
+            Dialect::Sqlite,
             &[
                 "pragma query_only = off",
                 "pragma journal_mode(wal)",
@@ -380,7 +380,7 @@ mod tests {
     fn a_function_that_writes_is_seen_however_its_name_is_written() {
         check(
             Risk::Write,
-            Engine::Postgres,
+            Dialect::Postgres,
             &[
                 r#"select "nextval"('s')"#,
                 r#"select pg_catalog."nextval"('s')"#,
@@ -393,7 +393,7 @@ mod tests {
         );
         check(
             Risk::Write,
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 "select `nextval`(s)",
                 "select shop.`setval`(s, 1)",
@@ -402,17 +402,17 @@ mod tests {
         );
         check(
             Risk::Write,
-            Engine::Sqlite,
+            Dialect::Sqlite,
             &[
                 r#"select "load_extension"('x')"#,
                 "select [load_extension]('x')",
                 "select `load_extension`('x')",
             ],
         );
-        for engine in Engine::ALL {
+        for dialect in Dialect::ALL {
             check(
                 Risk::Read,
-                engine,
+                dialect,
                 &[
                     r#"select "nextval", 'nextval(' from t"#,
                     r#"select "lower"(a) from "setval""#,
@@ -424,16 +424,16 @@ mod tests {
     #[test]
     fn a_carriage_return_ends_a_postgres_line_comment_only() {
         let statement = "-- note\rdelete from t";
-        check(Risk::Destructive, Engine::Postgres, &[statement]);
-        check(Risk::Read, Engine::Mysql, &[statement]);
-        check(Risk::Read, Engine::Sqlite, &[statement]);
+        check(Risk::Destructive, Dialect::Postgres, &[statement]);
+        check(Risk::Read, Dialect::Mysql, &[statement]);
+        check(Risk::Read, Dialect::Sqlite, &[statement]);
     }
 
     #[test]
     fn code_a_mysql_server_may_skip_is_read_both_ways() {
         check(
             Risk::Destructive,
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 "delete from t /*!99999 where id = 1 */",
                 "delete from t /*M! where id = 1 */",
@@ -445,7 +445,7 @@ mod tests {
         );
         check(
             Risk::Read,
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 "/*!40101 set @old = @@sql_mode */",
                 "/*M!100616 set @old = @@sql_mode */",
@@ -459,7 +459,7 @@ mod tests {
     fn a_write_is_seen_under_every_quoting_rule_a_session_may_use() {
         check(
             Risk::Destructive,
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 r"select 'a\'; delete from t; -- '",
                 r#"select 1 as "a\"; delete from t; -- ""#,
@@ -471,7 +471,7 @@ mod tests {
         );
         check(
             Risk::Destructive,
-            Engine::Postgres,
+            Dialect::Postgres,
             &[
                 r"select 'a\' ; '; delete from t; --'",
                 r"select E'ế\'; delete from t; --'",
@@ -483,7 +483,7 @@ mod tests {
     fn ordinary_escaped_text_is_not_taken_for_a_hidden_write() {
         check(
             Risk::Read,
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 r"select 'it\'s'",
                 r"select * from t where name = 'O\'Brien'",
@@ -494,7 +494,7 @@ mod tests {
         );
         check(
             Risk::Write,
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 r"update t set a = 'it\'s' where id = 1",
                 r"insert into t values ('it\'s; drop table t')",
@@ -503,7 +503,7 @@ mod tests {
         );
         check(
             Risk::Read,
-            Engine::Postgres,
+            Dialect::Postgres,
             &[
                 r"select 'C:\'",
                 r"select E'it\'s; delete from t'",
@@ -512,25 +512,25 @@ mod tests {
         );
         check(
             Risk::Write,
-            Engine::Postgres,
+            Dialect::Postgres,
             &[r"update t set path = 'C:\' where id = 1"],
         );
     }
 
     #[test]
     fn text_with_a_semicolon_between_escaped_quotes_stays_reversible() {
-        for (engine, statement) in [
+        for (dialect, statement) in [
             (
-                Engine::Mysql,
+                Dialect::Mysql,
                 r"insert into t values ('I can\'t go; it\'s late')",
             ),
             (
-                Engine::Postgres,
+                Dialect::Postgres,
                 r"insert into t values ('C:\', 'a; b', 'D:\')",
             ),
         ] {
             assert_eq!(
-                safety_of(statement, engine),
+                safety_of(statement, dialect),
                 Safety::Reversible,
                 "{statement}"
             );
@@ -541,7 +541,7 @@ mod tests {
     fn a_statement_wrapped_in_another_is_judged_by_what_it_runs() {
         check(
             Risk::Destructive,
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 "set statement max_statement_time=1 for drop table t",
                 "set statement a=1 for set statement b=2 for delete from t",
@@ -556,7 +556,7 @@ mod tests {
         );
         check(
             Risk::Write,
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 "set statement max_statement_time=1 for insert into t values (1)",
                 "set statement max_statement_time=nextval(s) for select 1",
@@ -567,7 +567,7 @@ mod tests {
         );
         check(
             Risk::Read,
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 "set statement max_statement_time=1 for select * from t",
                 "analyze select * from t",
@@ -580,7 +580,7 @@ mod tests {
         );
         check(
             Risk::Destructive,
-            Engine::Postgres,
+            Dialect::Postgres,
             &[
                 "explain analyze truncate t",
                 "explain analyze alter table t drop column a",
@@ -592,7 +592,7 @@ mod tests {
         );
         check(
             Risk::Write,
-            Engine::Postgres,
+            Dialect::Postgres,
             &[
                 "explain analyze upsert into t values (1)",
                 "select * from [delete from t where a = 1 returning a]",
@@ -602,7 +602,7 @@ mod tests {
         );
         check(
             Risk::Read,
-            Engine::Postgres,
+            Dialect::Postgres,
             &[
                 "explain upsert into t values (1)",
                 "explain analyze (select 1) union (select 2)",
@@ -616,7 +616,7 @@ mod tests {
     fn a_set_that_reaches_past_the_session_is_a_write() {
         check(
             Risk::Write,
-            Engine::Postgres,
+            Dialect::Postgres,
             &[
                 "set cluster setting sql.defaults.distsql = 'off'",
                 "SET /* x */ CLUSTER SETTING a.b = 1",
@@ -625,7 +625,7 @@ mod tests {
         );
         check(
             Risk::Write,
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 "set config tikv `split.qps-threshold` = 1000",
                 "set config pd log.level = 'info'",
@@ -638,7 +638,7 @@ mod tests {
         );
         check(
             Risk::Read,
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 "set @cluster = 1",
                 "set @a = 'config'",
@@ -652,7 +652,7 @@ mod tests {
     fn destructive() {
         check(
             Risk::Destructive,
-            Engine::Postgres,
+            Dialect::Postgres,
             &[
                 "drop table t",
                 "TRUNCATE t",
@@ -669,7 +669,7 @@ mod tests {
         );
         check(
             Risk::Destructive,
-            Engine::Mysql,
+            Dialect::Mysql,
             &["/*!50000 drop table t */", "delete t from t join u"],
         );
     }

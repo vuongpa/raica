@@ -1,5 +1,5 @@
 use super::{qualified_name, quote_identifier};
-use crate::{ColumnDetail, Engine, TableRef};
+use crate::{ColumnDetail, Dialect, TableRef};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TemplateKind {
@@ -25,32 +25,32 @@ pub enum TableChange {
     Drop,
 }
 
-pub fn table_change_template(engine: Engine, table: &TableRef, change: TableChange) -> String {
-    let target = qualified_name(engine, table);
+pub fn table_change_template(dialect: Dialect, table: &TableRef, change: TableChange) -> String {
+    let target = qualified_name(dialect, table);
     match change {
         TableChange::Rename => {
-            let renamed = match engine {
-                Engine::Mysql => target.clone(),
-                Engine::Postgres | Engine::Sqlite => quote_identifier(engine, &table.name),
+            let renamed = match dialect {
+                Dialect::Mysql => target.clone(),
+                Dialect::Postgres | Dialect::Sqlite => quote_identifier(dialect, &table.name),
             };
             format!("ALTER TABLE {target} RENAME TO {renamed};")
         }
-        TableChange::Truncate => match engine {
-            Engine::Sqlite => format!("DELETE FROM {target};"),
-            Engine::Postgres | Engine::Mysql => format!("TRUNCATE TABLE {target};"),
+        TableChange::Truncate => match dialect {
+            Dialect::Sqlite => format!("DELETE FROM {target};"),
+            Dialect::Postgres | Dialect::Mysql => format!("TRUNCATE TABLE {target};"),
         },
         TableChange::Drop => format!("DROP TABLE {target};"),
     }
 }
 
 pub fn statement_template(
-    engine: Engine,
+    dialect: Dialect,
     table: &TableRef,
     columns: &[ColumnDetail],
     kind: TemplateKind,
 ) -> String {
-    let template = Template { engine, columns };
-    let target = qualified_name(engine, table);
+    let template = Template { dialect, columns };
+    let target = qualified_name(dialect, table);
     match kind {
         TemplateKind::Select => template.select(&target),
         TemplateKind::Insert => template.insert(&target),
@@ -60,13 +60,13 @@ pub fn statement_template(
 }
 
 struct Template<'a> {
-    engine: Engine,
+    dialect: Dialect,
     columns: &'a [ColumnDetail],
 }
 
 impl<'a> Template<'a> {
     fn name(&self, column: &ColumnDetail) -> String {
-        quote_identifier(self.engine, &column.name)
+        quote_identifier(self.dialect, &column.name)
     }
 
     fn writable(&self) -> impl Iterator<Item = &'a ColumnDetail> {
@@ -182,7 +182,7 @@ mod tests {
             column("at", "interval", false),
             generated,
         ];
-        let write = |kind| statement_template(Engine::Postgres, &table, &columns, kind);
+        let write = |kind| statement_template(Dialect::Postgres, &table, &columns, kind);
         assert_eq!(
             write(TemplateKind::Select),
             "SELECT \"id\", \"name\", \"on\", \"at\", \"seq\"\nFROM \"s\".\"t\";"
@@ -207,36 +207,36 @@ mod tests {
             schema: "s".into(),
             name: "t".into(),
         };
-        let write = |engine, change| table_change_template(engine, &table, change);
+        let write = |dialect, change| table_change_template(dialect, &table, change);
         assert_eq!(
-            write(Engine::Postgres, TableChange::Rename),
+            write(Dialect::Postgres, TableChange::Rename),
             "ALTER TABLE \"s\".\"t\" RENAME TO \"t\";"
         );
         assert_eq!(
-            write(Engine::Mysql, TableChange::Rename),
+            write(Dialect::Mysql, TableChange::Rename),
             "ALTER TABLE `s`.`t` RENAME TO `s`.`t`;"
         );
         assert_eq!(
-            write(Engine::Postgres, TableChange::Truncate),
+            write(Dialect::Postgres, TableChange::Truncate),
             "TRUNCATE TABLE \"s\".\"t\";"
         );
         assert_eq!(
-            write(Engine::Sqlite, TableChange::Truncate),
+            write(Dialect::Sqlite, TableChange::Truncate),
             "DELETE FROM \"s\".\"t\";"
         );
         assert_eq!(
-            write(Engine::Mysql, TableChange::Drop),
+            write(Dialect::Mysql, TableChange::Drop),
             "DROP TABLE `s`.`t`;"
         );
-        for engine in [Engine::Postgres, Engine::Mysql, Engine::Sqlite] {
+        for dialect in [Dialect::Postgres, Dialect::Mysql, Dialect::Sqlite] {
             for change in [TableChange::Truncate, TableChange::Drop] {
                 assert_eq!(
-                    crate::sql::risk_of(&write(engine, change), engine),
+                    crate::sql::risk_of(&write(dialect, change), dialect),
                     crate::sql::Risk::Destructive
                 );
             }
             assert_eq!(
-                crate::sql::risk_of(&write(engine, TableChange::Rename), engine),
+                crate::sql::risk_of(&write(dialect, TableChange::Rename), dialect),
                 crate::sql::Risk::Write
             );
         }
@@ -250,11 +250,11 @@ mod tests {
         };
         let columns = [column("a", "int", false), column("b", "text", false)];
         assert_eq!(
-            statement_template(Engine::Mysql, &table, &columns, TemplateKind::Delete),
+            statement_template(Dialect::Mysql, &table, &columns, TemplateKind::Delete),
             "DELETE FROM `t`\nWHERE `a` = 0 AND `b` = '';"
         );
         assert_eq!(
-            statement_template(Engine::Mysql, &table, &[], TemplateKind::Delete),
+            statement_template(Dialect::Mysql, &table, &[], TemplateKind::Delete),
             "DELETE FROM `t`\nWHERE 1 = 0;"
         );
     }

@@ -24,7 +24,7 @@ fn must(session: &Db, statement: &str) {
 }
 
 fn count(session: &Db, table: &TableRef) -> String {
-    let name = qualified_name(session.engine(), table);
+    let name = qualified_name(session.engine().dialect(), table);
     texts(&rows(session, &format!("select count(*) from {name}")), 0).remove(0)
 }
 
@@ -42,9 +42,9 @@ fn follows_the_tree(session: &Db, schema: &str) {
         schema: schema.into(),
         name: "renamed".into(),
     };
-    let named = qualified_name(engine, &parent);
+    let named = qualified_name(engine.dialect(), &parent);
     let referenced = match engine {
-        Engine::Sqlite => quote_identifier(engine, &parent.name),
+        Engine::Sqlite => quote_identifier(engine.dialect(), &parent.name),
         _ => named.clone(),
     };
     must(
@@ -56,7 +56,7 @@ fn follows_the_tree(session: &Db, schema: &str) {
         &format!(
             "create table {} (id int primary key, parent_id int, \
              foreign key (parent_id) references {referenced} (id))",
-            qualified_name(engine, &child)
+            qualified_name(engine.dialect(), &child)
         ),
     );
     must(session, &format!("insert into {named} values (1)"));
@@ -64,10 +64,11 @@ fn follows_the_tree(session: &Db, schema: &str) {
         session,
         &format!(
             "insert into {} values (1, 1)",
-            qualified_name(engine, &child)
+            qualified_name(engine.dialect(), &child)
         ),
     );
-    let generated = |table: &TableRef, change| table_change_template(engine, table, change);
+    let generated =
+        |table: &TableRef, change| table_change_template(engine.dialect(), table, change);
 
     assert!(run(session, &generated(&parent, TableChange::Truncate)).is_err());
     assert!(run(session, &generated(&parent, TableChange::Drop)).is_err());
@@ -83,12 +84,12 @@ fn follows_the_tree(session: &Db, schema: &str) {
     must(session, &generated(&child, TableChange::Drop));
 
     let rename = generated(&parent, TableChange::Rename);
-    let old = quote_identifier(engine, &parent.name);
+    let old = quote_identifier(engine.dialect(), &parent.name);
     let at = rename.rfind(&old).unwrap();
     let edited = format!(
         "{}{}{}",
         &rename[..at],
-        quote_identifier(engine, &renamed.name),
+        quote_identifier(engine.dialect(), &renamed.name),
         &rename[at + old.len()..]
     );
     must(session, &edited);

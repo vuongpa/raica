@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use super::lex::{Kind, Token, scan};
-use crate::Engine;
+use crate::Dialect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenClass {
@@ -27,10 +27,10 @@ const MYSQL_KEYWORDS: &str = "AUTO_INCREMENT CHANGE DATABASES DATETIME DELIMITER
 
 const SQLITE_KEYWORDS: &str = "ABORT ATTACH AUTOINCREMENT CONFLICT DETACH GLOB PRAGMA REINDEX RETURNING ROWID STRICT VACUUM WITHOUT";
 
-pub fn highlight(script: &str, engine: Engine) -> Vec<Span> {
+pub fn highlight(script: &str, dialect: Dialect) -> Vec<Span> {
     Highlighter {
         script,
-        engine,
+        dialect,
         spans: Vec::new(),
         covered: 0,
     }
@@ -39,7 +39,7 @@ pub fn highlight(script: &str, engine: Engine) -> Vec<Span> {
 
 struct Highlighter<'a> {
     script: &'a str,
-    engine: Engine,
+    dialect: Dialect,
     spans: Vec<Span>,
     covered: usize,
 }
@@ -47,7 +47,7 @@ struct Highlighter<'a> {
 impl Highlighter<'_> {
     fn run(mut self) -> Vec<Span> {
         let mut previous: Option<Token> = None;
-        for token in scan(self.script, self.engine) {
+        for token in scan(self.script, self.dialect) {
             if token.range.start >= self.covered {
                 self.classify(&token, previous.as_ref());
             }
@@ -136,17 +136,17 @@ impl Highlighter<'_> {
 
     fn quoted(&self, text: &str) -> TokenClass {
         match text.chars().next() {
-            Some('"') if self.engine == Engine::Mysql => TokenClass::String,
+            Some('"') if self.dialect.rules().double_quoted_strings => TokenClass::String,
             Some('"' | '`' | '[') => TokenClass::Identifier,
             _ => TokenClass::String,
         }
     }
 
     fn is_keyword(&self, word: &str) -> bool {
-        let extra = match self.engine {
-            Engine::Postgres => POSTGRES_KEYWORDS,
-            Engine::Mysql => MYSQL_KEYWORDS,
-            Engine::Sqlite => SQLITE_KEYWORDS,
+        let extra = match self.dialect {
+            Dialect::Postgres => POSTGRES_KEYWORDS,
+            Dialect::Mysql => MYSQL_KEYWORDS,
+            Dialect::Sqlite => SQLITE_KEYWORDS,
         };
         KEYWORDS
             .split(' ')
@@ -160,8 +160,8 @@ mod tests {
     use super::*;
     use TokenClass::*;
 
-    fn classes(script: &str, engine: Engine) -> Vec<(&str, TokenClass)> {
-        highlight(script, engine)
+    fn classes(script: &str, dialect: Dialect) -> Vec<(&str, TokenClass)> {
+        highlight(script, dialect)
             .into_iter()
             .map(|span| (&script[span.range], span.class))
             .collect()
@@ -172,7 +172,7 @@ mod tests {
         assert_eq!(
             classes(
                 "SELECT t.order, \"Name\" FROM t -- c\nWHERE a>=1.5e-3 AND b <> 'x';",
-                Engine::Postgres
+                Dialect::Postgres
             ),
             [
                 ("SELECT", Keyword),
@@ -197,20 +197,20 @@ mod tests {
     #[test]
     fn follows_the_engine() {
         assert_eq!(
-            classes("\"a\" `b` # c", Engine::Mysql),
+            classes("\"a\" `b` # c", Dialect::Mysql),
             [("\"a\"", String), ("`b`", Identifier), ("# c", Comment)]
         );
-        assert_eq!(classes("pragma", Engine::Sqlite), [("pragma", Keyword)]);
+        assert_eq!(classes("pragma", Dialect::Sqlite), [("pragma", Keyword)]);
         assert_eq!(
-            classes("pragma", Engine::Postgres),
+            classes("pragma", Dialect::Postgres),
             [("pragma", Identifier)]
         );
         assert_eq!(
-            classes(".5 + 0xFF", Engine::Sqlite),
+            classes(".5 + 0xFF", Dialect::Sqlite),
             [(".5", Number), ("+", Operator), ("0xFF", Number)]
         );
         assert_eq!(
-            classes("$$ a; $$ $1", Engine::Postgres),
+            classes("$$ a; $$ $1", Dialect::Postgres),
             [("$$ a; $$", String), ("1", Number)]
         );
     }
@@ -227,9 +227,9 @@ mod tests {
             "1e",
             "..1",
         ] {
-            for engine in Engine::ALL {
+            for dialect in Dialect::ALL {
                 let mut end = 0;
-                for span in highlight(script, engine) {
+                for span in highlight(script, dialect) {
                     assert!(span.range.start >= end, "{script}");
                     assert!(script.get(span.range.clone()).is_some(), "{script}");
                     end = span.range.end;

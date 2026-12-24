@@ -1,16 +1,16 @@
 use super::lex::{Kind, tokens};
-use crate::Engine;
+use crate::Dialect;
 
 pub(super) struct Escaped {
     pub written: String,
     pub may_call: bool,
 }
 
-pub(super) fn escaped_names(statement: &str, engine: Engine) -> Vec<Escaped> {
-    if engine != Engine::Postgres {
+pub(super) fn escaped_names(statement: &str, dialect: Dialect) -> Vec<Escaped> {
+    if !dialect.rules().unicode_names {
         return Vec::new();
     }
-    let written = tokens(statement, engine);
+    let written = tokens(statement, dialect);
     let text = |index: usize| {
         written
             .get(index)
@@ -29,8 +29,8 @@ pub(super) fn escaped_names(statement: &str, engine: Engine) -> Vec<Escaped> {
         .collect()
 }
 
-pub(super) fn called_names(statement: &str, engine: Engine) -> Vec<String> {
-    tokens(statement, engine)
+pub(super) fn called_names(statement: &str, dialect: Dialect) -> Vec<String> {
+    tokens(statement, dialect)
         .windows(2)
         .filter(|pair| {
             matches!(pair[0].kind, Kind::Word | Kind::Quoted) && pair[1].kind == Kind::Symbol('(')
@@ -43,17 +43,17 @@ pub(super) fn called_names(statement: &str, engine: Engine) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn calls_any(statement: &str, engine: Engine, names: &[&str]) -> bool {
-    escaped_names(statement, engine)
+pub(super) fn calls_any(statement: &str, dialect: Dialect, names: &[&str]) -> bool {
+    escaped_names(statement, dialect)
         .iter()
         .any(|escaped| escaped.may_call)
-        || called_names(statement, engine)
+        || called_names(statement, dialect)
             .iter()
             .any(|name| names.contains(&name.as_str()))
 }
 
-pub(super) fn takes_next_value(statement: &str, engine: Engine) -> bool {
-    tokens(statement, engine).windows(3).any(|three| {
+pub(super) fn takes_next_value(statement: &str, dialect: Dialect) -> bool {
+    tokens(statement, dialect).windows(3).any(|three| {
         three
             .iter()
             .zip(["NEXT", "VALUE", "FOR"])
@@ -61,8 +61,8 @@ pub(super) fn takes_next_value(statement: &str, engine: Engine) -> bool {
     })
 }
 
-pub(super) fn advances_mysql_sequence(statement: &str, engine: Engine) -> bool {
-    engine == Engine::Mysql
-        && (takes_next_value(statement, engine)
-            || calls_any(statement, engine, &["NEXTVAL", "SETVAL"]))
+pub(super) fn advances_mysql_sequence(statement: &str, dialect: Dialect) -> bool {
+    dialect.rules().next_value_writes
+        && (takes_next_value(statement, dialect)
+            || calls_any(statement, dialect, &["NEXTVAL", "SETVAL"]))
 }

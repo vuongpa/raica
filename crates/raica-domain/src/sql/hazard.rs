@@ -4,7 +4,7 @@ use super::{
     split::statements,
     wrapped::unwrap,
 };
-use crate::Engine;
+use crate::Dialect;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Hazard {
@@ -16,12 +16,12 @@ pub enum Hazard {
     Other,
 }
 
-pub fn hazards(statement: &str, engine: Engine) -> Vec<Hazard> {
-    statements(statement, engine)
+pub fn hazards(statement: &str, dialect: Dialect) -> Vec<Hazard> {
+    statements(statement, dialect)
         .into_iter()
         .map(|range| &statement[range])
-        .filter(|single| risk_of(single, engine) == Risk::Destructive)
-        .map(|single| Reader::new(unwrap(single, engine).inner, engine).hazard())
+        .filter(|single| risk_of(single, dialect) == Risk::Destructive)
+        .map(|single| Reader::new(unwrap(single, dialect).inner, dialect).hazard())
         .collect()
 }
 
@@ -32,10 +32,10 @@ pub(super) struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    pub(super) fn new(source: &'a str, engine: Engine) -> Self {
+    pub(super) fn new(source: &'a str, dialect: Dialect) -> Self {
         Self {
             source,
-            tokens: tokens(source, engine),
+            tokens: tokens(source, dialect),
             next: 0,
         }
     }
@@ -177,7 +177,7 @@ mod tests {
         ];
         for (statement, expected) in cases {
             assert_eq!(
-                hazards(statement, Engine::Postgres),
+                hazards(statement, Dialect::Postgres),
                 vec![expected],
                 "{statement}"
             );
@@ -192,7 +192,7 @@ mod tests {
             "desc analyze delete from shop.t",
         ] {
             assert_eq!(
-                hazards(statement, Engine::Mysql),
+                hazards(statement, Dialect::Mysql),
                 vec![Hazard::DeleteAllRows("shop.t".into())],
                 "{statement}"
             );
@@ -201,9 +201,9 @@ mod tests {
 
     #[test]
     fn safe_statements_carry_no_hazard() {
-        assert!(hazards("delete from t where id = 1; select 1", Engine::Postgres).is_empty());
+        assert!(hazards("delete from t where id = 1; select 1", Dialect::Postgres).is_empty());
         assert_eq!(
-            hazards("delete from `a`; drop table b", Engine::Mysql).len(),
+            hazards("delete from `a`; drop table b", Dialect::Mysql).len(),
             2
         );
     }

@@ -5,7 +5,7 @@ use std::{
 };
 
 use raica_domain::{
-    CommitMode, Engine, Error, Outcome, Refusal, Result, ServerMessages, TableRef,
+    CommitMode, Dialect, Engine, Error, Outcome, Refusal, Result, ServerMessages, TableRef,
     TransactionState, Transport,
     sql::{Effect, effect_of, statements},
 };
@@ -20,6 +20,7 @@ use crate::{
     ledger::Ledger,
     link::{Connector, Link, LinkTransaction, Opened},
     runtime::runtime,
+    session::database_is_schema,
     session::heads,
     tunnel::Forward,
 };
@@ -33,6 +34,7 @@ type Slot = Option<Box<dyn Link>>;
 
 pub(crate) struct Core {
     pub(crate) engine: Engine,
+    pub(crate) dialect: Dialect,
     connector: Box<dyn Connector>,
     pub(crate) forward: Option<Forward>,
     pub(crate) ledger: Ledger,
@@ -56,6 +58,7 @@ impl Core {
     pub fn new(connector: Box<dyn Connector>, forward: Option<Forward>, ledger: Ledger) -> Self {
         Self {
             engine: connector.engine(),
+            dialect: connector.engine().dialect(),
             connector,
             forward,
             ledger,
@@ -236,11 +239,11 @@ impl<'a> Lease<'a> {
         database: Option<&str>,
         script: impl Iterator<Item = &'p Part>,
     ) -> Result<()> {
-        if self.core.engine != Engine::Mysql {
+        if !database_is_schema(self.core.dialect) {
             return Ok(());
         }
         let only_uses = script
-            .flat_map(|part| heads(&part.text, Engine::Mysql))
+            .flat_map(|part| heads(&part.text, self.core.dialect))
             .all(|head| head == "USE");
         match database {
             Some(database) => self.switch_to(database).await,
@@ -313,7 +316,11 @@ impl<'a> Lease<'a> {
     }
 
     async fn notice_ended_transaction(&mut self) {
-        if self.core.engine == Engine::Postgres || !self.core.ledger.is_open() {
+        let reports_abort = match self.core.dialect {
+            Dialect::Postgres => true,
+            Dialect::Mysql | Dialect::Sqlite => false,
+        };
+        if reports_abort || !self.core.ledger.is_open() {
             return;
         }
         if let Some(link) = self.slot.as_mut()
@@ -458,8 +465,8 @@ impl<'a> Lease<'a> {
             return Err(Error::Cancelled);
         }
         let ledger = &self.core.ledger;
-        ledger.admit(self.core.engine, part.effect)?;
-        if ledger.is_open() && part.commits(self.core.engine) {
+        ledger.admit(self.core.dialect, part.effect)?;
+        if ledger.is_open() && part.commits(self.core.dialect) {
             self.check_pending().await?;
         }
         let state = ledger.state();
@@ -476,7 +483,7 @@ impl<'a> Lease<'a> {
         heard.append(self.link()?.take_messages());
         match self.observe(expected, result.is_ok()).await {
             Some(status) => {
-                ledger.record(self.core.engine, part.effect, result.is_ok(), status);
+                ledger.record(self.core.dialect, part.effect, result.is_ok(), status);
                 if part.effect == Effect::Write
                     && let Ok(outcome) = &result
                 {
@@ -547,12 +554,12 @@ impl<'a> Lease<'a> {
 
     pub async fn write_alone(&mut self, job: &Job<'_>) -> Result<u64> {
         self.begin().await?;
-        let engine = self.core.engine;
+        let dialect = self.core.dialect;
         let link = self
             .slot
             .as_mut()
             .ok_or(Error::Refused(Refusal::Disconnected))?;
-        let written = job.write(link.as_mut(), &self.running, engine).await;
+        let written = job.write(link.as_mut(), &self.running, dialect).await;
         self.running.pause();
         match written {
             Ok(total) => self.commit_own().await.map(|()| total),
@@ -571,12 +578,12 @@ impl<'a> Lease<'a> {
         }
         let mut written = self.run("SAVEPOINT raica_apply").await.map(|_| 0);
         if written.is_ok() {
-            let engine = self.core.engine;
+            let dialect = self.core.dialect;
             let link = self
                 .slot
                 .as_mut()
                 .ok_or(Error::Refused(Refusal::Disconnected))?;
-            written = job.write(link.as_mut(), &self.running, engine).await;
+            written = job.write(link.as_mut(), &self.running, dialect).await;
         }
         self.running.pause();
         if written.is_ok()
@@ -697,23 +704,23 @@ pub(crate) struct Part {
 }
 
 impl Part {
-    fn commits(&self, engine: Engine) -> bool {
+    fn commits(&self, dialect: Dialect) -> bool {
         matches!(
             self.effect,
             Effect::Commit | Effect::Chain | Effect::ImplicitCommit
-        ) && !heads(&self.text, engine).any(|head| head == "ROLLBACK" || head == "ABORT")
+        ) && !heads(&self.text, dialect).any(|head| head == "ROLLBACK" || head == "ABORT")
     }
 }
 
-pub(crate) fn parts(script: &str, engine: Engine) -> Vec<Part> {
-    let ranges = statements(script, engine);
+pub(crate) fn parts(script: &str, dialect: Dialect) -> Vec<Part> {
+    let ranges = statements(script, dialect);
     let whole = ranges.len() == 1;
     ranges
         .into_iter()
         .map(|range| {
             let single = &script[range];
             Part {
-                effect: effect_of(single, engine),
+                effect: effect_of(single, dialect),
                 text: if whole { script } else { single }.to_string(),
             }
         })

@@ -1,5 +1,5 @@
 use raica_domain::{
-    Engine, Result, Session,
+    Dialect, Result, Session,
     sql::{quote_identifier, text_literal},
 };
 
@@ -87,8 +87,8 @@ pub(super) async fn read(session: &dyn Session, schema: &str) -> Result<Schema> 
         let name = value(row, 0);
         let show = format!(
             "SHOW CREATE TABLE {}.{}",
-            quote_identifier(Engine::Mysql, schema),
-            quote_identifier(Engine::Mysql, &name)
+            quote_identifier(Dialect::Mysql, schema),
+            quote_identifier(Dialect::Mysql, &name)
         );
         let shown = grid(session, &show).await?;
         let text = shown.first().map(|row| value(row, 1)).unwrap_or_default();
@@ -101,7 +101,7 @@ pub(super) async fn read(session: &dyn Session, schema: &str) -> Result<Schema> 
 
 impl Reader<'_> {
     async fn grid(&self, statement: &str) -> Result<Grid> {
-        let literal = text_literal(Engine::Mysql, self.schema);
+        let literal = text_literal(Dialect::Mysql, self.schema);
         grid(self.session, &statement.replace("$schema", &literal)).await
     }
 
@@ -117,21 +117,21 @@ impl Reader<'_> {
             .map(|row| {
                 let name = value(row, 0);
                 let text = value(row, 1);
-                let body = mark(&text, Engine::Mysql, self.schema);
+                let body = mark(&text, Dialect::Mysql, self.schema);
                 let option = value(row, 2);
                 let check = match option.as_str() {
                     "" | "NONE" => String::new(),
                     option => format!(" WITH {option} CHECK OPTION"),
                 };
                 let security = value(row, 3);
-                let qualified = format!("{OWN}.{}", quote_identifier(Engine::Mysql, &name));
+                let qualified = format!("{OWN}.{}", quote_identifier(Dialect::Mysql, &name));
                 View {
                     create: format!(
                         "CREATE SQL SECURITY {security} VIEW {qualified} AS {body}{check}"
                     ),
                     drop: format!("DROP VIEW {qualified}"),
                     compare: format!("{security}{check}\n{body}"),
-                    mentions: mentions(&text, Engine::Mysql),
+                    mentions: mentions(&text, Dialect::Mysql),
                     definition: body,
                     materialized: false,
                     name,
@@ -148,7 +148,7 @@ impl Reader<'_> {
         keys: &Grid,
         references: &Grid,
     ) -> Table {
-        let qualified = format!("{OWN}.{}", quote_identifier(Engine::Mysql, name));
+        let qualified = format!("{OWN}.{}", quote_identifier(Dialect::Mysql, name));
         let mut table = Table {
             name: name.to_string(),
             qualified: qualified.clone(),
@@ -175,7 +175,7 @@ impl Reader<'_> {
                         not_null: value(row, 5) == "NO",
                         generated: generation(&value(row, 6)),
                     })
-                    .find(|facts| item.starts_with(&quote_identifier(Engine::Mysql, &facts.name)));
+                    .find(|facts| item.starts_with(&quote_identifier(Dialect::Mysql, &facts.name)));
                 match facts {
                     Some(facts) => {
                         table.columns.push(column(&qualified, item, facts));
@@ -236,13 +236,13 @@ impl Reader<'_> {
             )
         } else if let Some(prefix) = index_head {
             let name = quoted_name(&item[prefix.len() - 1..])?;
-            let drop = format!("DROP INDEX {}", quote_identifier(Engine::Mysql, &name));
+            let drop = format!("DROP INDEX {}", quote_identifier(Dialect::Mysql, &name));
             let columns = columns_of(&name);
             (PartKind::Index, name, drop, columns)
         } else {
             let rest = item.strip_prefix("CONSTRAINT ")?;
             let name = quoted_name(rest)?;
-            let quoted = quote_identifier(Engine::Mysql, &name);
+            let quoted = quote_identifier(Dialect::Mysql, &name);
             let body = rest.strip_prefix(&quoted)?.trim_start();
             if body.starts_with("FOREIGN KEY") {
                 let drop = format!("DROP FOREIGN KEY {quoted}");
@@ -269,10 +269,10 @@ impl Reader<'_> {
             let (schema, target) = (value(first, 3), value(first, 4));
             let used = rows.iter().map(|row| value(row, 5)).collect();
             if schema == self.schema {
-                let plain = quote_identifier(Engine::Mysql, &target);
+                let plain = quote_identifier(Dialect::Mysql, &target);
                 let long = format!(
                     "REFERENCES {}.{plain}",
-                    quote_identifier(Engine::Mysql, &schema)
+                    quote_identifier(Dialect::Mysql, &schema)
                 );
                 definition = definition.replace(&long, &format!("REFERENCES {plain}"));
                 referenced = Some((target, used));
@@ -300,7 +300,7 @@ impl Reader<'_> {
 }
 
 fn column(qualified: &str, item: &str, facts: Facts) -> Column {
-    let name = quote_identifier(Engine::Mysql, &facts.name);
+    let name = quote_identifier(Dialect::Mysql, &facts.name);
     let typed = format!("{name} {}", facts.type_name);
     let definition = match item.strip_prefix(&typed) {
         Some(rest) => {

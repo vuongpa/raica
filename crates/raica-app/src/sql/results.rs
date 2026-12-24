@@ -43,7 +43,7 @@ pub fn title_of(statement: &str, catalog: Option<&Catalog>) -> Option<SharedStri
 }
 
 pub fn is_drop_or_alter(statement: &str, engine: raica_domain::Engine) -> bool {
-    !hazards(statement, engine).is_empty()
+    !hazards(statement, engine.dialect()).is_empty()
         || statement.split_whitespace().next().is_some_and(|first| {
             ["create", "drop", "alter", "rename"]
                 .iter()

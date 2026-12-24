@@ -4,7 +4,7 @@ use mysql_async::{
     prelude::{Protocol, Queryable},
 };
 use raica_domain::{
-    Cell, Column, ColumnKind, Engine, Outcome, ResultSet, RowSink, sql::statements,
+    Cell, Column, ColumnKind, Dialect, Outcome, ResultSet, RowSink, sql::statements,
 };
 
 use super::selects;
@@ -123,7 +123,7 @@ fn fraction(micros: u32, decimals: usize) -> String {
 }
 
 async fn exact(connection: &mut Conn, statement: &str) -> Result<Option<Statement>, Error> {
-    let ranges = statements(statement, Engine::Mysql);
+    let ranges = statements(statement, Dialect::Mysql);
     let [range] = ranges.as_slice() else {
         return Ok(None);
     };

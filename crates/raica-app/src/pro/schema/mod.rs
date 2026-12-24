@@ -8,7 +8,7 @@ use std::{
 };
 
 use raica_domain::{
-    Engine, Result, Session,
+    Dialect, Result, Session,
     sql::{Kind, quote_identifier, tokens},
 };
 
@@ -251,21 +251,21 @@ pub struct Altered {
 }
 
 pub async fn read(session: Arc<dyn Session>, schema: String) -> Result<Schema> {
-    match session.engine() {
-        Engine::Postgres => postgres::read(session.as_ref(), &schema).await,
-        Engine::Mysql => mysql::read(session.as_ref(), &schema).await,
-        Engine::Sqlite => sqlite::read(session.as_ref()).await,
+    match session.engine().dialect() {
+        Dialect::Postgres => postgres::read(session.as_ref(), &schema).await,
+        Dialect::Mysql => mysql::read(session.as_ref(), &schema).await,
+        Dialect::Sqlite => sqlite::read(session.as_ref()).await,
     }
 }
 
 pub fn diff(
-    engine: Engine,
+    dialect: Dialect,
     source: &Schema,
     target: &Schema,
     target_schema: &str,
 ) -> Vec<Difference> {
     let comparison = Comparison {
-        engine,
+        dialect,
         source,
         target,
         source_depths: depths(&source.views),
@@ -276,7 +276,7 @@ pub fn diff(
     for difference in &mut found {
         comparison.check_references(difference);
         for step in &mut difference.steps {
-            step.sql = without_blank_lines(&render(&step.sql, engine, target_schema), engine);
+            step.sql = without_blank_lines(&render(&step.sql, dialect, target_schema), dialect);
         }
         difference.source = difference.source.as_deref().map(unqualified);
         difference.target = difference.target.as_deref().map(unqualified);
@@ -302,7 +302,7 @@ pub fn script(differences: &[Difference], ticked: &[bool]) -> String {
 }
 
 struct Comparison<'a> {
-    engine: Engine,
+    dialect: Dialect,
     source: &'a Schema,
     target: &'a Schema,
     source_depths: HashMap<&'a str, i32>,
@@ -334,10 +334,16 @@ impl Comparison<'_> {
             .steps
             .push(Step::new(Phase::CreateTable, table.create.clone()));
         for part in &table.parts {
-            let phase = match part.kind {
-                PartKind::Index if self.engine != Engine::Mysql => Phase::AddIndex,
-                PartKind::ForeignKey if self.engine != Engine::Sqlite => Phase::AddForeignKey,
-                _ => continue,
+            let phase = match (part.kind, self.dialect) {
+                (PartKind::Index, Dialect::Postgres | Dialect::Sqlite) => Phase::AddIndex,
+                (PartKind::ForeignKey, Dialect::Postgres | Dialect::Mysql) => Phase::AddForeignKey,
+                (PartKind::Index, Dialect::Mysql) | (PartKind::ForeignKey, Dialect::Sqlite) => {
+                    continue;
+                }
+                (
+                    PartKind::PrimaryKey | PartKind::Unique | PartKind::Check | PartKind::Exclusion,
+                    _,
+                ) => continue,
             };
             difference = difference.step(phase, &part.add);
         }
@@ -352,8 +358,12 @@ impl Comparison<'_> {
             Difference::new(Object::Table, Change::Extra, &table.name, &table.name)
                 .shown(None, Some(&table.create));
         difference.destructive = true;
+        let drops_foreign_keys_first = match self.dialect {
+            Dialect::Postgres | Dialect::Mysql => true,
+            Dialect::Sqlite => false,
+        };
         for part in &table.parts {
-            if part.kind == PartKind::ForeignKey && self.engine != Engine::Sqlite {
+            if part.kind == PartKind::ForeignKey && drops_foreign_keys_first {
                 difference = difference.step(Phase::DropForeignKey, &part.drop);
             }
         }
@@ -363,7 +373,7 @@ impl Comparison<'_> {
             rank,
             &format!("DROP TABLE {}", table.qualified),
         ));
-        let kept_reference = self.engine == Engine::Sqlite
+        let kept_reference = !drops_foreign_keys_first
             && self.target.tables.iter().any(|other| {
                 other.name != table.name
                     && self.source.table(&other.name).is_some()
@@ -504,7 +514,11 @@ impl Comparison<'_> {
             &source.name,
         )
         .shown(Some(&source.definition), Some(&target.definition));
-        let one_statement = self.engine == Engine::Mysql
+        let replaces_in_one_statement = match self.dialect {
+            Dialect::Mysql => true,
+            Dialect::Postgres | Dialect::Sqlite => false,
+        };
+        let one_statement = replaces_in_one_statement
             && matches!(source.kind, PartKind::PrimaryKey | PartKind::Index);
         match (&target.drop, &source.add) {
             (Ok(drop), Ok(add)) if one_statement => {
@@ -664,9 +678,15 @@ impl Comparison<'_> {
         let missing = difference
             .steps
             .iter()
-            .flat_map(|step| own_names(&step.sql, self.engine))
+            .flat_map(|step| own_names(&step.sql, self.dialect))
             .find(|name| !self.target.objects.contains(name) && !created(name));
-        if let (Engine::Postgres, Some(name)) = (self.engine, missing) {
+        let lists_every_object = match self.dialect {
+            Dialect::Postgres => true,
+            Dialect::Mysql | Dialect::Sqlite => false,
+        };
+        if let Some(name) = missing
+            && lists_every_object
+        {
             difference.blocked(Reason::Missing(name));
         }
     }
@@ -701,16 +721,16 @@ pub fn unquote(word: &str) -> String {
     chars.as_str().replace(&close.repeat(2), close)
 }
 
-pub fn mentions(text: &str, engine: Engine) -> HashSet<String> {
-    tokens(text, engine)
+pub fn mentions(text: &str, dialect: Dialect) -> HashSet<String> {
+    tokens(text, dialect)
         .into_iter()
         .filter(|token| matches!(token.kind, Kind::Word | Kind::Quoted))
         .map(|token| unquote(&text[token.range]).to_lowercase())
         .collect()
 }
 
-pub fn mark(text: &str, engine: Engine, schema: &str) -> String {
-    let found = tokens(text, engine);
+pub fn mark(text: &str, dialect: Dialect, schema: &str) -> String {
+    let found = tokens(text, dialect);
     let symbol = |index: usize, wanted: char| {
         found
             .get(index)
@@ -736,7 +756,7 @@ pub fn mark(text: &str, engine: Engine, schema: &str) -> String {
                 .is_some_and(|next| text[next.range.clone()].eq_ignore_ascii_case("regclass"))
         {
             let inside = unquote(word);
-            let inside = mark(&inside, engine, schema).replace(OWN, &OWN_IN_STRING.to_string());
+            let inside = mark(&inside, dialect, schema).replace(OWN, &OWN_IN_STRING.to_string());
             replaced.push((
                 token.range.clone(),
                 format!("'{}'", inside.replace('\'', "''")),
@@ -750,14 +770,14 @@ pub fn mark(text: &str, engine: Engine, schema: &str) -> String {
     marked
 }
 
-fn own_names(sql: &str, engine: Engine) -> Vec<String> {
+fn own_names(sql: &str, dialect: Dialect) -> Vec<String> {
     let mut names = Vec::new();
     for (index, _) in sql.match_indices([OWN, OWN_IN_STRING]) {
         let rest = &sql[index + 1..];
         let Some(rest) = rest.strip_prefix('.') else {
             continue;
         };
-        let first = tokens(rest, engine).into_iter().next();
+        let first = tokens(rest, dialect).into_iter().next();
         let quoted = first
             .as_ref()
             .filter(|token| token.kind == Kind::Quoted && rest.starts_with(['"', '`']));
@@ -773,8 +793,8 @@ fn own_names(sql: &str, engine: Engine) -> Vec<String> {
     names
 }
 
-fn render(sql: &str, engine: Engine, schema: &str) -> String {
-    let quoted = quote_identifier(engine, schema);
+fn render(sql: &str, dialect: Dialect, schema: &str) -> String {
+    let quoted = quote_identifier(dialect, schema);
     sql.replace(OWN_IN_STRING, &quoted.replace('\'', "''"))
         .replace(OWN, &quoted)
 }
@@ -785,10 +805,10 @@ fn unqualified(definition: &str) -> String {
         .replace(&format!("{OWN_IN_STRING}."), "")
 }
 
-fn without_blank_lines(sql: &str, engine: Engine) -> String {
+fn without_blank_lines(sql: &str, dialect: Dialect) -> String {
     let mut ends = vec![0];
     let mut starts = Vec::new();
-    for token in tokens(sql, engine) {
+    for token in tokens(sql, dialect) {
         starts.push(token.range.start);
         ends.push(token.range.end);
     }

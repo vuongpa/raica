@@ -1,4 +1,4 @@
-use crate::Engine;
+use crate::Dialect;
 
 pub struct Kept {
     pub save: &'static str,
@@ -29,14 +29,14 @@ pub const POSTGRES_ENCODING: Kept = Kept {
               AS client_encoding_restored",
 };
 
-const EVERY_KEPT: [(Engine, Kept); 4] = [
-    (Engine::Mysql, MYSQL_TIME_ZONE),
-    (Engine::Mysql, MYSQL_SQL_MODE),
-    (Engine::Mysql, MYSQL_CHARACTER_SET),
-    (Engine::Postgres, POSTGRES_ENCODING),
+const EVERY_KEPT: [(Dialect, Kept); 4] = [
+    (Dialect::Mysql, MYSQL_TIME_ZONE),
+    (Dialect::Mysql, MYSQL_SQL_MODE),
+    (Dialect::Mysql, MYSQL_CHARACTER_SET),
+    (Dialect::Postgres, POSTGRES_ENCODING),
 ];
 
-pub fn left_changed(engine: Engine, statements: &[&str], ran: usize) -> Vec<&'static str> {
+pub fn left_changed(dialect: Dialect, statements: &[&str], ran: usize) -> Vec<&'static str> {
     let (done, rest) = statements.split_at(ran.min(statements.len()));
     let written = |among: &[&str], wanted: &str| {
         among
@@ -46,7 +46,7 @@ pub fn left_changed(engine: Engine, statements: &[&str], ran: usize) -> Vec<&'st
     EVERY_KEPT
         .iter()
         .filter(|(of, kept)| {
-            *of == engine && written(done, kept.save) && written(rest, kept.restore)
+            *of == dialect && written(done, kept.save) && written(rest, kept.restore)
         })
         .map(|(_, kept)| kept.restore)
         .collect()
@@ -67,13 +67,13 @@ mod tests {
             MYSQL_TIME_ZONE.restore,
             MYSQL_SQL_MODE.restore,
         ];
-        let left = |ran| left_changed(Engine::Mysql, &script, ran);
+        let left = |ran| left_changed(Dialect::Mysql, &script, ran);
         assert!(left(0).is_empty());
         assert_eq!(left(1), [MYSQL_SQL_MODE.restore]);
         assert_eq!(left(4), [MYSQL_TIME_ZONE.restore, MYSQL_SQL_MODE.restore]);
         assert_eq!(left(6), [MYSQL_SQL_MODE.restore]);
         assert!(left(7).is_empty());
-        assert!(left_changed(Engine::Postgres, &script, 4).is_empty());
-        assert!(left_changed(Engine::Mysql, &script[..5], 4).is_empty());
+        assert!(left_changed(Dialect::Postgres, &script, 4).is_empty());
+        assert!(left_changed(Dialect::Mysql, &script[..5], 4).is_empty());
     }
 }

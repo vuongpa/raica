@@ -25,7 +25,7 @@ fn segment(script: &str, engine: Engine, range: Range<usize>) -> Option<Segment>
     (!text.is_empty()).then(|| Segment {
         start: range.start + raw.len() - raw.trim_start().len(),
         text: text.to_string(),
-        cut_before: continuation_after(script, engine, range.end),
+        cut_before: continuation_after(script, engine.dialect(), range.end),
         template: None,
     })
 }
@@ -34,7 +34,7 @@ fn split(script: &str, engine: Engine, within: Range<usize>) -> Vec<Segment> {
     let Some(text) = script.get(within.clone()) else {
         return Vec::new();
     };
-    script_statements(text, engine)
+    script_statements(text, engine.dialect())
         .into_iter()
         .filter_map(|range| {
             let range = within.start + range.start..within.start + range.end;
@@ -56,7 +56,7 @@ pub fn plan(
     match scope {
         RunScope::Script => split(script, engine, 0..script.len()),
         RunScope::Current if selected => split(script, engine, selection),
-        RunScope::Current => statement_at(script, engine, cursor)
+        RunScope::Current => statement_at(script, engine.dialect(), cursor)
             .and_then(|range| segment(script, engine, range))
             .into_iter()
             .collect(),

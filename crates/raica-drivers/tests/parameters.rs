@@ -119,7 +119,7 @@ impl Server {
 
     fn bound(&self, statement: &str, value: &str) -> String {
         let values = HashMap::from([("v".to_string(), ParameterValue::Text(value.into()))]);
-        bind(statement, self.engine, &values)
+        bind(statement, self.engine.dialect(), &values)
             .unwrap_or_else(|refusal| panic!("{:?} {value:?}: {refusal}", self.engine))
     }
 
@@ -130,7 +130,7 @@ impl Server {
     fn comes_back(&self, value: &str) {
         let statement = self.bound("select :v as v, 7 as tail", value);
         assert_eq!(
-            risk_of(&statement, self.engine),
+            risk_of(&statement, self.engine.dialect()),
             Risk::Read,
             "{:?} {statement:?}",
             self.engine

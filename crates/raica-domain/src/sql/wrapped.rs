@@ -1,5 +1,5 @@
 use super::lex::{Kind, Token, tokens};
-use crate::Engine;
+use crate::Dialect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Shell {
@@ -52,12 +52,12 @@ const PLAN_OPTIONS: [&str; 28] = [
     "OFF",
 ];
 
-pub(super) fn unwrap(statement: &str, engine: Engine) -> Wrapped<'_> {
-    let tokens = tokens(statement, engine);
+pub(super) fn unwrap(statement: &str, dialect: Dialect) -> Wrapped<'_> {
+    let tokens = tokens(statement, dialect);
     let mut shells = Vec::new();
     let mut at = 0;
     let mut start = 0;
-    while let Some((shell, skipped)) = shell_of(statement, &tokens[at..], engine) {
+    while let Some((shell, skipped)) = shell_of(statement, &tokens[at..], dialect) {
         at += skipped;
         let next = tokens[at].range.start;
         shells.push((shell, &statement[start..next]));
@@ -69,7 +69,7 @@ pub(super) fn unwrap(statement: &str, engine: Engine) -> Wrapped<'_> {
     }
 }
 
-fn shell_of(statement: &str, tokens: &[Token], engine: Engine) -> Option<(Shell, usize)> {
+fn shell_of(statement: &str, tokens: &[Token], dialect: Dialect) -> Option<(Shell, usize)> {
     let word = |index: usize| {
         tokens
             .get(index)
@@ -82,7 +82,7 @@ fn shell_of(statement: &str, tokens: &[Token], engine: Engine) -> Option<(Shell,
             tokens[index].kind == Kind::Word && !skipped.contains(&word(index).as_str())
         })
     };
-    let mysql = engine == Engine::Mysql;
+    let mysql = dialect.rules().wrapper_statements;
     match word(0).as_str() {
         "EXPLAIN" | "DESCRIBE" | "DESC" => {
             let target = first_word_after(1, &PLAN_OPTIONS)?;
@@ -126,8 +126,8 @@ fn shell_of(statement: &str, tokens: &[Token], engine: Engine) -> Option<(Shell,
     }
 }
 
-pub fn without_set_statement(statement: &str, engine: Engine) -> &str {
-    let wrapped = unwrap(statement, engine);
+pub fn without_set_statement(statement: &str, dialect: Dialect) -> &str {
+    let wrapped = unwrap(statement, dialect);
     let skipped = wrapped
         .shells
         .iter()
@@ -141,8 +141,8 @@ pub fn without_set_statement(statement: &str, engine: Engine) -> &str {
 mod tests {
     use super::*;
 
-    fn inner(statement: &str, engine: Engine) -> &str {
-        unwrap(statement, engine).inner
+    fn inner(statement: &str, dialect: Dialect) -> &str {
+        unwrap(statement, dialect).inner
     }
 
     #[test]
@@ -173,17 +173,17 @@ mod tests {
             ("describe analyze", "describe analyze"),
             ("set names utf8mb4", "set names utf8mb4"),
         ] {
-            assert_eq!(inner(statement, Engine::Mysql), run, "{statement}");
+            assert_eq!(inner(statement, Dialect::Mysql), run, "{statement}");
         }
         assert_eq!(
             inner(
                 "explain (analyze, buffers off) delete from t",
-                Engine::Postgres
+                Dialect::Postgres
             ),
             "delete from t"
         );
         assert_eq!(
-            inner("explain (analyze 0) delete from t", Engine::Postgres),
+            inner("explain (analyze 0) delete from t", Dialect::Postgres),
             "explain (analyze 0) delete from t"
         );
     }
@@ -192,7 +192,7 @@ mod tests {
     fn a_long_chain_of_wrappers_is_read_once() {
         let chain = "explain analyze ".repeat(20_000) + "delete from t";
         let started = std::time::Instant::now();
-        assert_eq!(inner(&chain, Engine::Postgres), "delete from t");
+        assert_eq!(inner(&chain, Dialect::Postgres), "delete from t");
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 }

@@ -9,9 +9,9 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    Cell, Column, ColumnKind, ColumnValues, ConnectionProfile, Driver, Engine, Error, ErrorAt,
-    NoUndo, Outcome, ReadLimits, Refusal, Result, ResultSet, Reversed, RowSink, SchemaObject,
-    Session, TableRef, TableStructure, TableSummary, UndoColumn, UndoTable,
+    Cell, Column, ColumnKind, ColumnValues, ConnectionProfile, Dialect, Driver, Engine, Error,
+    ErrorAt, NoUndo, Outcome, ReadLimits, Refusal, Result, ResultSet, Reversed, RowSink,
+    SchemaObject, Session, TableRef, TableStructure, TableSummary, UndoColumn, UndoTable,
     sql::{WriteTarget, qualified_name, quote_identifier, statements, text_literal},
 };
 use rusqlite::{
@@ -211,7 +211,7 @@ impl Link for SqliteLink {
     }
 
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
-        let ranges = statements(statement, Engine::Sqlite);
+        let ranges = statements(statement, Dialect::Sqlite);
         let mut at = None;
         let outcome = self.blocking(|connection| {
             let mut outcome = Outcome::Affected(0);
@@ -250,7 +250,7 @@ impl Link for SqliteLink {
         _own_transaction: bool,
         sink: &mut dyn RowSink,
     ) -> Result<()> {
-        let Some(range) = statements(statement, Engine::Sqlite).into_iter().next() else {
+        let Some(range) = statements(statement, Dialect::Sqlite).into_iter().next() else {
             return Err(Error::Refused(Refusal::NotExportable));
         };
         self.blocking(|connection| pour(connection, &statement[range], sink))?
@@ -337,7 +337,10 @@ impl Link for SqliteLink {
         let filter = condition
             .map(|condition| format!(" WHERE ({condition}\n)"))
             .unwrap_or_default();
-        let sql = format!("{}{filter} LIMIT {limit}", selection(Engine::Sqlite, table));
+        let sql = format!(
+            "{}{filter} LIMIT {limit}",
+            selection(Dialect::Sqlite, table)
+        );
         self.exact_rows(&sql, &table.columns).await
     }
 
@@ -351,7 +354,7 @@ impl Link for SqliteLink {
         let named = keys
             .columns
             .iter()
-            .map(|column| quote_identifier(Engine::Sqlite, &column.name))
+            .map(|column| quote_identifier(Dialect::Sqlite, &column.name))
             .collect::<Vec<_>>()
             .join(", ");
         let sql = format!("{statement} RETURNING {named}");
@@ -393,7 +396,7 @@ fn connect_virtual_tables(connection: &Connection) -> rusqlite::Result<()> {
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for name in names {
-        let name = quote_identifier(Engine::Sqlite, &name);
+        let name = quote_identifier(Dialect::Sqlite, &name);
         let _ = connection.prepare(&format!("select * from {name} limit 0"));
     }
     Ok(())
@@ -538,11 +541,11 @@ fn shown_alike(table: &TableRef, key: &ColumnValues) -> String {
     let matches: Vec<String> = key
         .iter()
         .map(|(column, cell)| {
-            let column = quote_identifier(Engine::Sqlite, column);
+            let column = quote_identifier(Dialect::Sqlite, column);
             match cell.as_text() {
                 None => format!("{column} IS NULL"),
                 Some(shown) => {
-                    let text = text_literal(Engine::Sqlite, shown);
+                    let text = text_literal(Dialect::Sqlite, shown);
                     if shows_a_number(shown) {
                         format!(
                             "({column} = {text} OR (typeof({column}) <> 'text' AND {column} = {shown}))"
@@ -556,7 +559,7 @@ fn shown_alike(table: &TableRef, key: &ColumnValues) -> String {
         .collect();
     format!(
         "SELECT COUNT(*) FROM {} WHERE {}",
-        qualified_name(Engine::Sqlite, table),
+        qualified_name(Dialect::Sqlite, table),
         matches.join(" AND ")
     )
 }

@@ -18,10 +18,10 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    ColumnValues, ConnectionProfile, Driver, Engine, Error, Impact, NoUndo, Outcome, ReadLimits,
-    Refusal, Result, ResultSet, Reversed, RowEffect, RowSink, SchemaObject, ServerMessage,
-    ServerMessages, ServerSession, ServerSessions, Session, SessionAction, Severity, SslMode,
-    TableRef, TableStructure, TableSummary, Transport, Uncounted, UndoColumn, UndoTable,
+    ColumnValues, ConnectionProfile, Dialect, Driver, Engine, Error, Impact, NoUndo, Outcome,
+    ReadLimits, Refusal, Result, ResultSet, Reversed, RowEffect, RowSink, SchemaObject,
+    ServerMessage, ServerMessages, ServerSession, ServerSessions, Session, SessionAction, Severity,
+    SslMode, TableRef, TableStructure, TableSummary, Transport, Uncounted, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, first_word, qualified_name, quote_identifier, risk_of, statements},
 };
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -284,24 +284,24 @@ fn leading_keyword(statement: &str) -> String {
 }
 
 fn turns_on_ddl_autocommit(script: &str) -> bool {
-    statements(script, Engine::Postgres)
+    statements(script, Dialect::Postgres)
         .into_iter()
         .any(|range| {
             let single = script[range].to_ascii_lowercase();
             single.contains(DDL_AUTOCOMMIT)
                 && (matches!(
-                    first_word(&single, Engine::Postgres).as_deref(),
+                    first_word(&single, Dialect::Postgres).as_deref(),
                     Some("SET" | "RESET")
                 ) || single.contains("set_config"))
         })
 }
 
 fn resets_settings(script: &str) -> bool {
-    statements(script, Engine::Postgres)
+    statements(script, Dialect::Postgres)
         .into_iter()
         .any(|range| {
             matches!(
-                first_word(&script[range], Engine::Postgres).as_deref(),
+                first_word(&script[range], Dialect::Postgres).as_deref(),
                 Some("RESET" | "DISCARD")
             )
         })
@@ -321,7 +321,7 @@ impl PostgresLink {
     }
 
     fn reject_client_copy(statement: &str) -> Result<()> {
-        let streams = statements(statement, Engine::Postgres)
+        let streams = statements(statement, Dialect::Postgres)
             .into_iter()
             .any(|range| {
                 let single = statement[range].to_ascii_uppercase();
@@ -439,7 +439,7 @@ impl PostgresLink {
             .prepare(statement)
             .await
             .map_err(|error| self.failure(error))?;
-        let cursor = first_word(statement, Engine::Postgres).is_some_and(|word| {
+        let cursor = first_word(statement, Dialect::Postgres).is_some_and(|word| {
             matches!(word.as_str(), "SELECT" | "VALUES" | "TABLE" | "WITH" | "(")
         });
         let fetch = if cursor {
@@ -500,7 +500,7 @@ impl PostgresLink {
             let _ = self.client.batch_execute(READ_ONLY_DEFAULT).await;
         }
         let mut columns = rows::Described::default();
-        if let [range] = statements(statement, Engine::Postgres).as_slice() {
+        if let [range] = statements(statement, Dialect::Postgres).as_slice() {
             let single = &statement[range.clone()];
             let keyword = leading_keyword(single);
             let selects = matches!(keyword.as_str(), "SELECT" | "VALUES" | "TABLE" | "WITH");
@@ -517,7 +517,7 @@ impl PostgresLink {
                     .map_err(|error| self.failure_in(error, single, range.start))?;
                 columns = rows::Described::of(&prepared);
             }
-            if selects && risk_of(single, Engine::Postgres) == Risk::Read {
+            if selects && risk_of(single, Dialect::Postgres) == Risk::Read {
                 self.take_messages();
                 return self
                     .through_cursor(single, columns, max_rows, formats)
@@ -652,7 +652,7 @@ impl Link for PostgresLink {
         own_transaction: bool,
         sink: &mut dyn RowSink,
     ) -> Result<()> {
-        let Some(range) = statements(statement, Engine::Postgres).into_iter().next() else {
+        let Some(range) = statements(statement, Dialect::Postgres).into_iter().next() else {
             return Err(Error::Refused(Refusal::NotExportable));
         };
         let guard = if own_transaction {
@@ -758,7 +758,7 @@ impl Link for PostgresLink {
         condition: Option<&str>,
         limit: usize,
     ) -> Result<Vec<Vec<String>>> {
-        let target = qualified_name(Engine::Postgres, &table.table);
+        let target = qualified_name(Dialect::Postgres, &table.table);
         let filter = condition
             .map(|condition| format!(" WHERE ({condition}\n)"))
             .unwrap_or_default();
@@ -777,7 +777,7 @@ impl Link for PostgresLink {
             .into_iter()
             .filter_map(|row| row.into_iter().next().flatten())
             .collect();
-        let selection = selection(Engine::Postgres, table);
+        let selection = selection(Dialect::Postgres, table);
         let sql = format!("{selection} {}", undo::among(&places));
         self.enter_exact().await?;
         let rows = self.exact_rows(&sql, &table.columns).await;
@@ -793,7 +793,7 @@ impl Link for PostgresLink {
         reversed: Reversed,
         conditions: &[String],
     ) -> Result<Vec<Option<Vec<String>>>> {
-        let target = qualified_name(Engine::Postgres, &table.table);
+        let target = qualified_name(Dialect::Postgres, &table.table);
         let lock = match reversed {
             Reversed::Update => "FOR NO KEY UPDATE",
             Reversed::Delete => "FOR UPDATE",
@@ -811,7 +811,7 @@ impl Link for PostgresLink {
         if listed.is_empty() {
             return Ok(vec![None; conditions.len()]);
         }
-        let columns = selection(Engine::Postgres, table);
+        let columns = selection(Dialect::Postgres, table);
         let columns = columns.strip_prefix("SELECT ").unwrap_or(&columns);
         let sql = format!("SELECT ctid, {columns} {}", undo::among(&listed));
         self.enter_exact().await?;
@@ -852,7 +852,7 @@ impl Link for PostgresLink {
             return Ok((added, None));
         }
         let keys = keys_of(table);
-        let selection = selection(Engine::Postgres, &keys);
+        let selection = selection(Dialect::Postgres, &keys);
         let sql = format!("{selection} {}", undo::among(&places));
         self.enter_exact().await?;
         let rows = self.exact_rows(&sql, &keys.columns).await;
@@ -929,7 +929,7 @@ impl Link for PostgresLink {
     }
 
     async fn use_schema(&mut self, schema: &str) -> Result<()> {
-        let schema = quote_identifier(Engine::Postgres, schema);
+        let schema = quote_identifier(Dialect::Postgres, schema);
         self.run(&format!("SET search_path TO {schema}, public"))
             .await
             .map(drop)

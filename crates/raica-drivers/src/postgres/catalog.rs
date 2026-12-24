@@ -1,6 +1,6 @@
 use raica_domain::{
-    ColumnDetail, Constraint, ConstraintKind, Engine, ForeignKey, IndexInfo, ObjectKind, Reference,
-    SchemaObject, TableKind, TableRef, TableStructure, TableSummary,
+    ColumnDetail, Constraint, ConstraintKind, Dialect, ForeignKey, IndexInfo, ObjectKind,
+    Reference, SchemaObject, TableKind, TableRef, TableStructure, TableSummary,
     sql::{qualified_name, quote_identifier},
 };
 use tokio_postgres::{Client, Error};
@@ -256,7 +256,7 @@ pub(super) async fn structure(
             let materialized = if kind == "m" { "MATERIALIZED " } else { "" };
             format!(
                 "CREATE {materialized}VIEW {} AS\n{view}",
-                qualified_name(Engine::Postgres, table)
+                qualified_name(Dialect::Postgres, table)
             )
         }
         None => table_ddl(table, &columns, &constraints, &indexes),
@@ -392,7 +392,7 @@ fn table_ddl(
         .map(|column| {
             let mut line = format!(
                 "  {} {}",
-                quote_identifier(Engine::Postgres, &column.name),
+                quote_identifier(Dialect::Postgres, &column.name),
                 column.type_name
             );
             match &column.default {
@@ -411,13 +411,13 @@ fn table_ddl(
     for constraint in constraints {
         lines.push(format!(
             "  CONSTRAINT {} {}",
-            quote_identifier(Engine::Postgres, &constraint.name),
+            quote_identifier(Dialect::Postgres, &constraint.name),
             constraint.definition
         ));
     }
     let mut ddl = format!(
         "CREATE TABLE {} (\n{}\n);",
-        qualified_name(Engine::Postgres, table),
+        qualified_name(Dialect::Postgres, table),
         lines.join(",\n")
     );
     for definition in indexes.iter().filter_map(|index| index.definition.as_ref()) {

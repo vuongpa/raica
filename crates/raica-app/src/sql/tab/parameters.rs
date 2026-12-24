@@ -66,7 +66,7 @@ impl ParameterForm {
         self.segments
             .iter()
             .map(|segment| {
-                let text = bind(&segment.text, self.engine, &values)?;
+                let text = bind(&segment.text, self.engine.dialect(), &values)?;
                 let template = (text != segment.text).then(|| segment.text.clone());
                 Ok(Segment {
                     text,
@@ -153,7 +153,7 @@ impl SqlTab {
         let engine = self.engine(cx);
         let mut names: Vec<String> = Vec::new();
         for segment in &segments {
-            match parameters(&segment.text, engine) {
+            match parameters(&segment.text, engine.dialect()) {
                 Ok(found) => {
                     for parameter in found {
                         if !names.contains(&parameter.name) {

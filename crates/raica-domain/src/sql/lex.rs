@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use super::split::statements;
-use crate::Engine;
+use crate::Dialect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -18,38 +18,38 @@ pub struct Token {
     pub range: Range<usize>,
 }
 
-pub fn tokens(script: &str, engine: Engine) -> Vec<Token> {
-    let mut tokens = scan(script, engine);
+pub fn tokens(script: &str, dialect: Dialect) -> Vec<Token> {
+    let mut tokens = scan(script, dialect);
     tokens.retain(|token| token.kind != Kind::Comment);
     tokens
 }
 
-pub(crate) fn scan(script: &str, engine: Engine) -> Vec<Token> {
+pub(crate) fn scan(script: &str, dialect: Dialect) -> Vec<Token> {
     Lexer {
         script,
-        engine,
+        dialect,
         position: 0,
         executable_comment: false,
-        escapes: Escapes::usual(engine),
+        escapes: Escapes::usual(dialect),
         unterminated: false,
     }
     .collect()
 }
 
-pub(crate) fn other_scans(script: &str, engine: Engine) -> Vec<Vec<Token>> {
-    let others = Escapes::chosen_by_user(engine);
+pub(crate) fn other_scans(script: &str, dialect: Dialect) -> Vec<Vec<Token>> {
+    let others = Escapes::chosen_by_user(dialect);
     if others.is_empty() || !script.contains('\\') {
         return Vec::new();
     }
     [script.to_string(), swallow_backslashes(script)]
         .iter()
         .flat_map(|text| {
-            std::iter::once(Escapes::usual(engine))
+            std::iter::once(Escapes::usual(dialect))
                 .chain(others.iter().copied())
                 .map(|escapes| {
                     Lexer {
                         script: text,
-                        engine,
+                        dialect,
                         position: 0,
                         executable_comment: false,
                         escapes,
@@ -68,15 +68,15 @@ struct Escapes {
 }
 
 impl Escapes {
-    fn usual(engine: Engine) -> Self {
-        let escapes = engine == Engine::Mysql;
+    fn usual(dialect: Dialect) -> Self {
+        let escapes = dialect.rules().backslash_escapes;
         Self {
             single: escapes,
             double: escapes,
         }
     }
 
-    fn chosen_by_user(engine: Engine) -> &'static [Self] {
+    fn chosen_by_user(dialect: Dialect) -> &'static [Self] {
         const SINGLE_ONLY: Escapes = Escapes {
             single: true,
             double: false,
@@ -85,10 +85,10 @@ impl Escapes {
             single: false,
             double: false,
         };
-        match engine {
-            Engine::Mysql => &[SINGLE_ONLY, NEITHER],
-            Engine::Postgres => &[SINGLE_ONLY],
-            Engine::Sqlite => &[],
+        match dialect {
+            Dialect::Mysql => &[SINGLE_ONLY, NEITHER],
+            Dialect::Postgres => &[SINGLE_ONLY],
+            Dialect::Sqlite => &[],
         }
     }
 }
@@ -114,10 +114,10 @@ fn swallow_backslashes(script: &str) -> String {
         .collect()
 }
 
-fn reread(script: &str, engine: Engine, escapes: Escapes) -> String {
+fn reread(script: &str, dialect: Dialect, escapes: Escapes) -> String {
     let mut lexer = Lexer {
         script,
-        engine,
+        dialect,
         position: 0,
         executable_comment: false,
         escapes,
@@ -145,8 +145,8 @@ fn reread(script: &str, engine: Engine, escapes: Escapes) -> String {
     view
 }
 
-fn views(script: &str, engine: Engine) -> Vec<String> {
-    let others = Escapes::chosen_by_user(engine);
+fn views(script: &str, dialect: Dialect) -> Vec<String> {
+    let others = Escapes::chosen_by_user(dialect);
     let mut views = vec![script.to_string()];
     if others.is_empty() || !script.contains('\\') {
         return views;
@@ -157,7 +157,7 @@ fn views(script: &str, engine: Engine) -> Vec<String> {
     }
     for index in 0..views.len() {
         for escapes in others {
-            let view = reread(&views[index], engine, *escapes);
+            let view = reread(&views[index], dialect, *escapes);
             views.push(view);
         }
     }
@@ -170,8 +170,8 @@ pub(crate) enum Gate {
     MariaDb(u32),
 }
 
-pub(crate) fn gate(comment: &str, engine: Engine) -> Option<Gate> {
-    if engine != Engine::Mysql {
+pub(crate) fn gate(comment: &str, dialect: Dialect) -> Option<Gate> {
+    if !dialect.rules().version_comments {
         return None;
     }
     let version = |rest: &str| {
@@ -187,14 +187,14 @@ pub(crate) fn gate(comment: &str, engine: Engine) -> Option<Gate> {
     }
 }
 
-pub(crate) fn readings(script: &str, engine: Engine) -> Vec<String> {
+pub(crate) fn readings(script: &str, dialect: Dialect) -> Vec<String> {
     let mut readings = Vec::new();
-    for (index, view) in views(script, engine).iter().enumerate() {
-        let found = gate_readings(view, engine).into_iter();
+    for (index, view) in views(script, dialect).iter().enumerate() {
+        let found = gate_readings(view, dialect).into_iter();
         if index == 0 {
             readings.extend(found);
         } else {
-            readings.extend(found.map(|reading| up_to_syntax_error(reading, engine)));
+            readings.extend(found.map(|reading| up_to_syntax_error(reading, dialect)));
         }
     }
     readings
@@ -209,10 +209,10 @@ const STATEMENT_WORDS: &str = "ABORT ALTER ANALYSE ANALYZE BACKUP BEGIN BINLOG C
     STOP TABLE TRACE TRUNCATE UNINSTALL UNLISTEN UNLOCK UPDATE UPSERT USE VACUUM VALUES WHILE \
     WITH XA";
 
-fn up_to_syntax_error(mut reading: String, engine: Engine) -> String {
-    let rejected = statements(&reading, engine).into_iter().find(|range| {
+fn up_to_syntax_error(mut reading: String, dialect: Dialect) -> String {
+    let rejected = statements(&reading, dialect).into_iter().find(|range| {
         let statement = &reading[range.clone()];
-        let word = tokens(statement, engine)
+        let word = tokens(statement, dialect)
             .into_iter()
             .find(|token| token.kind == Kind::Word)
             .map(|token| statement[token.range].to_ascii_uppercase());
@@ -229,15 +229,15 @@ fn up_to_syntax_error(mut reading: String, engine: Engine) -> String {
     reading
 }
 
-fn gate_readings(script: &str, engine: Engine) -> Vec<String> {
+fn gate_readings(script: &str, dialect: Dialect) -> Vec<String> {
     let mut gated: Vec<(u32, Range<usize>, [Range<usize>; 2])> = Vec::new();
     let mut open = None;
-    for token in scan(script, engine) {
+    for token in scan(script, dialect) {
         if token.kind != Kind::Comment {
             continue;
         }
         let Range { start, end } = token.range.clone();
-        match gate(&script[token.range.clone()], engine) {
+        match gate(&script[token.range.clone()], dialect) {
             Some(Gate::Opens(version)) => open = Some((version, token.range)),
             Some(Gate::Closes) => {
                 if let Some((version, opener)) = open.take() {
@@ -283,7 +283,7 @@ fn gate_readings(script: &str, engine: Engine) -> Vec<String> {
 
 struct Lexer<'a> {
     script: &'a str,
-    engine: Engine,
+    dialect: Dialect,
     position: usize,
     executable_comment: bool,
     escapes: Escapes,
@@ -322,12 +322,12 @@ impl<'a> Lexer<'a> {
     fn comment(&mut self) -> bool {
         let rest = self.rest();
         if self.starts_line_comment(rest) {
-            let end = match self.engine {
-                Engine::Postgres => rest.find(['\n', '\r']),
-                Engine::Mysql | Engine::Sqlite => rest.find('\n'),
+            let end = match self.dialect {
+                Dialect::Postgres => rest.find(['\n', '\r']),
+                Dialect::Mysql | Dialect::Sqlite => rest.find('\n'),
             };
             self.position += end.unwrap_or(rest.len());
-        } else if self.engine == Engine::Mysql && rest.starts_with("/*!") {
+        } else if self.dialect.rules().version_comments && rest.starts_with("/*!") {
             let digits = rest[3..].chars().take_while(char::is_ascii_digit).count();
             self.position += 3 + digits;
             self.executable_comment = true;
@@ -343,8 +343,8 @@ impl<'a> Lexer<'a> {
     }
 
     fn starts_line_comment(&self, rest: &str) -> bool {
-        match self.engine {
-            Engine::Mysql => {
+        match self.dialect {
+            Dialect::Mysql => {
                 rest.starts_with('#')
                     || rest.strip_prefix("--").is_some_and(|after| {
                         after
@@ -353,12 +353,12 @@ impl<'a> Lexer<'a> {
                             .is_none_or(|c| is_space(c) || c.is_ascii_control())
                     })
             }
-            Engine::Postgres | Engine::Sqlite => rest.starts_with("--"),
+            Dialect::Postgres | Dialect::Sqlite => rest.starts_with("--"),
         }
     }
 
     fn skip_block_comment(&mut self) {
-        let nests = self.engine == Engine::Postgres;
+        let nests = self.dialect.rules().nested_comments;
         let bytes = self.rest().as_bytes();
         let mut index = 2;
         let mut depth = 1;
@@ -380,14 +380,16 @@ impl<'a> Lexer<'a> {
         match first {
             '\'' => self.quoted('\'', self.escapes.single),
             '"' => self.quoted('"', self.escapes.double),
-            '`' if self.engine != Engine::Postgres => self.quoted('`', false),
-            '[' if self.engine == Engine::Sqlite => self.quoted(']', false),
+            '`' if self.dialect.rules().backtick_names => self.quoted('`', false),
+            '[' if self.dialect.rules().bracket_names => self.quoted(']', false),
             ';' => {
                 self.position += 1;
                 Kind::Semicolon
             }
-            '$' if self.engine == Engine::Postgres => self.dollar(),
-            'e' | 'E' if self.engine == Engine::Postgres && self.rest()[1..].starts_with('\'') => {
+            '$' if self.dialect.rules().dollar_quotes => self.dollar(),
+            'e' | 'E'
+                if self.dialect.rules().escape_strings && self.rest()[1..].starts_with('\'') =>
+            {
                 self.position += 1;
                 self.escape_string()
             }

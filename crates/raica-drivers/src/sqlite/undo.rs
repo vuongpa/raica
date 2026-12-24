@@ -1,7 +1,7 @@
 use std::os::unix::fs::MetadataExt;
 
 use raica_domain::{
-    Engine, NoUndo, Reversed, TableRef, UndoColumn, UndoTable, ValueForm,
+    Dialect, NoUndo, Reversed, TableRef, UndoColumn, UndoTable, ValueForm,
     sql::{WriteTarget, quote_identifier, replaces_on_conflict, text_literal},
 };
 use rusqlite::{Connection, OptionalExtension, Result, params, types::ValueRef};
@@ -22,7 +22,7 @@ fn first_name(connection: &Connection, sql: &str, name: &str) -> Result<Option<S
 }
 
 fn refusal(connection: &Connection, table: &TableRef) -> Result<Option<NoUndo>> {
-    let schema = quote_identifier(Engine::Sqlite, &table.schema);
+    let schema = quote_identifier(Dialect::Sqlite, &table.schema);
     let definition: Option<String> = first_name(
         connection,
         &format!("SELECT sql FROM {schema}.sqlite_schema WHERE type = 'table' AND name = ?1"),
@@ -172,7 +172,7 @@ fn literal(value: ValueRef<'_>) -> String {
         }
         ValueRef::Real(number) => format!("{number:?}"),
         ValueRef::Text(bytes) => match std::str::from_utf8(bytes) {
-            Ok(text) => text_literal(Engine::Sqlite, text),
+            Ok(text) => text_literal(Dialect::Sqlite, text),
             Err(_) => format!("CAST(x'{}' AS TEXT)", hex(bytes)),
         },
         ValueRef::Blob(bytes) => format!("X'{}'", hex(bytes)),

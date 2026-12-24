@@ -1,6 +1,6 @@
 use mysql_async::{Conn, Error, Row, Value, prelude::Queryable};
 use raica_domain::{
-    Engine, NoUndo, TableRef, UndoColumn, UndoTable, ValueForm,
+    Dialect, NoUndo, TableRef, UndoColumn, UndoTable, ValueForm,
     sql::{WriteTarget, qualified_name, quote_identifier},
 };
 
@@ -119,7 +119,7 @@ pub(super) async fn table(
     let shown: Option<(String, String)> = connection
         .query_first(format!(
             "SHOW CREATE TABLE {}",
-            qualified_name(Engine::Mysql, &table)
+            qualified_name(Dialect::Mysql, &table)
         ))
         .await?;
     if shown.is_none_or(|(_, definition)| definition.starts_with("CREATE TEMPORARY")) {
@@ -239,7 +239,7 @@ pub(super) async fn literals(
                         Value::Bytes(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
                         other => Some(other.as_sql(true)),
                     };
-                    literal(Engine::Mysql, &column.form, text)
+                    literal(Dialect::Mysql, &column.form, text)
                 })
                 .collect()
         })
@@ -251,13 +251,13 @@ pub(super) async fn unfaithful_column(
     table: &UndoTable,
     condition: &str,
 ) -> Result<Option<String>, Error> {
-    let name = qualified_name(Engine::Mysql, &table.table);
+    let name = qualified_name(Dialect::Mysql, &table.table);
     for column in table
         .columns
         .iter()
         .filter(|column| column.type_name.eq_ignore_ascii_case("json"))
     {
-        let value = quote_identifier(Engine::Mysql, &column.name);
+        let value = quote_identifier(Dialect::Mysql, &column.name);
         let rewritten = format!("CAST(CAST({value} AS CHAR) AS JSON)");
         let changed: Option<u8> = connection
             .query_first(format!(

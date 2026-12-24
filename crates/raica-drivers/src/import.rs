@@ -1,5 +1,5 @@
 use raica_domain::{
-    Cell, CsvFault, CsvImport, Engine, Error, ImportRow, Refusal, Result,
+    Cell, CsvFault, CsvImport, Dialect, Error, ImportRow, Refusal, Result,
     sql::{insert_head, insert_rows},
 };
 
@@ -11,13 +11,13 @@ const MARK: &str = "SAVEPOINT raica_import";
 const KEEP: &str = "RELEASE SAVEPOINT raica_import";
 const DISCARD: &str = "ROLLBACK TO SAVEPOINT raica_import";
 
-pub(crate) fn head(engine: Engine, import: &CsvImport) -> String {
+pub(crate) fn head(dialect: Dialect, import: &CsvImport) -> String {
     let columns: Vec<&str> = import
         .columns
         .iter()
         .map(|column| column.name.as_str())
         .collect();
-    insert_head(engine, &import.table, &columns)
+    insert_head(dialect, &import.table, &columns)
 }
 
 pub(crate) async fn admit(link: &mut dyn Link, import: &CsvImport) -> Result<()> {
@@ -36,14 +36,15 @@ pub(crate) async fn admit(link: &mut dyn Link, import: &CsvImport) -> Result<()>
 pub(crate) async fn write(
     link: &mut dyn Link,
     running: &Running<'_>,
-    engine: Engine,
+    dialect: Dialect,
     import: &CsvImport,
 ) -> Result<u64> {
-    if engine != Engine::Sqlite {
-        running.resume();
+    match dialect {
+        Dialect::Postgres | Dialect::Mysql => running.resume(),
+        Dialect::Sqlite => {}
     }
     link.begin_import().await?;
-    let written = write_batches(link, running, engine, import).await;
+    let written = write_batches(link, running, dialect, import).await;
     running.pause();
     let mut ended = link.end_import().await;
     if ended.is_err() {
@@ -57,10 +58,14 @@ pub(crate) async fn write(
 async fn write_batches(
     link: &mut dyn Link,
     running: &Running<'_>,
-    engine: Engine,
+    dialect: Dialect,
     import: &CsvImport,
 ) -> Result<u64> {
-    let head = head(engine, import);
+    let head = head(dialect, import);
+    let refuses_nul = match dialect {
+        Dialect::Postgres => true,
+        Dialect::Mysql | Dialect::Sqlite => false,
+    };
     let mut batch = Vec::with_capacity(BATCH_ROWS);
     let mut bytes = 0;
     let mut total = 0;
@@ -69,7 +74,7 @@ async fn write_batches(
         let row = row?;
         for cell in &row.cells {
             if let Cell::Text(value) = cell {
-                if engine == Engine::Postgres && value.contains('\0') {
+                if refuses_nul && value.contains('\0') {
                     return Err(Error::Refused(Refusal::CsvLine {
                         line: row.line,
                         fault: CsvFault::NulCharacter,
@@ -80,7 +85,7 @@ async fn write_batches(
         }
         batch.push(row);
         if batch.len() == BATCH_ROWS || bytes >= BATCH_BYTES || rows.peek().is_none() {
-            total += insert(link, running, engine, &head, &batch).await?;
+            total += insert(link, running, dialect, &head, &batch).await?;
             import.done.add(batch.len() as u64);
             batch.clear();
             bytes = 0;
@@ -95,7 +100,7 @@ async fn write_batches(
 async fn insert(
     link: &mut dyn Link,
     running: &Running<'_>,
-    engine: Engine,
+    dialect: Dialect,
     head: &str,
     batch: &[ImportRow],
 ) -> Result<u64> {
@@ -103,7 +108,7 @@ async fn insert(
         return Err(Error::Cancelled);
     }
     link.run(MARK).await?;
-    let together = insert_rows(engine, head, batch.iter().map(|row| row.cells.as_slice()));
+    let together = insert_rows(dialect, head, batch.iter().map(|row| row.cells.as_slice()));
     let error = match link.run(&together).await {
         Ok(affected) => {
             link.run(KEEP).await?;
@@ -118,7 +123,7 @@ async fn insert(
         if running.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        let alone = insert_rows(engine, head, std::iter::once(row.cells.as_slice()));
+        let alone = insert_rows(dialect, head, std::iter::once(row.cells.as_slice()));
         if let Err(refused) = link.run(&alone).await {
             return Err(match refused.lost_connection() {
                 true => refused,

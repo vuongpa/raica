@@ -12,8 +12,8 @@ use mysql_async::{
     prelude::Queryable,
 };
 use raica_domain::{
-    ColumnValues, ConnectionProfile, Driver, Engine, Error, ErrorAt, KEPT_MESSAGES, NoUndo,
-    Outcome, ReadLimits, Refusal, Result, ResultSet, Reversed, RowSink, SchemaObject,
+    ColumnValues, ConnectionProfile, Dialect, Driver, Engine, Error, ErrorAt, KEPT_MESSAGES,
+    NoUndo, Outcome, ReadLimits, Refusal, Result, ResultSet, Reversed, RowSink, SchemaObject,
     ServerMessage, ServerMessages, ServerSession, ServerSessions, Session, SessionAction, Severity,
     SslMode, TableRef, TableStructure, TableSummary, Transport, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, quote_identifier, risk_of, statements, text_literal},
@@ -431,7 +431,7 @@ impl MysqlLink {
 }
 
 fn repeats(shown: &str) -> String {
-    let shown = text_literal(Engine::Mysql, shown);
+    let shown = text_literal(Dialect::Mysql, shown);
     let others: Vec<String> = OVERLAPS
         .iter()
         .flat_map(|seconds| [*seconds, -seconds])
@@ -446,7 +446,7 @@ fn repeats(shown: &str) -> String {
 }
 
 fn selects(statement: &str) -> bool {
-    let ranges = statements(statement, Engine::Mysql);
+    let ranges = statements(statement, Dialect::Mysql);
     let [range] = ranges.as_slice() else {
         return false;
     };
@@ -454,7 +454,7 @@ fn selects(statement: &str) -> bool {
         .trim_start_matches(|c: char| c == '(' || c.is_whitespace())
         .to_ascii_uppercase();
     (head.starts_with("SELECT") || head.starts_with("WITH"))
-        && risk_of(statement, Engine::Mysql) == Risk::Read
+        && risk_of(statement, Dialect::Mysql) == Risk::Read
 }
 
 #[async_trait]
@@ -683,7 +683,7 @@ impl Link for MysqlLink {
         };
         let restore = format!(
             "SET SESSION sql_mode = {}",
-            text_literal(Engine::Mysql, mode)
+            text_literal(Dialect::Mysql, mode)
         );
         self.command(&restore).await?;
         self.mode_before_import = None;
@@ -753,7 +753,7 @@ impl Link for MysqlLink {
             .unwrap_or_default();
         let sql = format!(
             "{}{filter} LIMIT {limit} FOR UPDATE",
-            selection(Engine::Mysql, table)
+            selection(Dialect::Mysql, table)
         );
         self.exact_rows(&sql, &table.columns).await
     }
@@ -771,14 +771,14 @@ impl Link for MysqlLink {
         let typed = |name: &str| {
             let (_, cell) = values.iter().find(|(column, _)| column == name)?;
             cell.as_text()
-                .map(|value| text_literal(Engine::Mysql, value))
+                .map(|value| text_literal(Dialect::Mysql, value))
         };
-        let selection = selection(Engine::Mysql, &keys);
+        let selection = selection(Dialect::Mysql, &keys);
         let matching = |terms: &Vec<(String, String)>| {
             let condition = terms
                 .iter()
                 .map(|(column, value)| {
-                    format!("{} = {value}", quote_identifier(Engine::Mysql, column))
+                    format!("{} = {value}", quote_identifier(Dialect::Mysql, column))
                 })
                 .collect::<Vec<_>>()
                 .join(" AND ");
@@ -842,16 +842,16 @@ impl Link for MysqlLink {
         };
         let results = results.map_or_else(
             || "NULL".to_string(),
-            |results| text_literal(Engine::Mysql, &results),
+            |results| text_literal(Dialect::Mysql, &results),
         );
         self.command(&format!(
             "SET SESSION time_zone = {}, SESSION sql_mode = {}, \
              SESSION character_set_client = {}, SESSION character_set_results = {results}, \
              SESSION collation_connection = {}",
-            text_literal(Engine::Mysql, &zone),
-            text_literal(Engine::Mysql, &mode),
-            text_literal(Engine::Mysql, &client),
-            text_literal(Engine::Mysql, &collation)
+            text_literal(Dialect::Mysql, &zone),
+            text_literal(Dialect::Mysql, &mode),
+            text_literal(Dialect::Mysql, &client),
+            text_literal(Dialect::Mysql, &collation)
         ))
         .await
     }
@@ -916,7 +916,7 @@ impl Link for MysqlLink {
     }
 
     async fn use_schema(&mut self, schema: &str) -> Result<()> {
-        let schema = quote_identifier(Engine::Mysql, schema);
+        let schema = quote_identifier(Dialect::Mysql, schema);
         self.command(&format!("USE {schema}")).await
     }
 

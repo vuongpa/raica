@@ -7,7 +7,7 @@ use super::{
     split::statements,
     wrapped::{Shell, unwrap},
 };
-use crate::{Engine, TableRef};
+use crate::{Dialect, TableRef};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Safety {
@@ -53,24 +53,24 @@ const MYSQL_REVERSIBLE: [&str; 8] = [
     "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH", "SELECT", "DO", "EXPLAIN",
 ];
 
-fn words(statement: &str, engine: Engine) -> Vec<String> {
-    tokens(statement, engine)
+fn words(statement: &str, dialect: Dialect) -> Vec<String> {
+    tokens(statement, dialect)
         .into_iter()
         .filter(|token| token.kind == Kind::Word)
         .map(|token| statement[token.range].to_ascii_uppercase())
         .collect()
 }
 
-pub fn safety_of(statement: &str, engine: Engine) -> Safety {
-    let sent = statements(statement, engine).len();
-    readings(statement, engine)
+pub fn safety_of(statement: &str, dialect: Dialect) -> Safety {
+    let sent = statements(statement, dialect).len();
+    readings(statement, dialect)
         .iter()
         .map(|reading| {
-            let found = statements(reading, engine);
-            let uncountable = engine == Engine::Mysql && found.len() > sent;
+            let found = statements(reading, dialect);
+            let uncountable = dialect.rules().counts_by_statement && found.len() > sent;
             let worst = found
                 .into_iter()
-                .map(|range| safety_as(&reading[range], engine))
+                .map(|range| safety_as(&reading[range], dialect))
                 .max()
                 .unwrap_or(Safety::Read);
             match worst {
@@ -82,13 +82,13 @@ pub fn safety_of(statement: &str, engine: Engine) -> Safety {
         .unwrap_or(Safety::Read)
 }
 
-fn safety_as(statement: &str, engine: Engine) -> Safety {
-    let looked_through = match engine {
-        Engine::Mysql => Some(Shell::SetStatement),
-        Engine::Postgres => Some(Shell::Explain),
-        Engine::Sqlite => None,
+fn safety_as(statement: &str, dialect: Dialect) -> Safety {
+    let looked_through = match dialect {
+        Dialect::Mysql => Some(Shell::SetStatement),
+        Dialect::Postgres => Some(Shell::Explain),
+        Dialect::Sqlite => None,
     };
-    let wrapped = unwrap(statement, engine);
+    let wrapped = unwrap(statement, dialect);
     let skipped: Vec<&str> = wrapped
         .shells
         .iter()
@@ -99,40 +99,40 @@ fn safety_as(statement: &str, engine: Engine) -> Safety {
     let writes_around = looked_through == Some(Shell::SetStatement)
         && skipped
             .iter()
-            .any(|prefix| risk_as(prefix, engine) != Risk::Read);
-    match bare_safety(&statement[start..], engine) {
+            .any(|prefix| risk_as(prefix, dialect) != Risk::Read);
+    match bare_safety(&statement[start..], dialect) {
         Safety::Read | Safety::Reversible if writes_around => Safety::Irreversible,
         safety => safety,
     }
 }
 
-fn bare_safety(statement: &str, engine: Engine) -> Safety {
-    let words = words(statement, engine);
+fn bare_safety(statement: &str, dialect: Dialect) -> Safety {
+    let words = words(statement, dialect);
     let head = words.first().map(String::as_str).unwrap_or_default();
     let has = |wanted: &str| words.iter().any(|word| word == wanted);
     let controls = matches!(head, "SAVEPOINT" | "RELEASE" | "XA")
         || (head == "ROLLBACK" && has("TO"))
-        || (head == "SET" && engine == Engine::Mysql && has("AUTOCOMMIT"));
+        || (head == "SET" && dialect.rules().implicit_commits && has("AUTOCOMMIT"));
     if controls {
         return Safety::Control;
     }
-    match read_as(statement, engine) {
+    match read_as(statement, dialect) {
         Effect::Begin | Effect::Commit | Effect::Chain => Safety::Control,
         Effect::Read | Effect::Rollback => Safety::Read,
-        Effect::Write | Effect::ImplicitCommit if reversible(statement, &words, engine) => {
+        Effect::Write | Effect::ImplicitCommit if reversible(statement, &words, dialect) => {
             Safety::Reversible
         }
         Effect::Write | Effect::ImplicitCommit => Safety::Irreversible,
     }
 }
 
-fn reversible(statement: &str, words: &[String], engine: Engine) -> bool {
+fn reversible(statement: &str, words: &[String], dialect: Dialect) -> bool {
     let word = |index: usize| words.get(index).map(String::as_str).unwrap_or_default();
     let has = |wanted: &str| words.iter().any(|word| word == wanted);
     let head = word(0);
-    match engine {
-        Engine::Sqlite => !matches!(head, "PRAGMA" | "VACUUM" | "ATTACH" | "DETACH"),
-        Engine::Postgres => {
+    match dialect {
+        Dialect::Sqlite => !matches!(head, "PRAGMA" | "VACUUM" | "ATTACH" | "DETACH"),
+        Dialect::Postgres => {
             let server_wide = match head {
                 "ALTER" => matches!(word(1), "SYSTEM" | "SUBSCRIPTION"),
                 "CREATE" | "DROP" => {
@@ -144,17 +144,17 @@ fn reversible(statement: &str, words: &[String], engine: Engine) -> bool {
             };
             let lasting_call = MAY_ONLY_CALL.contains(&head)
                 && !changes_data(words)
-                && calls_any(statement, engine, &POSTGRES_LASTING_FUNCTIONS);
+                && calls_any(statement, dialect, &POSTGRES_LASTING_FUNCTIONS);
             !(POSTGRES_OUTSIDE_TRANSACTIONS.contains(&head)
                 || server_wide
                 || lasting_call
                 || has("CONCURRENTLY"))
         }
-        Engine::Mysql => {
+        Dialect::Mysql => {
             let loads_rows = head == "LOAD" && matches!(word(1), "DATA" | "XML");
             let only_advances = (MAY_ONLY_CALL.contains(&head) || head == "DO")
                 && !changes_data(words)
-                && advances_mysql_sequence(statement, engine);
+                && advances_mysql_sequence(statement, dialect);
             (MYSQL_REVERSIBLE.contains(&head) || loads_rows)
                 && !only_advances
                 && !has("OUTFILE")
@@ -177,13 +177,13 @@ fn changes_data(words: &[String]) -> bool {
         })
 }
 
-pub fn route<'a>(scripts: impl IntoIterator<Item = &'a str>, engine: Engine) -> Route {
+pub fn route<'a>(scripts: impl IntoIterator<Item = &'a str>, dialect: Dialect) -> Route {
     let found: Vec<Safety> = scripts
         .into_iter()
         .flat_map(|script| {
-            statements(script, engine)
+            statements(script, dialect)
                 .into_iter()
-                .map(move |range| safety_of(&script[range], engine))
+                .map(move |range| safety_of(&script[range], dialect))
         })
         .collect();
     let has = |safety| found.contains(&safety);
@@ -199,11 +199,11 @@ pub fn route<'a>(scripts: impl IntoIterator<Item = &'a str>, engine: Engine) -> 
     }
 }
 
-pub fn write_targets(statement: &str, engine: Engine) -> Vec<TableRef> {
+pub fn write_targets(statement: &str, dialect: Dialect) -> Vec<TableRef> {
     let mut targets = Vec::new();
-    for reading in readings(statement, engine) {
-        for range in statements(&reading, engine) {
-            for target in targets_of(&reading[range], engine) {
+    for reading in readings(statement, dialect) {
+        for range in statements(&reading, dialect) {
+            for target in targets_of(&reading[range], dialect) {
                 if !targets.contains(&target) {
                     targets.push(target);
                 }
@@ -213,9 +213,9 @@ pub fn write_targets(statement: &str, engine: Engine) -> Vec<TableRef> {
     targets
 }
 
-fn targets_of(statement: &str, engine: Engine) -> Vec<TableRef> {
+fn targets_of(statement: &str, dialect: Dialect) -> Vec<TableRef> {
     let mut depth = 0usize;
-    let terms: Vec<(String, usize)> = tokens(statement, engine)
+    let terms: Vec<(String, usize)> = tokens(statement, dialect)
         .into_iter()
         .map(|token| {
             if token.kind == Kind::Symbol(')') {
@@ -235,7 +235,7 @@ fn targets_of(statement: &str, engine: Engine) -> Vec<TableRef> {
     let Some(head) = top(0, &["INSERT", "REPLACE", "UPDATE", "DELETE", "LOAD"]) else {
         return Vec::new();
     };
-    let mut reader = Reader::new(statement, engine);
+    let mut reader = Reader::new(statement, dialect);
     let mut named = |index: usize| {
         reader.seek(index);
         for modifier in [
@@ -296,16 +296,16 @@ fn targets_of(statement: &str, engine: Engine) -> Vec<TableRef> {
 mod tests {
     use super::*;
 
-    fn check(engine: Engine, safety: Safety, statements: &[&str]) {
+    fn check(dialect: Dialect, safety: Safety, statements: &[&str]) {
         for statement in statements {
-            assert_eq!(safety_of(statement, engine), safety, "{statement}");
+            assert_eq!(safety_of(statement, dialect), safety, "{statement}");
         }
     }
 
     #[test]
     fn a_lasting_function_is_seen_however_its_name_is_written() {
         check(
-            Engine::Postgres,
+            Dialect::Postgres,
             Safety::Irreversible,
             &[
                 r#"select "nextval"('s')"#,
@@ -315,7 +315,7 @@ mod tests {
             ],
         );
         check(
-            Engine::Postgres,
+            Dialect::Postgres,
             Safety::Reversible,
             &[
                 r#"select "set_config"('a', 'b', false)"#,
@@ -328,7 +328,7 @@ mod tests {
     fn separates_what_a_rollback_can_undo_from_what_it_cannot() {
         use Safety::{Control, Irreversible, Read, Reversible};
         check(
-            Engine::Postgres,
+            Dialect::Postgres,
             Reversible,
             &[
                 "update t set a = 1",
@@ -345,7 +345,7 @@ mod tests {
             ],
         );
         check(
-            Engine::Postgres,
+            Dialect::Postgres,
             Irreversible,
             &[
                 "vacuum t",
@@ -358,7 +358,7 @@ mod tests {
             ],
         );
         check(
-            Engine::Mysql,
+            Dialect::Mysql,
             Reversible,
             &[
                 "insert into t values (1)",
@@ -369,7 +369,7 @@ mod tests {
             ],
         );
         check(
-            Engine::Mysql,
+            Dialect::Mysql,
             Irreversible,
             &[
                 "drop table t",
@@ -382,17 +382,17 @@ mod tests {
             ],
         );
         check(
-            Engine::Sqlite,
+            Dialect::Sqlite,
             Reversible,
             &["drop table t", "update t set a = 1"],
         );
         check(
-            Engine::Sqlite,
+            Dialect::Sqlite,
             Irreversible,
             &["vacuum", "pragma journal_mode = wal", "attach 'x.db' as x"],
         );
         check(
-            Engine::Postgres,
+            Dialect::Postgres,
             Control,
             &[
                 "begin",
@@ -403,17 +403,17 @@ mod tests {
             ],
         );
         check(
-            Engine::Mysql,
+            Dialect::Mysql,
             Control,
             &["set autocommit = 1", "start transaction", "xa start 'x'"],
         );
-        check(Engine::Postgres, Read, &["select 1", "rollback", "show x"]);
+        check(Dialect::Postgres, Read, &["select 1", "rollback", "show x"]);
     }
 
     #[test]
     fn a_statement_that_only_advances_a_sequence_offers_no_rollback() {
         check(
-            Engine::Postgres,
+            Dialect::Postgres,
             Safety::Irreversible,
             &[
                 "with a as (select nextval('s')) select * from a",
@@ -423,7 +423,7 @@ mod tests {
             ],
         );
         check(
-            Engine::Postgres,
+            Dialect::Postgres,
             Safety::Reversible,
             &[
                 "with a as (select nextval('s')) insert into t select * from a",
@@ -433,7 +433,7 @@ mod tests {
             ],
         );
         check(
-            Engine::Mysql,
+            Dialect::Mysql,
             Safety::Irreversible,
             &[
                 "select nextval(s)",
@@ -447,7 +447,7 @@ mod tests {
             ],
         );
         check(
-            Engine::Mysql,
+            Dialect::Mysql,
             Safety::Reversible,
             &[
                 "insert into t values (next value for s)",
@@ -456,7 +456,7 @@ mod tests {
             ],
         );
         check(
-            Engine::Mysql,
+            Dialect::Mysql,
             Safety::Read,
             &[
                 "select previous value for s",
@@ -471,7 +471,7 @@ mod tests {
     fn a_wrapper_does_not_change_what_a_rollback_can_undo() {
         use Safety::{Control, Irreversible, Read, Reversible};
         check(
-            Engine::Mysql,
+            Dialect::Mysql,
             Reversible,
             &[
                 "set statement max_statement_time = 1 for delete from t",
@@ -479,7 +479,7 @@ mod tests {
             ],
         );
         check(
-            Engine::Mysql,
+            Dialect::Mysql,
             Irreversible,
             &[
                 "set statement max_statement_time = 1 for drop table t",
@@ -494,7 +494,7 @@ mod tests {
             ],
         );
         check(
-            Engine::Mysql,
+            Dialect::Mysql,
             Control,
             &[
                 "set statement max_statement_time = 1 for commit",
@@ -502,12 +502,12 @@ mod tests {
             ],
         );
         check(
-            Engine::Mysql,
+            Dialect::Mysql,
             Read,
             &["set statement max_statement_time = 1 for select 1"],
         );
         check(
-            Engine::Postgres,
+            Dialect::Postgres,
             Irreversible,
             &[
                 "set cluster setting a.b = 1",
@@ -517,7 +517,7 @@ mod tests {
             ],
         );
         check(
-            Engine::Postgres,
+            Dialect::Postgres,
             Reversible,
             &[
                 "explain analyze upsert into t values (1)",
@@ -528,7 +528,7 @@ mod tests {
 
     #[test]
     fn a_script_takes_one_route() {
-        let route = |script| route([script], Engine::Mysql);
+        let route = |script| route([script], Dialect::Mysql);
         assert_eq!(route("select 1; show tables"), Route::Direct);
         assert_eq!(route("select 1; delete from t"), Route::SafeRun);
         assert_eq!(route("truncate t; drop table u"), Route::Irreversible);
@@ -539,7 +539,7 @@ mod tests {
     #[test]
     fn names_the_tables_a_mysql_write_goes_to() {
         let targets = |statement| {
-            write_targets(statement, Engine::Mysql)
+            write_targets(statement, Dialect::Mysql)
                 .into_iter()
                 .map(|table| match table.schema.as_str() {
                     "" => table.name,

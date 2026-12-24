@@ -398,7 +398,7 @@ impl NavigatorPanel {
                     cx.emit(NavigatorEvent::Compose {
                         connection,
                         database,
-                        content: table_change_template(engine, &summary.table, change),
+                        content: table_change_template(engine.dialect(), &summary.table, change),
                     });
                 }
             }

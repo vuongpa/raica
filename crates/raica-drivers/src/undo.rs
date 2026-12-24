@@ -4,7 +4,7 @@ use std::{
 };
 
 use raica_domain::{
-    Capture, Engine, Error, NULL_LITERAL, NoUndo, Refusal, Result, Reversed, Reversibility,
+    Capture, Dialect, Error, NULL_LITERAL, NoUndo, Refusal, Result, Reversed, Reversibility,
     RowChange, RowEffect, Skip, Skipped, TableRef, UNDO_BYTE_LIMIT, UNDO_ROW_LIMIT, UndoRow,
     UndoTable, ValueForm,
     sql::{
@@ -54,10 +54,10 @@ pub(crate) struct Restoration {
     pub skipped: Vec<Skipped>,
 }
 
-pub(crate) fn literal(engine: Engine, form: &ValueForm, value: Option<String>) -> String {
+pub(crate) fn literal(dialect: Dialect, form: &ValueForm, value: Option<String>) -> String {
     match (value, form) {
         (None, _) => NULL_LITERAL.to_string(),
-        (Some(value), ValueForm::Text) => text_literal(engine, &value),
+        (Some(value), ValueForm::Text) => text_literal(dialect, &value),
         (Some(value), ValueForm::Hex(introducer)) => {
             let pad = if value.len() % 2 == 1 { "0" } else { "" };
             format!("{introducer}X'{pad}{value}'")
@@ -79,12 +79,12 @@ pub(crate) fn keys_of(table: &UndoTable) -> UndoTable {
     }
 }
 
-pub(crate) fn selection(engine: Engine, table: &UndoTable) -> String {
+pub(crate) fn selection(dialect: Dialect, table: &UndoTable) -> String {
     let columns = table
         .columns
         .iter()
         .map(|column| {
-            let name = quote_identifier(engine, &column.name);
+            let name = quote_identifier(dialect, &column.name);
             match column.form {
                 ValueForm::Hex(_) => format!("HEX({name})"),
                 ValueForm::Instant => format!("UNIX_TIMESTAMP({name})"),
@@ -95,17 +95,17 @@ pub(crate) fn selection(engine: Engine, table: &UndoTable) -> String {
         .join(", ");
     format!(
         "SELECT {columns} FROM {}",
-        qualified_name(engine, &table.table)
+        qualified_name(dialect, &table.table)
     )
 }
 
-fn matching_key(engine: Engine, table: &UndoTable, key: &[String]) -> String {
+fn matching_key(dialect: Dialect, table: &UndoTable, key: &[String]) -> String {
     let terms = table
         .columns
         .iter()
         .filter(|column| column.key)
         .zip(key)
-        .map(|(column, value)| format!("{} = {value}", quote_identifier(engine, &column.name)))
+        .map(|(column, value)| format!("{} = {value}", quote_identifier(dialect, &column.name)))
         .collect::<Vec<_>>()
         .join(" AND ");
     format!("({terms})")
@@ -113,21 +113,20 @@ fn matching_key(engine: Engine, table: &UndoTable, key: &[String]) -> String {
 
 async fn rows_by_key(
     link: &mut dyn Link,
-    engine: Engine,
+    dialect: Dialect,
     table: &UndoTable,
     keys: &[Row],
     lock: bool,
 ) -> Result<HashMap<Row, Row>> {
-    let selection = selection(engine, table);
-    let suffix = if lock && engine != Engine::Sqlite {
-        " FOR UPDATE"
-    } else {
-        ""
+    let selection = selection(dialect, table);
+    let suffix = match dialect {
+        Dialect::Postgres | Dialect::Mysql if lock => " FOR UPDATE",
+        Dialect::Postgres | Dialect::Mysql | Dialect::Sqlite => "",
     };
     let mut found = HashMap::new();
     let mut spelled_differently = false;
     for batch in keys.chunks(KEYS_PER_QUERY) {
-        let condition = matching_any(engine, table, batch);
+        let condition = matching_any(dialect, table, batch);
         let sql = format!("{selection} WHERE {condition}{suffix}");
         for row in link.exact_rows(&sql, &table.columns).await? {
             let key = table.key_of(&row);
@@ -143,7 +142,7 @@ async fn rows_by_key(
             if found.contains_key(key) {
                 continue;
             }
-            let condition = matching_key(engine, table, key);
+            let condition = matching_key(dialect, table, key);
             let sql = format!("{selection} WHERE {condition}{suffix}");
             if let Some(row) = link.exact_rows(&sql, &table.columns).await?.pop() {
                 found.insert(key.clone(), row);
@@ -153,17 +152,17 @@ async fn rows_by_key(
     Ok(found)
 }
 
-fn matching_any(engine: Engine, table: &UndoTable, keys: &[Row]) -> String {
+fn matching_any(dialect: Dialect, table: &UndoTable, keys: &[Row]) -> String {
     keys.iter()
-        .map(|key| matching_key(engine, table, key))
+        .map(|key| matching_key(dialect, table, key))
         .collect::<Vec<_>>()
         .join(" OR ")
 }
 
-fn moves_the_key(engine: Engine, table: &UndoTable, assigned: &[String]) -> Option<String> {
-    let same = |left: &str, right: &str| match engine {
-        Engine::Postgres => left == right,
-        Engine::Mysql | Engine::Sqlite => left.to_lowercase() == right.to_lowercase(),
+fn moves_the_key(dialect: Dialect, table: &UndoTable, assigned: &[String]) -> Option<String> {
+    let same = |left: &str, right: &str| match dialect {
+        Dialect::Postgres => left == right,
+        Dialect::Mysql | Dialect::Sqlite => left.to_lowercase() == right.to_lowercase(),
     };
     assigned
         .iter()
@@ -171,7 +170,10 @@ fn moves_the_key(engine: Engine, table: &UndoTable, assigned: &[String]) -> Opti
             let named = table.columns.iter().find(|column| same(name, &column.name));
             match named {
                 Some(column) => column.key,
-                None => engine == Engine::Sqlite && ROWID_NAMES.iter().any(|id| same(name, id)),
+                None => match dialect {
+                    Dialect::Sqlite => ROWID_NAMES.iter().any(|id| same(name, id)),
+                    Dialect::Postgres | Dialect::Mysql => false,
+                },
             }
         })
         .cloned()
@@ -179,7 +181,7 @@ fn moves_the_key(engine: Engine, table: &UndoTable, assigned: &[String]) -> Opti
 
 async fn refuse_unkeepable(
     link: &mut dyn Link,
-    engine: Engine,
+    dialect: Dialect,
     table: &UndoTable,
     rows: &[&Row],
 ) -> Result<Checked<()>> {
@@ -192,7 +194,7 @@ async fn refuse_unkeepable(
         return Ok(Err(NoUndo::NullKey));
     }
     for batch in keys.chunks(KEYS_PER_QUERY) {
-        let condition = matching_any(engine, table, batch);
+        let condition = matching_any(dialect, table, batch);
         if let Some(column) = link.unfaithful_column(table, &condition).await? {
             return Ok(Err(NoUndo::TypedJson(column)));
         }
@@ -202,7 +204,7 @@ async fn refuse_unkeepable(
 
 async fn read_old(
     link: &mut dyn Link,
-    engine: Engine,
+    dialect: Dialect,
     target: &WriteTarget,
     reversed: Reversed,
     condition: Option<&str>,
@@ -212,7 +214,7 @@ async fn read_old(
         Ok(table) => table,
         Err(refused) => return Ok(Err(refused)),
     };
-    if let Some(column) = moves_the_key(engine, &table, assigned) {
+    if let Some(column) = moves_the_key(dialect, &table, assigned) {
         return Ok(Err(NoUndo::KeyChanged(column)));
     }
     let rows = link
@@ -225,7 +227,7 @@ async fn read_old(
         return Ok(Err(NoUndo::TooManyRows(UNDO_ROW_LIMIT as u64)));
     }
     let kept: Vec<&Row> = rows.iter().collect();
-    if let Err(refused) = refuse_unkeepable(link, engine, &table, &kept).await? {
+    if let Err(refused) = refuse_unkeepable(link, dialect, &table, &kept).await? {
         return Ok(Err(refused));
     }
     let count = rows.len() as u64;
@@ -242,7 +244,7 @@ async fn read_old(
 
 async fn read_changed(
     link: &mut dyn Link,
-    engine: Engine,
+    dialect: Dialect,
     target: &WriteTarget,
     changes: &[&RowChange],
 ) -> Result<Checked<Before>> {
@@ -252,12 +254,12 @@ async fn read_changed(
     for change in changes {
         match change {
             RowChange::Update { key, values } => {
-                conditions.push(key_condition(engine, key));
+                conditions.push(key_condition(dialect, key));
                 deletions.push(false);
                 assigned.extend(values.iter().map(|(column, _)| column.clone()));
             }
             RowChange::Delete { key } => {
-                conditions.push(key_condition(engine, key));
+                conditions.push(key_condition(dialect, key));
                 deletions.push(true);
             }
             RowChange::Insert { .. } => {}
@@ -274,7 +276,7 @@ async fn read_changed(
         Ok(table) => table,
         Err(refused) => return Ok(Err(refused)),
     };
-    if let Some(column) = moves_the_key(engine, &table, &assigned) {
+    if let Some(column) = moves_the_key(dialect, &table, &assigned) {
         return Ok(Err(NoUndo::KeyChanged(column)));
     }
     let found = link.rows_for(&table, reversed, &conditions).await?;
@@ -282,7 +284,7 @@ async fn read_changed(
         return Ok(Err(NoUndo::Mismatch));
     };
     let kept: Vec<&Row> = found.iter().collect();
-    if let Err(refused) = refuse_unkeepable(link, engine, &table, &kept).await? {
+    if let Err(refused) = refuse_unkeepable(link, dialect, &table, &kept).await? {
         return Ok(Err(refused));
     }
     Ok(Ok(Before {
@@ -318,7 +320,7 @@ async fn close_mark<T>(lease: &mut Lease<'_>, result: Result<Checked<T>>) -> Res
 }
 
 pub(crate) async fn prepare(lease: &mut Lease<'_>, scripts: &[Vec<Part>]) -> Result<Prepared> {
-    let engine = lease.core().engine;
+    let dialect = lease.core().dialect;
     let parts: Vec<&Part> = scripts.iter().flatten().collect();
     if parts.iter().all(|part| part.effect == Effect::Read) {
         return Ok(Prepared::Nothing);
@@ -326,7 +328,7 @@ pub(crate) async fn prepare(lease: &mut Lease<'_>, scripts: &[Vec<Part>]) -> Res
     let [part] = parts.as_slice() else {
         return Ok(Prepared::Refused(NoUndo::Script));
     };
-    let write = match simple_write(&part.text, engine) {
+    let write = match simple_write(&part.text, dialect) {
         Ok(write) => write,
         Err(refused) => return Ok(Prepared::Refused(refused)),
     };
@@ -340,7 +342,7 @@ pub(crate) async fn prepare(lease: &mut Lease<'_>, scripts: &[Vec<Part>]) -> Res
     lease.link()?.run(MARK).await?;
     let read = read_old(
         lease.link()?.as_mut(),
-        engine,
+        dialect,
         &write.target,
         write.reversed,
         write.condition.as_deref(),
@@ -358,7 +360,7 @@ pub(crate) async fn prepare_changes(
     table: &TableRef,
     changes: &[&RowChange],
 ) -> Result<Prepared> {
-    let engine = lease.core().engine;
+    let dialect = lease.core().dialect;
     if changes.is_empty() {
         return Ok(Prepared::Nothing);
     }
@@ -369,7 +371,7 @@ pub(crate) async fn prepare_changes(
     }
     let target = write_target(table);
     lease.link()?.run(MARK).await?;
-    let read = read_changed(lease.link()?.as_mut(), engine, &target, changes).await;
+    let read = read_changed(lease.link()?.as_mut(), dialect, &target, changes).await;
     Ok(match close_mark(lease, read).await? {
         Ok(before) => Prepared::Read(before),
         Err(refused) => Prepared::Refused(refused),
@@ -385,7 +387,7 @@ fn write_target(table: &TableRef) -> WriteTarget {
 
 async fn read_new(
     link: &mut dyn Link,
-    engine: Engine,
+    dialect: Dialect,
     before: Before,
     new_keys: Vec<Row>,
 ) -> Result<Checked<Capture>> {
@@ -413,7 +415,7 @@ async fn read_new(
         .collect();
     let keys: Vec<Row> = old_keys.iter().chain(&added).cloned().collect();
     link.enter_exact().await?;
-    let found = rows_by_key(link, engine, &table, &keys, false).await;
+    let found = rows_by_key(link, dialect, &table, &keys, false).await;
     let left = link.leave_exact().await;
     let mut found = found?;
     left?;
@@ -490,7 +492,7 @@ pub(crate) async fn conclude(
     new_keys: Vec<Option<Row>>,
     counted: &Counted,
 ) -> Result<Reversibility> {
-    let engine = lease.core().engine;
+    let dialect = lease.core().dialect;
     let before = match prepared {
         Prepared::Nothing => return Ok(Reversibility::Nothing),
         Prepared::Refused(refused) => return Ok(Reversibility::Refused(refused)),
@@ -511,7 +513,7 @@ pub(crate) async fn conclude(
         return Ok(Reversibility::Refused(refused));
     }
     lease.link()?.run(MARK).await?;
-    let read = read_new(lease.link()?.as_mut(), engine, before, new_keys).await;
+    let read = read_new(lease.link()?.as_mut(), dialect, before, new_keys).await;
     Ok(match close_mark(lease, read).await? {
         Ok(capture) => Reversibility::Ready(Arc::new(capture)),
         Err(refused) => Reversibility::Refused(refused),
@@ -533,13 +535,13 @@ async fn unchanged_table(link: &mut dyn Link, capture: &Capture) -> Result<()> {
     }
 }
 
-fn restoring_statement(engine: Engine, table: &UndoTable, row: &UndoRow) -> String {
-    let name = qualified_name(engine, &table.table);
+fn restoring_statement(dialect: Dialect, table: &UndoTable, row: &UndoRow) -> String {
+    let name = qualified_name(dialect, &table.table);
     let columns = table
         .columns
         .iter()
-        .map(|column| quote_identifier(engine, &column.name));
-    let key = matching_key(engine, table, &table.key_of(row.either()));
+        .map(|column| quote_identifier(dialect, &column.name));
+    let key = matching_key(dialect, table, &table.key_of(row.either()));
     match (&row.before, &row.after) {
         (None, _) => format!("DELETE FROM {name} WHERE {key}"),
         (Some(before), None) => format!(
@@ -554,10 +556,11 @@ fn restoring_statement(engine: Engine, table: &UndoTable, row: &UndoRow) -> Stri
                 .filter_map(|((name, column), (before, after))| {
                     match (column.key, before == after) {
                         (false, false) => Some(format!("{name} = {before}")),
-                        (false, true) if engine == Engine::Mysql => {
-                            Some(format!("{name} = {name}"))
-                        }
-                        _ => None,
+                        (false, true) => match dialect {
+                            Dialect::Mysql => Some(format!("{name} = {name}")),
+                            Dialect::Postgres | Dialect::Sqlite => None,
+                        },
+                        (true, _) => None,
                     }
                 })
                 .collect::<Vec<_>>()
@@ -570,7 +573,7 @@ fn restoring_statement(engine: Engine, table: &UndoTable, row: &UndoRow) -> Stri
 pub(crate) async fn restore(
     link: &mut dyn Link,
     running: &Running<'_>,
-    engine: Engine,
+    dialect: Dialect,
     capture: &Capture,
 ) -> Result<Restoration> {
     let table = &capture.target;
@@ -581,7 +584,7 @@ pub(crate) async fn restore(
         .iter()
         .map(|row| table.key_of(row.either()))
         .collect();
-    let current = rows_by_key(link, engine, table, &keys, true).await?;
+    let current = rows_by_key(link, dialect, table, &keys, true).await?;
     let mut rows = Vec::new();
     let mut skipped = Vec::new();
     for (key, row) in keys.iter().zip(&capture.rows) {
@@ -604,7 +607,7 @@ pub(crate) async fn restore(
     for statement in rows
         .iter()
         .rev()
-        .map(|row| restoring_statement(engine, table, row))
+        .map(|row| restoring_statement(dialect, table, row))
     {
         if running.is_cancelled() {
             return Err(Error::Cancelled);
@@ -618,7 +621,7 @@ pub(crate) async fn restore(
         }
     }
     let restored: Vec<Row> = rows.iter().map(|row| table.key_of(row.either())).collect();
-    let read_back = rows_by_key(link, engine, table, &restored, false).await?;
+    let read_back = rows_by_key(link, dialect, table, &restored, false).await?;
     for (key, row) in restored.iter().zip(&rows) {
         if read_back.get(key) != row.before.as_ref() {
             return Err(not_possible(NoUndo::ReadBack(table.label_of(row.either()))));

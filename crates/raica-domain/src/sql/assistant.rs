@@ -5,7 +5,7 @@ use super::{
     lex::{Kind, readings, tokens},
     risk::{Risk, risk_of},
 };
-use crate::Engine;
+use crate::Dialect;
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum Blocked {
@@ -23,23 +23,23 @@ pub enum Blocked {
     ExecutableComment,
 }
 
-pub fn assistant_gate(statement: &str, engine: Engine) -> Result<(), Blocked> {
-    if engine == Engine::Mysql && has_executable_comment(statement) {
+pub fn assistant_gate(statement: &str, dialect: Dialect) -> Result<(), Blocked> {
+    if dialect.rules().version_comments && has_executable_comment(statement) {
         return Err(Blocked::ExecutableComment);
     }
-    if !one_statement(statement, engine) {
+    if !one_statement(statement, dialect) {
         return Err(Blocked::NotOneStatement);
     }
-    if !opens_as_query(statement, engine) {
+    if !opens_as_query(statement, dialect) {
         return Err(Blocked::NotAQuery);
     }
-    if !reads_only(statement, engine) {
+    if !reads_only(statement, dialect) {
         return Err(Blocked::NotARead);
     }
-    if takes_row_locks(statement, engine) {
+    if takes_row_locks(statement, dialect) {
         return Err(Blocked::TakesLocks);
     }
-    match reaching_call(statement, engine) {
+    match reaching_call(statement, dialect) {
         Some(name) => Err(Blocked::ReachesOutside(name)),
         None => Ok(()),
     }
@@ -53,19 +53,19 @@ fn has_executable_comment(statement: &str) -> bool {
     statement.contains("/*!") || statement.contains("/*M!")
 }
 
-pub fn one_statement(statement: &str, engine: Engine) -> bool {
-    !tokens(statement, engine).is_empty()
-        && readings(statement, engine).iter().all(|reading| {
-            tokens(reading, engine)
+pub fn one_statement(statement: &str, dialect: Dialect) -> bool {
+    !tokens(statement, dialect).is_empty()
+        && readings(statement, dialect).iter().all(|reading| {
+            tokens(reading, dialect)
                 .into_iter()
                 .skip_while(|token| token.kind != Kind::Semicolon)
                 .all(|token| token.kind == Kind::Semicolon)
         })
 }
 
-pub fn opens_as_query(statement: &str, engine: Engine) -> bool {
-    readings(statement, engine).iter().all(|reading| {
-        let first = tokens(reading, engine)
+pub fn opens_as_query(statement: &str, dialect: Dialect) -> bool {
+    readings(statement, dialect).iter().all(|reading| {
+        let first = tokens(reading, dialect)
             .into_iter()
             .find(|token| token.kind != Kind::Symbol('('));
         first.is_none_or(|token| {
@@ -77,13 +77,13 @@ pub fn opens_as_query(statement: &str, engine: Engine) -> bool {
     })
 }
 
-pub fn reads_only(statement: &str, engine: Engine) -> bool {
-    risk_of(statement, engine) == Risk::Read
+pub fn reads_only(statement: &str, dialect: Dialect) -> bool {
+    risk_of(statement, dialect) == Risk::Read
 }
 
-pub fn takes_row_locks(statement: &str, engine: Engine) -> bool {
-    readings(statement, engine).iter().any(|reading| {
-        let words: Vec<String> = tokens(reading, engine)
+pub fn takes_row_locks(statement: &str, dialect: Dialect) -> bool {
+    readings(statement, dialect).iter().any(|reading| {
+        let words: Vec<String> = tokens(reading, dialect)
             .into_iter()
             .map(|token| reading[token.range].to_ascii_uppercase())
             .collect();
@@ -101,9 +101,9 @@ struct Reach {
     prefixes: &'static [&'static str],
 }
 
-fn outside_reach(engine: Engine) -> Reach {
-    match engine {
-        Engine::Postgres => Reach {
+fn outside_reach(dialect: Dialect) -> Reach {
+    match dialect {
+        Dialect::Postgres => Reach {
             names: &[
                 "NEXTVAL",
                 "SETVAL",
@@ -172,7 +172,7 @@ fn outside_reach(engine: Engine) -> Reach {
                 "PG_WAL_REPLAY_",
             ],
         },
-        Engine::Mysql => Reach {
+        Dialect::Mysql => Reach {
             names: &[
                 "GET_LOCK",
                 "LOAD_FILE",
@@ -203,7 +203,7 @@ fn outside_reach(engine: Engine) -> Reach {
                 "VERSION_TOKENS_",
             ],
         },
-        Engine::Sqlite => Reach {
+        Dialect::Sqlite => Reach {
             names: &[
                 "EDIT",
                 "FTS3_TOKENIZER",
@@ -216,8 +216,8 @@ fn outside_reach(engine: Engine) -> Reach {
     }
 }
 
-fn file_clause(statement: &str, engine: Engine) -> Option<&'static str> {
-    if engine != Engine::Mysql {
+fn file_clause(statement: &str, dialect: Dialect) -> Option<&'static str> {
+    if !dialect.rules().writes_files {
         return None;
     }
     let lowered = statement.to_ascii_lowercase();
@@ -226,19 +226,19 @@ fn file_clause(statement: &str, engine: Engine) -> Option<&'static str> {
         .find_map(|(word, clause)| lowered.contains(word).then_some(clause))
 }
 
-pub fn reaching_call(statement: &str, engine: Engine) -> Option<String> {
-    if let Some(clause) = file_clause(statement, engine) {
+pub fn reaching_call(statement: &str, dialect: Dialect) -> Option<String> {
+    if let Some(clause) = file_clause(statement, dialect) {
         return Some(clause.to_string());
     }
-    let reach = outside_reach(engine);
-    readings(statement, engine).iter().find_map(|reading| {
-        if let Some(escaped) = escaped_names(reading, engine).first() {
+    let reach = outside_reach(dialect);
+    readings(statement, dialect).iter().find_map(|reading| {
+        if let Some(escaped) = escaped_names(reading, dialect).first() {
             return Some(format!("U&{}", escaped.written));
         }
-        if takes_next_value(reading, engine) {
+        if takes_next_value(reading, dialect) {
             return Some("NEXT VALUE FOR".to_string());
         }
-        called_names(reading, engine)
+        called_names(reading, dialect)
             .into_iter()
             .find(|name| {
                 reach.names.contains(&name.as_str())
@@ -252,15 +252,15 @@ pub fn reaching_call(statement: &str, engine: Engine) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn refused(engine: Engine, check: impl Fn(&str, Engine) -> bool, statements: &[&str]) {
+    fn refused(dialect: Dialect, check: impl Fn(&str, Dialect) -> bool, statements: &[&str]) {
         for statement in statements {
-            assert!(!check(statement, engine), "{engine:?}: {statement}");
+            assert!(!check(statement, dialect), "{dialect:?}: {statement}");
         }
     }
 
     #[test]
     fn ordinary_reads_pass_on_every_engine() {
-        for engine in Engine::ALL {
+        for dialect in Dialect::ALL {
             for statement in [
                 "select * from t",
                 "select 1;",
@@ -272,22 +272,22 @@ mod tests {
                 "explain select * from t",
             ] {
                 assert_eq!(
-                    assistant_gate(statement, engine),
+                    assistant_gate(statement, dialect),
                     Ok(()),
-                    "{engine:?}: {statement}"
+                    "{dialect:?}: {statement}"
                 );
             }
         }
-        assert_eq!(assistant_gate("show tables", Engine::Mysql), Ok(()));
-        assert_eq!(assistant_gate("describe t", Engine::Mysql), Ok(()));
-        assert_eq!(assistant_gate("table t", Engine::Postgres), Ok(()));
+        assert_eq!(assistant_gate("show tables", Dialect::Mysql), Ok(()));
+        assert_eq!(assistant_gate("describe t", Dialect::Mysql), Ok(()));
+        assert_eq!(assistant_gate("table t", Dialect::Postgres), Ok(()));
     }
 
     #[test]
     fn a_second_statement_is_refused_wherever_it_hides() {
-        for engine in Engine::ALL {
+        for dialect in Dialect::ALL {
             refused(
-                engine,
+                dialect,
                 one_statement,
                 &[
                     "select 1; select 2",
@@ -301,7 +301,7 @@ mod tests {
             );
         }
         refused(
-            Engine::Mysql,
+            Dialect::Mysql,
             one_statement,
             &[
                 "select 1 /*! ; delete from t */",
@@ -314,7 +314,7 @@ mod tests {
             ],
         );
         refused(
-            Engine::Postgres,
+            Dialect::Postgres,
             one_statement,
             &[
                 r"select 'a\' ; '; delete from t; --'",
@@ -325,9 +325,9 @@ mod tests {
 
     #[test]
     fn only_query_statements_open_the_door() {
-        for engine in Engine::ALL {
+        for dialect in Dialect::ALL {
             refused(
-                engine,
+                dialect,
                 opens_as_query,
                 &[
                     "commit",
@@ -354,7 +354,7 @@ mod tests {
             );
         }
         refused(
-            Engine::Mysql,
+            Dialect::Mysql,
             opens_as_query,
             &[
                 "/*!99999 select 1 */ delete from t",
@@ -366,7 +366,7 @@ mod tests {
     #[test]
     fn the_classifier_refuses_every_way_to_write_from_a_query() {
         refused(
-            Engine::Postgres,
+            Dialect::Postgres,
             reads_only,
             &[
                 "with a as (delete from t returning *) select * from a",
@@ -383,7 +383,7 @@ mod tests {
             ],
         );
         refused(
-            Engine::Mysql,
+            Dialect::Mysql,
             reads_only,
             &[
                 "select 1 into outfile '/tmp/x'",
@@ -398,8 +398,8 @@ mod tests {
     #[test]
     fn row_locks_are_refused() {
         refused(
-            Engine::Mysql,
-            |statement, engine| !takes_row_locks(statement, engine),
+            Dialect::Mysql,
+            |statement, dialect| !takes_row_locks(statement, dialect),
             &[
                 "select * from t for update",
                 "select * from t for share",
@@ -408,8 +408,8 @@ mod tests {
             ],
         );
         refused(
-            Engine::Postgres,
-            |statement, engine| !takes_row_locks(statement, engine),
+            Dialect::Postgres,
+            |statement, dialect| !takes_row_locks(statement, dialect),
             &[
                 "select * from t for no key update",
                 "select * from t for key share",
@@ -419,9 +419,9 @@ mod tests {
 
     #[test]
     fn functions_that_outlive_a_rollback_are_refused_however_they_are_written() {
-        let reaches = |statement: &str, engine| reaching_call(statement, engine).is_none();
+        let reaches = |statement: &str, dialect| reaching_call(statement, dialect).is_none();
         refused(
-            Engine::Postgres,
+            Dialect::Postgres,
             reaches,
             &[
                 "select pg_terminate_backend(1)",
@@ -444,7 +444,7 @@ mod tests {
             ],
         );
         refused(
-            Engine::Mysql,
+            Dialect::Mysql,
             reaches,
             &[
                 "select load_file('/etc/passwd')",
@@ -458,7 +458,7 @@ mod tests {
             ],
         );
         refused(
-            Engine::Sqlite,
+            Dialect::Sqlite,
             reaches,
             &[
                 "select load_extension('x')",
@@ -472,18 +472,18 @@ mod tests {
             "select 'pg_terminate_backend(1)'",
         ] {
             assert_eq!(
-                reaching_call(statement, Engine::Postgres),
+                reaching_call(statement, Dialect::Postgres),
                 None,
                 "{statement}"
             );
         }
     }
 
-    fn blocked(engine: Engine, statements: &[&str]) {
+    fn blocked(dialect: Dialect, statements: &[&str]) {
         for statement in statements {
             assert!(
-                assistant_gate(statement, engine).is_err(),
-                "{engine:?}: {statement:?}"
+                assistant_gate(statement, dialect).is_err(),
+                "{dialect:?}: {statement:?}"
             );
         }
     }
@@ -491,7 +491,7 @@ mod tests {
     #[test]
     fn a_comment_the_server_does_not_see_hides_nothing() {
         blocked(
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 "select 1 --\u{1}'\n , get_lock('a', 0) -- '",
                 "select 1 --\u{7f}'\n , load_file('/etc/passwd') -- '",
@@ -504,7 +504,7 @@ mod tests {
     #[test]
     fn a_skipped_version_comment_ends_where_the_server_ends_it() {
         blocked(
-            Engine::Mysql,
+            Dialect::Mysql,
             &[
                 "select 1 /*!99999 ' */ , get_lock('a', 0) -- '",
                 "select 1 /*!99999 /* */ ' */ , get_lock('a', 0) -- '",
@@ -520,7 +520,7 @@ mod tests {
     #[test]
     fn a_postgres_escape_string_continued_on_the_next_line_hides_nothing() {
         blocked(
-            Engine::Postgres,
+            Dialect::Postgres,
             &[
                 "select '\\', e'a'\n'\\'', '\\', pg_switch_wal() --'",
                 "select '\\', E'a' -- note\n  '\\'', '\\', pg_switch_wal() --'",
@@ -547,7 +547,7 @@ mod tests {
             "pg_stop_making_pinned_objects",
             "http",
         ] {
-            blocked(Engine::Postgres, &[&format!("select {name}('x')")]);
+            blocked(Dialect::Postgres, &[&format!("select {name}('x')")]);
         }
         for name in [
             "keyring_key_remove",
@@ -564,7 +564,7 @@ mod tests {
             "sys_bineval",
             "http_post",
         ] {
-            blocked(Engine::Mysql, &[&format!("select {name}('x')")]);
+            blocked(Dialect::Mysql, &[&format!("select {name}('x')")]);
         }
     }
 
@@ -574,7 +574,7 @@ mod tests {
         let many_gates = "/*!1 */".repeat(14_000);
         let backslashes = format!("select {}", "'\\\\', ".repeat(16_000));
         let brackets = "(delete ".repeat(12_000);
-        for engine in Engine::ALL {
+        for dialect in Dialect::ALL {
             for statement in [
                 format!("select 1 {many_versions}"),
                 format!("select 1 {many_gates}"),
@@ -582,10 +582,10 @@ mod tests {
                 format!("with a as {brackets}"),
             ] {
                 let started = std::time::Instant::now();
-                let _ = assistant_gate(&statement, engine);
+                let _ = assistant_gate(&statement, dialect);
                 assert!(
                     started.elapsed() < std::time::Duration::from_secs(30),
-                    "{engine:?}: {:?} for {}",
+                    "{dialect:?}: {:?} for {}",
                     started.elapsed(),
                     &statement[..40]
                 );

@@ -34,6 +34,7 @@ pub use profile::*;
 pub use result::*;
 pub use safe_run::*;
 pub use settings::*;
+pub use sql::Dialect;
 pub use totals::{Numbers, Totals, totals};
 pub use transaction::*;
 pub use undo::*;

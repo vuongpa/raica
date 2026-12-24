@@ -4,7 +4,7 @@ use super::{
     lex::{Kind, Token, scan},
     split::script_statements,
 };
-use crate::{Engine, KeywordCase};
+use crate::{Dialect, KeywordCase};
 
 const WIDTH: usize = 80;
 const INDENT: &str = "  ";
@@ -32,21 +32,21 @@ const QUERY_HEADS: [&str; 8] = [
 
 pub fn format_sql(
     script: &str,
-    engine: Engine,
+    dialect: Dialect,
     within: Range<usize>,
     case: KeywordCase,
 ) -> Option<String> {
-    let tokens = scan(script, engine);
+    let tokens = scan(script, dialect);
     let newline = if script.contains("\r\n") {
         "\r\n"
     } else {
         "\n"
     };
     let mut edits = Vec::new();
-    for statement in script_statements(script, engine) {
+    for statement in script_statements(script, dialect) {
         let first = tokens.partition_point(|token| token.range.start < statement.start);
         let last = tokens.partition_point(|token| token.range.start < statement.end);
-        let mut layout = Layout::new(script, engine, &tokens[first..last]);
+        let mut layout = Layout::new(script, dialect, &tokens[first..last]);
         layout.arrange();
         layout.render(&within, newline, case, &mut edits);
     }
@@ -58,7 +58,7 @@ pub fn format_sql(
         copied = range.end;
     }
     formatted.push_str(&script[copied..]);
-    same_statements(script, &formatted, engine).then_some(formatted)
+    same_statements(script, &formatted, dialect).then_some(formatted)
 }
 
 pub fn position_after_formatting(before: &str, after: &str, offset: usize) -> usize {
@@ -96,9 +96,9 @@ struct Atom {
     on_new_line: Option<bool>,
 }
 
-fn atoms(script: &str, engine: Engine) -> (Vec<Atom>, Vec<Range<usize>>) {
-    let tokens = scan(script, engine);
-    let statements: Vec<Range<usize>> = script_statements(script, engine)
+fn atoms(script: &str, dialect: Dialect) -> (Vec<Atom>, Vec<Range<usize>>) {
+    let tokens = scan(script, dialect);
+    let statements: Vec<Range<usize>> = script_statements(script, dialect)
         .into_iter()
         .map(|statement| {
             tokens.partition_point(|token| token.range.start < statement.start)
@@ -135,13 +135,13 @@ fn separable(previous: Kind, next: Kind) -> bool {
         || matches!(next, Kind::Semicolon | Kind::Symbol(')' | ','))
 }
 
-fn same_statements(before: &str, after: &str, engine: Engine) -> bool {
-    atoms(before, engine) == atoms(after, engine)
+fn same_statements(before: &str, after: &str, dialect: Dialect) -> bool {
+    atoms(before, dialect) == atoms(after, dialect)
 }
 
 struct Layout<'a> {
     script: &'a str,
-    engine: Engine,
+    dialect: Dialect,
     tokens: &'a [Token],
     words: Vec<String>,
     closes: Vec<usize>,
@@ -150,7 +150,7 @@ struct Layout<'a> {
 }
 
 impl<'a> Layout<'a> {
-    fn new(script: &'a str, engine: Engine, tokens: &'a [Token]) -> Self {
+    fn new(script: &'a str, dialect: Dialect, tokens: &'a [Token]) -> Self {
         let words: Vec<String> = tokens
             .iter()
             .map(|token| match token.kind {
@@ -176,7 +176,7 @@ impl<'a> Layout<'a> {
         let compound = tokens.iter().any(|token| token.kind == Kind::Semicolon);
         Self {
             script,
-            engine,
+            dialect,
             breaks: vec![None; tokens.len()],
             tokens,
             words,
@@ -436,7 +436,8 @@ impl<'a> Layout<'a> {
             .previous(index)
             .is_some_and(|at| self.word_before(at) == "LIMIT");
         listed(RESERVED, word)
-            || (self.engine != Engine::Mysql && listed(RESERVED_OUTSIDE_MYSQL, word))
+            || (self.dialect.rules().reserves_standard_words
+                && listed(RESERVED_OUTSIDE_MYSQL, word))
             || self.previous(index).is_none() && listed(RESERVED_OUTSIDE_MYSQL, word)
             || word == "END" && cases > 0
             || word == "OFFSET" && after_limit
@@ -462,7 +463,7 @@ impl<'a> Layout<'a> {
             let text = self.text(index);
             let was_executable = executable;
             if token.kind == Kind::Comment {
-                if self.engine == Engine::Mysql && text.starts_with("/*!") {
+                if self.dialect.rules().version_comments && text.starts_with("/*!") {
                     executable = true;
                 } else if text == "*/" {
                     executable = false;
@@ -561,12 +562,12 @@ impl<'a> Layout<'a> {
 mod tests {
     use super::*;
 
-    fn formatted(script: &str, engine: Engine) -> String {
-        let once = format_sql(script, engine, 0..script.len(), KeywordCase::Upper)
-            .unwrap_or_else(|| panic!("refused {engine:?}: {script}"));
-        assert!(same_statements(script, &once, engine), "{once}");
+    fn formatted(script: &str, dialect: Dialect) -> String {
+        let once = format_sql(script, dialect, 0..script.len(), KeywordCase::Upper)
+            .unwrap_or_else(|| panic!("refused {dialect:?}: {script}"));
+        assert!(same_statements(script, &once, dialect), "{once}");
         assert_eq!(
-            format_sql(&once, engine, 0..once.len(), KeywordCase::Upper).as_deref(),
+            format_sql(&once, dialect, 0..once.len(), KeywordCase::Upper).as_deref(),
             Some(once.as_str()),
             "a second pass changed the text"
         );
@@ -578,20 +579,23 @@ mod tests {
         assert_eq!(
             formatted(
                 "select a, b,count(*) from t left join u on u.id = t.id where a = 1 and b between 2 and 3 or c group by a order by b desc limit 10",
-                Engine::Postgres
+                Dialect::Postgres
             ),
             "SELECT a, b, count(*)\nFROM t\nLEFT JOIN u ON u.id = t.id\nWHERE a = 1\n  AND b BETWEEN 2 AND 3\n  OR c\nGROUP BY a\nORDER BY b DESC\nLIMIT 10"
         );
         assert_eq!(
-            formatted("update t set a = 1, b = 2 where id = 1", Engine::Mysql),
+            formatted("update t set a = 1, b = 2 where id = 1", Dialect::Mysql),
             "UPDATE t\nSET a = 1, b = 2\nWHERE id = 1"
         );
         assert_eq!(
-            formatted("insert into t (a, b)\n   values (1, 'x')", Engine::Sqlite),
+            formatted("insert into t (a, b)\n   values (1, 'x')", Dialect::Sqlite),
             "INSERT INTO t (a, b)\nVALUES (1, 'x')"
         );
         assert_eq!(
-            formatted("delete from t where a is distinct from b", Engine::Postgres),
+            formatted(
+                "delete from t where a is distinct from b",
+                Dialect::Postgres
+            ),
             "DELETE FROM t\nWHERE a IS DISTINCT FROM b"
         );
     }
@@ -601,28 +605,28 @@ mod tests {
         assert_eq!(
             formatted(
                 "with a as (select 1) delete from t where id in (select * from a)",
-                Engine::Postgres
+                Dialect::Postgres
             ),
             "WITH a AS (\n  SELECT 1\n)\nDELETE FROM t\nWHERE id IN (\n  SELECT *\n  FROM a\n)"
         );
         assert_eq!(
             formatted(
                 "select * from (select id from t where x in (select y from u)) s",
-                Engine::Postgres
+                Dialect::Postgres
             ),
             "SELECT *\nFROM (\n  SELECT id\n  FROM t\n  WHERE x IN (\n    SELECT y\n    FROM u\n  )\n) s"
         );
         assert_eq!(
             formatted(
                 "with a as (select 1), b as (select 2) select * from a, b",
-                Engine::Postgres
+                Dialect::Postgres
             ),
             "WITH a AS (\n  SELECT 1\n),\nb AS (\n  SELECT 2\n)\nSELECT *\nFROM a, b"
         );
         assert_eq!(
             formatted(
                 "select extract(year from d), substring(s from 2) from t",
-                Engine::Postgres
+                Dialect::Postgres
             ),
             "SELECT extract(year FROM d), substring(s FROM 2)\nFROM t"
         );
@@ -632,12 +636,12 @@ mod tests {
     fn breaks_long_lists_one_item_a_line() {
         let long = "select first_long_column_name, second_long_column_name, third_long_column_name, fourth_long_column_name from t";
         assert_eq!(
-            formatted(long, Engine::Postgres),
+            formatted(long, Dialect::Postgres),
             "SELECT\n  first_long_column_name,\n  second_long_column_name,\n  third_long_column_name,\n  fourth_long_column_name\nFROM t"
         );
         let table = "create table t (id int primary key, a_rather_long_name text not null, another_long_name text)";
         assert_eq!(
-            formatted(table, Engine::Postgres),
+            formatted(table, Dialect::Postgres),
             "CREATE TABLE t (\n  id INT PRIMARY KEY,\n  a_rather_long_name text NOT NULL,\n  another_long_name text\n)"
         );
     }
@@ -647,7 +651,7 @@ mod tests {
         assert_eq!(
             formatted(
                 "-- title: a\nselect 1 from t;\n\n\n/* b */\nselect 2 from u   -- c\n\nselect 3",
-                Engine::Postgres
+                Dialect::Postgres
             ),
             "-- title: a\nSELECT 1\nFROM t;\n\n\n/* b */\nSELECT 2\nFROM u   -- c\n\nSELECT 3"
         );
@@ -662,7 +666,7 @@ mod tests {
             (KeywordCase::Keep, "Select a\nFrom t\nWhere x Is Null"),
         ] {
             assert_eq!(
-                format_sql(script, Engine::Postgres, 0..script.len(), case).as_deref(),
+                format_sql(script, Dialect::Postgres, 0..script.len(), case).as_deref(),
                 Some(expected)
             );
         }
@@ -673,7 +677,7 @@ mod tests {
         assert_eq!(
             formatted(
                 "select a, -- first\n b /* second */ from t\n-- third\nwhere x",
-                Engine::Postgres
+                Dialect::Postgres
             ),
             "SELECT\n  a, -- first\n  b /* second */\nFROM t\n-- third\nWHERE x"
         );
@@ -686,20 +690,20 @@ mod tests {
             "SELECT 1 offset FROM t",
             "SELECT db./* c */order FROM db.t",
         ] {
-            assert_eq!(formatted(script, Engine::Mysql).replace('\n', " "), script);
+            assert_eq!(formatted(script, Dialect::Mysql).replace('\n', " "), script);
         }
         assert_eq!(
-            formatted("select t.order, date, x.key from json as t", Engine::Mysql),
+            formatted("select t.order, date, x.key from json as t", Dialect::Mysql),
             "SELECT t.order, date, x.key\nFROM json AS t"
         );
         assert_eq!(
-            formatted("select :limit, @select, `from` from t", Engine::Mysql),
+            formatted("select :limit, @select, `from` from t", Dialect::Mysql),
             "SELECT :limit, @select, `from`\nFROM t"
         );
         assert_eq!(
             formatted(
                 "select case when a then 1 else 2 end from t limit 1 offset 2",
-                Engine::Mysql
+                Dialect::Mysql
             ),
             "SELECT CASE WHEN a THEN 1 ELSE 2 END\nFROM t\nLIMIT 1 OFFSET 2"
         );
@@ -707,34 +711,34 @@ mod tests {
 
     #[test]
     fn leaves_spacing_that_carries_meaning() {
-        for (script, engine) in [
+        for (script, dialect) in [
             (
                 "select 1 from t where a<=b and c!=d or e->>'x'='y'",
-                Engine::Postgres,
+                Dialect::Postgres,
             ),
             (
                 "select a::text,-1,- -1,1.5,1e+5,.5,x'0F',E'\\n',_utf8mb4'a'",
-                Engine::Mysql,
+                Dialect::Mysql,
             ),
             (
                 "select count (*), count(*), if(a,b,c) from t",
-                Engine::Mysql,
+                Dialect::Mysql,
             ),
-            ("select 'a'\n'b'", Engine::Postgres),
-            ("select 1 /*!50100 , 2 */ from t", Engine::Mysql),
+            ("select 'a'\n'b'", Dialect::Postgres),
+            ("select 1 /*!50100 , 2 */ from t", Dialect::Mysql),
             (
                 "select $$ a  ;\n\n b $$, $1, arr[1:2] from t",
-                Engine::Postgres,
+                Dialect::Postgres,
             ),
-            ("select 1--1 from t # c\nwhere a", Engine::Mysql),
+            ("select 1--1 from t # c\nwhere a", Dialect::Mysql),
         ] {
-            formatted(script, engine);
+            formatted(script, dialect);
         }
         assert!(
-            formatted("select count (*), count(*)", Engine::Mysql).contains("count (*), count(*)")
+            formatted("select count (*), count(*)", Dialect::Mysql).contains("count (*), count(*)")
         );
         assert_eq!(
-            formatted("select 'a'\n'b'", Engine::Postgres),
+            formatted("select 'a'\n'b'", Dialect::Postgres),
             "SELECT 'a'\n'b'"
         );
     }
@@ -744,7 +748,7 @@ mod tests {
         let trigger =
             "create trigger t after insert on a begin update b set n = 1; delete from c; end";
         assert_eq!(
-            formatted(trigger, Engine::Sqlite),
+            formatted(trigger, Dialect::Sqlite),
             "CREATE TRIGGER t after INSERT ON a BEGIN UPDATE b SET n = 1; DELETE FROM c; END"
         );
     }
@@ -756,7 +760,7 @@ mod tests {
         assert_eq!(
             format_sql(
                 script,
-                Engine::Postgres,
+                Dialect::Postgres,
                 start..script.len(),
                 KeywordCase::Upper
             )
@@ -765,7 +769,13 @@ mod tests {
         );
         let inside_a_string = "select 'from x where'  from t";
         assert_eq!(
-            format_sql(inside_a_string, Engine::Postgres, 8..20, KeywordCase::Upper).as_deref(),
+            format_sql(
+                inside_a_string,
+                Dialect::Postgres,
+                8..20,
+                KeywordCase::Upper
+            )
+            .as_deref(),
             Some(inside_a_string)
         );
     }
@@ -783,32 +793,35 @@ mod tests {
             ("select 'a b'", "select 'a  b'"),
             ("select - -1", "select --1"),
         ] {
-            assert!(!same_statements(before, after, Engine::Mysql), "{after}");
-            assert!(!same_statements(before, after, Engine::Postgres), "{after}");
+            assert!(!same_statements(before, after, Dialect::Mysql), "{after}");
+            assert!(
+                !same_statements(before, after, Dialect::Postgres),
+                "{after}"
+            );
         }
         assert!(same_statements(
             "select a,b from t where (x)",
             "SELECT a, b\nFROM t\nWHERE ( x )",
-            Engine::Mysql
+            Dialect::Mysql
         ));
     }
 
     #[test]
     fn stays_usable_on_nesting_and_size_far_beyond_hand_written_sql() {
         let deep = format!("select {}1{}", "(".repeat(20_000), ")".repeat(20_000));
-        assert!(format_sql(&deep, Engine::Postgres, 0..deep.len(), KeywordCase::Upper).is_some());
+        assert!(format_sql(&deep, Dialect::Postgres, 0..deep.len(), KeywordCase::Upper).is_some());
         let unions = "select 1 union ".repeat(500) + "select 2";
         assert!(
             format_sql(
                 &unions,
-                Engine::Postgres,
+                Dialect::Postgres,
                 0..unions.len(),
                 KeywordCase::Upper
             )
             .is_some()
         );
         let dump = "insert into t values (1, 'a');\n".repeat(2_000);
-        assert!(format_sql(&dump, Engine::Mysql, 0..dump.len(), KeywordCase::Upper).is_some());
+        assert!(format_sql(&dump, Dialect::Mysql, 0..dump.len(), KeywordCase::Upper).is_some());
     }
 
     #[test]
@@ -838,11 +851,11 @@ mod tests {
         };
         for _ in 0..4000 {
             let script: String = (0..next(30)).map(|_| pieces[next(pieces.len())]).collect();
-            for engine in Engine::ALL {
-                let after = format_sql(&script, engine, 0..script.len(), KeywordCase::Upper)
-                    .unwrap_or_else(|| panic!("refused {engine:?}: {script:?}"));
+            for dialect in Dialect::ALL {
+                let after = format_sql(&script, dialect, 0..script.len(), KeywordCase::Upper)
+                    .unwrap_or_else(|| panic!("refused {dialect:?}: {script:?}"));
                 assert!(
-                    same_statements(&script, &after, engine),
+                    same_statements(&script, &after, dialect),
                     "{script:?} {after:?}"
                 );
             }

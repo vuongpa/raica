@@ -4,7 +4,7 @@ use super::{
     lex::{Kind, tokens},
     risk::{Risk, risk_of},
 };
-use crate::{Cell, Column, ColumnKind, Engine, Error, ErrorAt, ResultSet};
+use crate::{Cell, Column, ColumnKind, Dialect, Error, ErrorAt, ResultSet};
 
 const PG_NAMED: [&str; 16] = [
     "Node Type",
@@ -27,38 +27,38 @@ const PG_NAMED: [&str; 16] = [
 
 const MYSQL_NAMED: [&str; 4] = ["table_name", "access_type", "key", "rows_examined_per_scan"];
 
-fn prefix(engine: Engine) -> &'static str {
-    match engine {
-        Engine::Postgres => "EXPLAIN (FORMAT JSON) ",
-        Engine::Mysql => "EXPLAIN FORMAT=JSON ",
-        Engine::Sqlite => "EXPLAIN QUERY PLAN ",
+fn prefix(dialect: Dialect) -> &'static str {
+    match dialect {
+        Dialect::Postgres => "EXPLAIN (FORMAT JSON) ",
+        Dialect::Mysql => "EXPLAIN FORMAT=JSON ",
+        Dialect::Sqlite => "EXPLAIN QUERY PLAN ",
     }
 }
 
-pub fn explain_of(statement: &str, engine: Engine) -> Option<String> {
-    let word = tokens(statement, engine)
+pub fn explain_of(statement: &str, dialect: Dialect) -> Option<String> {
+    let word = tokens(statement, dialect)
         .into_iter()
         .find(|token| token.kind == Kind::Word)
         .map(|token| statement[token.range].to_ascii_uppercase())?;
     let plannable = matches!(
-        (engine, word.as_str()),
+        (dialect, word.as_str()),
         (_, "SELECT" | "WITH" | "INSERT" | "UPDATE" | "DELETE")
-            | (Engine::Postgres, "MERGE" | "VALUES" | "TABLE")
-            | (Engine::Mysql, "REPLACE" | "TABLE")
-            | (Engine::Sqlite, "REPLACE" | "VALUES")
+            | (Dialect::Postgres, "MERGE" | "VALUES" | "TABLE")
+            | (Dialect::Mysql, "REPLACE" | "TABLE")
+            | (Dialect::Sqlite, "REPLACE" | "VALUES")
     );
-    let explained = format!("{}{statement}", prefix(engine));
-    (plannable && risk_of(&explained, engine) == Risk::Read).then_some(explained)
+    let explained = format!("{}{statement}", prefix(dialect));
+    (plannable && risk_of(&explained, dialect) == Risk::Read).then_some(explained)
 }
 
-pub fn error_in_explained(failure: Error, engine: Engine) -> Error {
+pub fn error_in_explained(failure: Error, dialect: Dialect) -> Error {
     match failure {
         Error::QueryAt {
             message,
             at: ErrorAt::Offset(offset),
         } => Error::QueryAt {
             message,
-            at: ErrorAt::Offset(offset.saturating_sub(prefix(engine).len())),
+            at: ErrorAt::Offset(offset.saturating_sub(prefix(dialect).len())),
         },
         other => other,
     }
@@ -72,22 +72,22 @@ struct Node {
     details: String,
 }
 
-pub fn plan_of(engine: Engine, raw: &ResultSet) -> Option<ResultSet> {
+pub fn plan_of(dialect: Dialect, raw: &ResultSet) -> Option<ResultSet> {
     let mut nodes = Vec::new();
-    match engine {
-        Engine::Sqlite => sqlite(raw, &mut nodes)?,
-        Engine::Postgres => {
+    match dialect {
+        Dialect::Sqlite => sqlite(raw, &mut nodes)?,
+        Dialect::Postgres => {
             for plan in document(raw)?.as_array()? {
                 postgres(plan.get("Plan")?.as_object()?, 0, &mut nodes);
             }
         }
-        Engine::Mysql => {
+        Dialect::Mysql => {
             for (name, value) in document(raw)?.as_object()? {
                 mysql(name, value, 0, &mut nodes);
             }
         }
     }
-    let estimated = engine != Engine::Sqlite;
+    let estimated = dialect.rules().estimates_plans;
     let column = |name: &str, kind| Column {
         name: name.to_string(),
         type_name: String::new(),
@@ -288,10 +288,10 @@ mod tests {
 
     #[test]
     fn explains_only_what_a_planner_takes_and_never_runs_it() {
-        for engine in [Engine::Postgres, Engine::Mysql, Engine::Sqlite] {
-            let explained = explain_of("-- why\ndelete from t", engine).unwrap();
+        for dialect in [Dialect::Postgres, Dialect::Mysql, Dialect::Sqlite] {
+            let explained = explain_of("-- why\ndelete from t", dialect).unwrap();
             assert!(explained.starts_with("EXPLAIN"));
-            assert_eq!(risk_of(&explained, engine), Risk::Read);
+            assert_eq!(risk_of(&explained, dialect), Risk::Read);
             for other in [
                 "drop table t",
                 "commit",
@@ -299,10 +299,10 @@ mod tests {
                 "explain analyze delete from t",
                 "",
             ] {
-                assert_eq!(explain_of(other, engine), None, "{other}");
+                assert_eq!(explain_of(other, dialect), None, "{other}");
             }
         }
-        assert!(explain_of("(select 1) union (select 2)", Engine::Postgres).is_some());
+        assert!(explain_of("(select 1) union (select 2)", Dialect::Postgres).is_some());
     }
 
     #[test]
@@ -311,9 +311,9 @@ mod tests {
             message: "no".into(),
             at: ErrorAt::Offset(offset),
         };
-        let shift = prefix(Engine::Postgres).len();
+        let shift = prefix(Dialect::Postgres).len();
         assert_eq!(
-            error_in_explained(failure(shift + 7), Engine::Postgres),
+            error_in_explained(failure(shift + 7), Dialect::Postgres),
             failure(7)
         );
     }
@@ -325,7 +325,7 @@ mod tests {
             "Plans":[{"Node Type":"Seq Scan","Relation Name":"orders","Alias":"o",
             "Total Cost":20.0,"Plan Rows":10},{"Node Type":"Index Scan","Index Name":"c_pkey",
             "Relation Name":"c","Alias":"c","Output":["c.id","c.name"]}]}}]"#;
-        let plan = plan_of(Engine::Postgres, &raw(&[&[json]])).unwrap();
+        let plan = plan_of(Dialect::Postgres, &raw(&[&[json]])).unwrap();
         assert_eq!(
             column(&plan, 0),
             [
@@ -352,7 +352,7 @@ mod tests {
             "nested_loop":[{"table":{"table_name":"o","access_type":"ALL",
             "rows_examined_per_scan":10,"cost_info":{"prefix_cost":"1.25"}}},
             {"table":{"table_name":"c","access_type":"eq_ref","key":"PRIMARY"}}]}}"#;
-        let plan = plan_of(Engine::Mysql, &raw(&[&[json]])).unwrap();
+        let plan = plan_of(Dialect::Mysql, &raw(&[&[json]])).unwrap();
         assert_eq!(
             column(&plan, 0),
             [
@@ -372,11 +372,11 @@ mod tests {
             &["5", "0", "0", "CORRELATED SUBQUERY 1"],
             &["9", "5", "0", "SEARCH author"],
         ];
-        let plan = plan_of(Engine::Sqlite, &raw(rows)).unwrap();
+        let plan = plan_of(Dialect::Sqlite, &raw(rows)).unwrap();
         assert_eq!(
             column(&plan, 0),
             ["SCAN book", "CORRELATED SUBQUERY 1", "└─ SEARCH author"]
         );
-        assert_eq!(plan_of(Engine::Postgres, &raw(&[&["not json"]])), None);
+        assert_eq!(plan_of(Dialect::Postgres, &raw(&[&["not json"]])), None);
     }
 }

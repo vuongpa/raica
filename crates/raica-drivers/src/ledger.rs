@@ -4,7 +4,7 @@ use std::{
 };
 
 use raica_domain::{
-    CommitMode, Engine, Error, Refusal, Result, SessionState, TransactionState, sql::Effect,
+    CommitMode, Dialect, Error, Refusal, Result, SessionState, TransactionState, sql::Effect,
 };
 
 use crate::link::LinkTransaction;
@@ -119,7 +119,7 @@ impl Ledger {
         }
     }
 
-    pub fn admit(&self, engine: Engine, effect: Effect) -> Result<()> {
+    pub fn admit(&self, dialect: Dialect, effect: Effect) -> Result<()> {
         if let Some(refusal) = self.refusal()
             && effect != Effect::Rollback
         {
@@ -127,7 +127,7 @@ impl Ledger {
         }
         let writes = self.transaction().pending_writes();
         let commits = effect == Effect::ImplicitCommit
-            || (engine == Engine::Mysql && effect == Effect::Begin);
+            || (dialect.rules().implicit_commits && effect == Effect::Begin);
         if commits && writes > 0 && self.is_open() {
             return Err(Error::Refused(Refusal::ImplicitCommit(writes)));
         }
@@ -146,12 +146,18 @@ impl Ledger {
         }
     }
 
-    pub fn record(&self, engine: Engine, effect: Effect, succeeded: bool, status: LinkTransaction) {
+    pub fn record(
+        &self,
+        dialect: Dialect,
+        effect: Effect,
+        succeeded: bool,
+        status: LinkTransaction,
+    ) {
         let previous = self.transaction();
         let writes = previous.pending_writes();
         match status {
             LinkTransaction::Idle => {
-                let ended_on_purpose = (succeeded && engine != Engine::Mysql)
+                let ended_on_purpose = (succeeded && !dialect.rules().implicit_commits)
                     || matches!(
                         effect,
                         Effect::Commit | Effect::Rollback | Effect::ImplicitCommit
@@ -218,8 +224,8 @@ mod tests {
         let ledger = open(CommitMode::Manual, 2);
         ledger.discard();
         assert_eq!(ledger.transaction(), TransactionState::Lost { writes: 2 });
-        assert!(ledger.admit(Engine::Postgres, Effect::Read).is_err());
-        assert!(ledger.admit(Engine::Postgres, Effect::Rollback).is_ok());
+        assert!(ledger.admit(Dialect::Postgres, Effect::Read).is_err());
+        assert!(ledger.admit(Dialect::Postgres, Effect::Rollback).is_ok());
 
         let ledger = open(CommitMode::Auto, 0);
         ledger.discard();
@@ -234,7 +240,7 @@ mod tests {
     fn a_failed_statement_that_ends_the_transaction_loses_the_work() {
         let ledger = open(CommitMode::Manual, 1);
         ledger.record(
-            Engine::Postgres,
+            Dialect::Postgres,
             Effect::Write,
             false,
             LinkTransaction::Idle,
@@ -243,7 +249,7 @@ mod tests {
 
         let ledger = open(CommitMode::Manual, 1);
         ledger.record(
-            Engine::Postgres,
+            Dialect::Postgres,
             Effect::Commit,
             false,
             LinkTransaction::Idle,
@@ -254,11 +260,11 @@ mod tests {
     #[test]
     fn a_mysql_statement_that_was_not_asked_to_end_the_transaction_loses_the_work() {
         let ledger = open(CommitMode::Manual, 1);
-        ledger.record(Engine::Mysql, Effect::Write, true, LinkTransaction::Idle);
+        ledger.record(Dialect::Mysql, Effect::Write, true, LinkTransaction::Idle);
         assert_eq!(ledger.transaction(), TransactionState::Lost { writes: 1 });
 
         let ledger = open(CommitMode::Manual, 1);
-        ledger.record(Engine::Sqlite, Effect::Read, true, LinkTransaction::Idle);
+        ledger.record(Dialect::Sqlite, Effect::Read, true, LinkTransaction::Idle);
         assert_eq!(ledger.transaction(), TransactionState::Idle);
     }
 
@@ -266,7 +272,7 @@ mod tests {
     fn only_successful_writes_are_counted() {
         let ledger = open(CommitMode::Manual, 0);
         let record =
-            |effect, succeeded, status| ledger.record(Engine::Postgres, effect, succeeded, status);
+            |effect, succeeded, status| ledger.record(Dialect::Postgres, effect, succeeded, status);
         record(Effect::Read, true, LinkTransaction::Active);
         record(Effect::Write, true, LinkTransaction::Active);
         record(Effect::Write, false, LinkTransaction::Active);
@@ -280,10 +286,10 @@ mod tests {
         let ledger = open(CommitMode::Manual, 1);
         for effect in [Effect::ImplicitCommit, Effect::Begin] {
             assert_eq!(
-                ledger.admit(Engine::Mysql, effect),
+                ledger.admit(Dialect::Mysql, effect),
                 Err(Error::Refused(Refusal::ImplicitCommit(1)))
             );
         }
-        assert!(ledger.admit(Engine::Postgres, Effect::Begin).is_ok());
+        assert!(ledger.admit(Dialect::Postgres, Effect::Begin).is_ok());
     }
 }

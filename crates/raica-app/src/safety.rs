@@ -32,7 +32,7 @@ pub fn review(
     let mut found = Vec::new();
     let mut cut_before = None;
     for segment in segments {
-        let risk = risk_of(&segment.text, engine);
+        let risk = risk_of(&segment.text, engine.dialect());
         let cut = segment.cut_before.as_ref().filter(|_| risk != Risk::Read);
         let confirmed = match how {
             How::Direct => environment.policy().confirms(risk),
@@ -40,7 +40,7 @@ pub fn review(
             How::Irreversible => risk != Risk::Read,
         };
         if confirmed || cut.is_some() {
-            found.extend(hazards(&segment.text, engine));
+            found.extend(hazards(&segment.text, engine.dialect()));
             flagged.push(segment.text.clone());
             cut_before = cut_before.or_else(|| cut.cloned());
         }

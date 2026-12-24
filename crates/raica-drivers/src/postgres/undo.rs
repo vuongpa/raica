@@ -1,5 +1,5 @@
 use raica_domain::{
-    Engine, NoUndo, TableRef, UndoColumn, UndoTable, ValueForm,
+    Dialect, NoUndo, TableRef, UndoColumn, UndoTable, ValueForm,
     sql::{WriteTarget, quote_identifier},
 };
 use tokio_postgres::{Client, Error, SimpleQueryMessage, types::ToSql};
@@ -78,9 +78,9 @@ const SERVER: &str = "SELECT (SELECT system_identifier::text FROM pg_control_sys
     (SELECT oid::int8::text FROM pg_database WHERE datname = current_database())";
 
 fn name_of(target: &WriteTarget) -> String {
-    let name = quote_identifier(Engine::Postgres, &target.name);
+    let name = quote_identifier(Dialect::Postgres, &target.name);
     match &target.schema {
-        Some(schema) => format!("{}.{name}", quote_identifier(Engine::Postgres, schema)),
+        Some(schema) => format!("{}.{name}", quote_identifier(Dialect::Postgres, schema)),
         None => name,
     }
 }
@@ -183,7 +183,7 @@ pub(super) async fn texts(client: &Client, sql: &str) -> Result<Vec<Vec<Option<S
 pub(super) fn literals(row: Vec<Option<String>>, columns: &[UndoColumn]) -> Vec<String> {
     row.into_iter()
         .zip(columns)
-        .map(|(value, column)| literal(Engine::Postgres, &column.form, value))
+        .map(|(value, column)| literal(Dialect::Postgres, &column.form, value))
         .collect()
 }
 

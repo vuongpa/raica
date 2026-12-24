@@ -3,6 +3,8 @@ use std::{fmt, net::IpAddr};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::sql::Dialect;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Engine {
@@ -20,6 +22,14 @@ impl Engine {
             Engine::Postgres => "PostgreSQL",
             Engine::Mysql => "MySQL",
             Engine::Sqlite => "SQLite",
+        }
+    }
+
+    pub fn dialect(self) -> Dialect {
+        match self {
+            Engine::Postgres => Dialect::Postgres,
+            Engine::Mysql => Dialect::Mysql,
+            Engine::Sqlite => Dialect::Sqlite,
         }
     }
 

@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use super::lex::{Kind, Token, tokens};
-use crate::{Engine, NoUndo, Reversed};
+use crate::{Dialect, NoUndo, Reversed};
 
 const PURE: &[&str] = &[
     "ABS",
@@ -96,7 +96,7 @@ pub struct SimpleWrite {
 
 struct Parser<'a> {
     source: &'a str,
-    engine: Engine,
+    dialect: Dialect,
     tokens: Vec<Token>,
     next: usize,
 }
@@ -134,7 +134,7 @@ impl<'a> Parser<'a> {
         let text = self.text(self.next)?;
         let name = match self.kind(self.next)? {
             Kind::Word if text.starts_with(|c: char| c.is_ascii_digit()) => return None,
-            Kind::Word if self.engine == Engine::Postgres => text.to_ascii_lowercase(),
+            Kind::Word if self.dialect.rules().lowercases_names => text.to_ascii_lowercase(),
             Kind::Word => text.to_string(),
             Kind::Quoted => self.unquoted(text)?,
             _ => return None,
@@ -144,10 +144,10 @@ impl<'a> Parser<'a> {
     }
 
     fn unquoted(&self, text: &str) -> Option<String> {
-        let close = match (self.engine, text.chars().next()?) {
-            (Engine::Postgres | Engine::Sqlite, '"') => "\"",
-            (Engine::Mysql | Engine::Sqlite, '`') => "`",
-            (Engine::Sqlite, '[') => "]",
+        let close = match (self.dialect, text.chars().next()?) {
+            (Dialect::Postgres | Dialect::Sqlite, '"') => "\"",
+            (Dialect::Mysql | Dialect::Sqlite, '`') => "`",
+            (Dialect::Sqlite, '[') => "]",
             _ => return None,
         };
         let inner = text.get(1..)?.strip_suffix(close)?;
@@ -207,7 +207,7 @@ impl<'a> Parser<'a> {
                 continue;
             };
             let upper = text.to_ascii_uppercase();
-            if self.engine == Engine::Mysql
+            if self.dialect.rules().assigns_in_expressions
                 && (text == "@" || text == ":" && self.is(index + 1, "="))
             {
                 return Err(NoUndo::Statement);
@@ -230,8 +230,8 @@ impl<'a> Parser<'a> {
                         continue;
                     }
                     let qualified = index >= 1 && self.is(index - 1, ".");
-                    let cast =
-                        self.engine != Engine::Sqlite && matches!(upper.as_str(), "DATE" | "TIME");
+                    let cast = self.dialect.rules().type_named_casts
+                        && matches!(upper.as_str(), "DATE" | "TIME");
                     let known = cast
                         || PURE.contains(&upper.as_str())
                         || CLOCK.contains(&upper.as_str()) && clock(&upper);
@@ -279,10 +279,11 @@ impl<'a> Parser<'a> {
         }
         let condition = if self.eat("WHERE") {
             let condition = self.expression(&[])?;
-            let engine = self.engine;
+            let dialect = self.dialect;
             self.vouch(condition.clone(), |name| {
                 reversed == Reversed::Delete
-                    || engine == Engine::Postgres && FIXED_IN_A_POSTGRES_TRANSACTION.contains(&name)
+                    || dialect.rules().fixed_clock
+                        && FIXED_IN_A_POSTGRES_TRANSACTION.contains(&name)
             })?;
             Some(self.slice(&condition))
         } else {
@@ -301,21 +302,22 @@ impl<'a> Parser<'a> {
     }
 }
 
-pub fn simple_write(statement: &str, engine: Engine) -> Result<SimpleWrite, NoUndo> {
-    if engine == Engine::Mysql && (statement.contains("/*!") || statement.contains("/*M!")) {
+pub fn simple_write(statement: &str, dialect: Dialect) -> Result<SimpleWrite, NoUndo> {
+    if dialect.rules().version_comments && (statement.contains("/*!") || statement.contains("/*M!"))
+    {
         return Err(NoUndo::Statement);
     }
     Parser {
         source: statement,
-        engine,
-        tokens: tokens(statement, engine),
+        dialect,
+        tokens: tokens(statement, dialect),
         next: 0,
     }
     .write()
 }
 
 pub fn replaces_on_conflict(definition: &str) -> bool {
-    let tokens = tokens(definition, Engine::Sqlite);
+    let tokens = tokens(definition, Dialect::Sqlite);
     let words: Vec<&str> = tokens
         .iter()
         .map(|token| &definition[token.range.clone()])
@@ -332,8 +334,8 @@ pub fn replaces_on_conflict(definition: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn parsed(statement: &str, engine: Engine) -> SimpleWrite {
-        simple_write(statement, engine).unwrap_or_else(|refused| panic!("{statement}: {refused}"))
+    fn parsed(statement: &str, dialect: Dialect) -> SimpleWrite {
+        simple_write(statement, dialect).unwrap_or_else(|refused| panic!("{statement}: {refused}"))
     }
 
     #[test]
@@ -341,7 +343,7 @@ mod tests {
         let write = parsed(
             "UPDATE Shop.\"Order\"\"s\" SET Total = total * 2, note = 'a from b; select', \
              seen = now() WHERE id IN (1, 2) AND lower(name) = 'x' -- why\n;",
-            Engine::Postgres,
+            Dialect::Postgres,
         );
         assert_eq!(write.reversed, Reversed::Update);
         assert_eq!(
@@ -356,24 +358,27 @@ mod tests {
             write.condition.as_deref(),
             Some("id IN (1, 2) AND lower(name) = 'x'")
         );
-        let write = parsed("delete from `a``b` where x = 1", Engine::Mysql);
+        let write = parsed("delete from `a``b` where x = 1", Dialect::Mysql);
         assert_eq!(write.target.name, "a`b");
-        assert_eq!(parsed("delete from [My T]", Engine::Sqlite).condition, None);
+        assert_eq!(
+            parsed("delete from [My T]", Dialect::Sqlite).condition,
+            None
+        );
         parsed(
             "delete from t where at < now() - interval 1 day",
-            Engine::Mysql,
+            Dialect::Mysql,
         );
         parsed(
             "update t set a = 1 where at < now() - interval '1 day' and b::numeric(8,2) > 1",
-            Engine::Postgres,
+            Dialect::Postgres,
         );
         parsed(
             "update t set a = 1 where date(at) = '2024-01-01'",
-            Engine::Mysql,
+            Dialect::Mysql,
         );
         parsed(
             "update t set a = cast(b as decimal(8,2)) where c is distinct_x",
-            Engine::Sqlite,
+            Dialect::Sqlite,
         );
     }
 
@@ -397,8 +402,8 @@ mod tests {
             "delete t from t join u on true",
             "truncate t",
         ] {
-            for engine in [Engine::Postgres, Engine::Mysql] {
-                let refused = simple_write(text, engine);
+            for dialect in [Dialect::Postgres, Dialect::Mysql] {
+                let refused = simple_write(text, dialect);
                 assert!(refused.is_err(), "{text}: {refused:?}");
             }
         }
@@ -408,36 +413,36 @@ mod tests {
             "delete from t where exists (select 1)",
         ] {
             assert_eq!(
-                simple_write(text, Engine::Postgres),
+                simple_write(text, Dialect::Postgres),
                 Err(NoUndo::Subquery),
                 "{text}"
             );
         }
-        for (text, engine) in [
-            ("delete from t where f(id)", Engine::Postgres),
+        for (text, dialect) in [
+            ("delete from t where f(id)", Dialect::Postgres),
             (
                 "delete from t where public.lower(a) = 'x'",
-                Engine::Postgres,
+                Dialect::Postgres,
             ),
-            ("delete from t where \"lower\"(a) = 'x'", Engine::Postgres),
-            ("update t set a = nextval('s')", Engine::Postgres),
-            ("update t set a = 1 where random() < 0.5", Engine::Postgres),
+            ("delete from t where \"lower\"(a) = 'x'", Dialect::Postgres),
+            ("update t set a = nextval('s')", Dialect::Postgres),
+            ("update t set a = 1 where random() < 0.5", Dialect::Postgres),
             (
                 "update t set a = 1 where at < clock_timestamp()",
-                Engine::Postgres,
+                Dialect::Postgres,
             ),
-            ("update t set a = 1 where at < now()", Engine::Mysql),
+            ("update t set a = 1 where at < now()", Dialect::Mysql),
             (
                 "update t set a = 1 where at < current_timestamp",
-                Engine::Mysql,
+                Dialect::Mysql,
             ),
             (
                 "update t set a = 1 where at < datetime('now')",
-                Engine::Sqlite,
+                Dialect::Sqlite,
             ),
-            ("update t set a = 1 where rand() < 0.5", Engine::Mysql),
+            ("update t set a = 1 where rand() < 0.5", Dialect::Mysql),
         ] {
-            let refused = simple_write(text, engine);
+            let refused = simple_write(text, dialect);
             assert!(
                 matches!(refused, Err(NoUndo::Function(_))),
                 "{text}: {refused:?}"
@@ -449,7 +454,7 @@ mod tests {
             "delete from \"t\"",
         ] {
             assert_eq!(
-                simple_write(text, Engine::Mysql),
+                simple_write(text, Dialect::Mysql),
                 Err(statement.clone()),
                 "{text}"
             );

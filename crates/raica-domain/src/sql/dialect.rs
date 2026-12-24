@@ -1,18 +1,145 @@
-use crate::{Cell, ColumnValues, Engine, PageRequest, RowChange, Sort, TableRef};
+use crate::{Cell, ColumnValues, PageRequest, RowChange, Sort, TableRef};
 
-pub fn quote_identifier(engine: Engine, identifier: &str) -> String {
-    match engine {
-        Engine::Mysql => format!("`{}`", identifier.replace('`', "``")),
-        Engine::Postgres | Engine::Sqlite => format!("\"{}\"", identifier.replace('"', "\"\"")),
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dialect {
+    Postgres,
+    Mysql,
+    Sqlite,
+}
+
+pub struct Rules {
+    pub backslash_escapes: bool,
+    pub version_comments: bool,
+    pub double_quoted_strings: bool,
+    pub backtick_names: bool,
+    pub bracket_names: bool,
+    pub dollar_quotes: bool,
+    pub escape_strings: bool,
+    pub nested_comments: bool,
+    pub unicode_names: bool,
+    pub begin_bodies: bool,
+    pub rule_action_lists: bool,
+    pub reserves_standard_words: bool,
+    pub lowercases_names: bool,
+    pub ignores_name_case: bool,
+    pub type_named_casts: bool,
+    pub fixed_clock: bool,
+    pub assigns_in_expressions: bool,
+    pub writes_files: bool,
+    pub next_value_writes: bool,
+    pub implicit_commits: bool,
+    pub reset_reaches_server: bool,
+    pub counts_by_statement: bool,
+    pub wrapper_statements: bool,
+    pub estimates_plans: bool,
+}
+
+const POSTGRES: Rules = Rules {
+    backslash_escapes: false,
+    version_comments: false,
+    double_quoted_strings: false,
+    backtick_names: false,
+    bracket_names: false,
+    dollar_quotes: true,
+    escape_strings: true,
+    nested_comments: true,
+    unicode_names: true,
+    begin_bodies: false,
+    rule_action_lists: true,
+    reserves_standard_words: true,
+    lowercases_names: true,
+    ignores_name_case: false,
+    type_named_casts: true,
+    fixed_clock: true,
+    assigns_in_expressions: false,
+    writes_files: false,
+    next_value_writes: false,
+    implicit_commits: false,
+    reset_reaches_server: false,
+    counts_by_statement: false,
+    wrapper_statements: false,
+    estimates_plans: true,
+};
+
+const MYSQL: Rules = Rules {
+    backslash_escapes: true,
+    version_comments: true,
+    double_quoted_strings: true,
+    backtick_names: true,
+    bracket_names: false,
+    dollar_quotes: false,
+    escape_strings: false,
+    nested_comments: false,
+    unicode_names: false,
+    begin_bodies: true,
+    rule_action_lists: false,
+    reserves_standard_words: false,
+    lowercases_names: false,
+    ignores_name_case: true,
+    type_named_casts: true,
+    fixed_clock: false,
+    assigns_in_expressions: true,
+    writes_files: true,
+    next_value_writes: true,
+    implicit_commits: true,
+    reset_reaches_server: true,
+    counts_by_statement: true,
+    wrapper_statements: true,
+    estimates_plans: true,
+};
+
+const SQLITE: Rules = Rules {
+    backslash_escapes: false,
+    version_comments: false,
+    double_quoted_strings: false,
+    backtick_names: true,
+    bracket_names: true,
+    dollar_quotes: false,
+    escape_strings: false,
+    nested_comments: false,
+    unicode_names: false,
+    begin_bodies: true,
+    rule_action_lists: false,
+    reserves_standard_words: true,
+    lowercases_names: false,
+    ignores_name_case: true,
+    type_named_casts: false,
+    fixed_clock: false,
+    assigns_in_expressions: false,
+    writes_files: false,
+    next_value_writes: false,
+    implicit_commits: false,
+    reset_reaches_server: false,
+    counts_by_statement: false,
+    wrapper_statements: false,
+    estimates_plans: false,
+};
+
+impl Dialect {
+    pub const ALL: [Dialect; 3] = [Dialect::Postgres, Dialect::Mysql, Dialect::Sqlite];
+
+    pub const fn rules(self) -> &'static Rules {
+        match self {
+            Dialect::Postgres => &POSTGRES,
+            Dialect::Mysql => &MYSQL,
+            Dialect::Sqlite => &SQLITE,
+        }
     }
 }
 
-pub fn qualified_name(engine: Engine, table: &TableRef) -> String {
-    let name = quote_identifier(engine, &table.name);
+pub fn quote_identifier(dialect: Dialect, identifier: &str) -> String {
+    match dialect {
+        Dialect::Mysql => format!("`{}`", identifier.replace('`', "``")),
+        Dialect::Postgres | Dialect::Sqlite => format!("\"{}\"", identifier.replace('"', "\"\"")),
+    }
+}
+
+pub fn qualified_name(dialect: Dialect, table: &TableRef) -> String {
+    let name = quote_identifier(dialect, &table.name);
     if table.schema.is_empty() {
         name
     } else {
-        format!("{}.{name}", quote_identifier(engine, &table.schema))
+        format!("{}.{name}", quote_identifier(dialect, &table.schema))
     }
 }
 
@@ -29,10 +156,10 @@ pub fn stable_order(requested: &[Sort], key: &[&str]) -> Vec<Sort> {
     order
 }
 
-fn selection(engine: Engine, columns: &str, request: &PageRequest) -> String {
+fn selection(dialect: Dialect, columns: &str, request: &PageRequest) -> String {
     let mut query = format!(
         "SELECT {columns} FROM {}",
-        qualified_name(engine, &request.table)
+        qualified_name(dialect, &request.table)
     );
     if let Some(filter) = request.filter.as_deref().and_then(condition) {
         query.push_str(&format!("\nWHERE ({filter}\n)"));
@@ -40,11 +167,11 @@ fn selection(engine: Engine, columns: &str, request: &PageRequest) -> String {
     query
 }
 
-pub fn count_query(engine: Engine, request: &PageRequest) -> String {
-    selection(engine, "COUNT(*)", request)
+pub fn count_query(dialect: Dialect, request: &PageRequest) -> String {
+    selection(dialect, "COUNT(*)", request)
 }
 
-pub(super) fn order_clause(engine: Engine, sort: &[Sort]) -> String {
+pub(super) fn order_clause(dialect: Dialect, sort: &[Sort]) -> String {
     if sort.is_empty() {
         return String::new();
     }
@@ -52,20 +179,20 @@ pub(super) fn order_clause(engine: Engine, sort: &[Sort]) -> String {
         .iter()
         .map(|sort| {
             let direction = if sort.descending { "DESC" } else { "ASC" };
-            format!("{} {direction}", quote_identifier(engine, &sort.column))
+            format!("{} {direction}", quote_identifier(dialect, &sort.column))
         })
         .collect();
     format!("\nORDER BY {}", order.join(", "))
 }
 
-pub fn full_query(engine: Engine, request: &PageRequest) -> String {
-    let mut query = selection(engine, "*", request);
-    query.push_str(&order_clause(engine, &request.sort));
+pub fn full_query(dialect: Dialect, request: &PageRequest) -> String {
+    let mut query = selection(dialect, "*", request);
+    query.push_str(&order_clause(dialect, &request.sort));
     query
 }
 
-pub fn page_query(engine: Engine, request: &PageRequest) -> String {
-    let mut query = full_query(engine, request);
+pub fn page_query(dialect: Dialect, request: &PageRequest) -> String {
+    let mut query = full_query(dialect, request);
     query.push_str(&format!(
         "\nLIMIT {} OFFSET {}",
         request.limit, request.offset
@@ -87,61 +214,61 @@ pub(super) fn condition(filter: &str) -> Option<&str> {
     (!filter.is_empty()).then_some(filter)
 }
 
-pub fn change_statement(engine: Engine, table: &TableRef, change: &RowChange) -> String {
-    let target = qualified_name(engine, table);
+pub fn change_statement(dialect: Dialect, table: &TableRef, change: &RowChange) -> String {
+    let target = qualified_name(dialect, table);
     match change {
         RowChange::Update { key, values } => format!(
             "UPDATE {target} SET {} WHERE {}",
-            assignments(engine, values),
-            key_condition(engine, key)
+            assignments(dialect, values),
+            key_condition(dialect, key)
         ),
-        RowChange::Insert { values } => insert(engine, &target, values),
+        RowChange::Insert { values } => insert(dialect, &target, values),
         RowChange::Delete { key } => {
-            format!("DELETE FROM {target} WHERE {}", key_condition(engine, key))
+            format!("DELETE FROM {target} WHERE {}", key_condition(dialect, key))
         }
     }
 }
 
-fn assignments(engine: Engine, values: &ColumnValues) -> String {
+fn assignments(dialect: Dialect, values: &ColumnValues) -> String {
     values
         .iter()
         .map(|(column, cell)| {
             format!(
                 "{} = {}",
-                quote_identifier(engine, column),
-                literal(engine, cell)
+                quote_identifier(dialect, column),
+                literal(dialect, cell)
             )
         })
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-pub fn key_condition(engine: Engine, key: &ColumnValues) -> String {
+pub fn key_condition(dialect: Dialect, key: &ColumnValues) -> String {
     if key.is_empty() {
         return "1 = 0".to_string();
     }
     key.iter()
         .map(|(column, cell)| {
-            let column = quote_identifier(engine, column);
+            let column = quote_identifier(dialect, column);
             match cell {
                 Cell::Null => format!("{column} IS NULL"),
-                cell => format!("{column} = {}", literal(engine, cell)),
+                cell => format!("{column} = {}", literal(dialect, cell)),
             }
         })
         .collect::<Vec<_>>()
         .join(" AND ")
 }
 
-fn insert(engine: Engine, target: &str, values: &ColumnValues) -> String {
+fn insert(dialect: Dialect, target: &str, values: &ColumnValues) -> String {
     if values.is_empty() {
-        return match engine {
-            Engine::Mysql => format!("INSERT INTO {target} () VALUES ()"),
-            Engine::Postgres | Engine::Sqlite => format!("INSERT INTO {target} DEFAULT VALUES"),
+        return match dialect {
+            Dialect::Mysql => format!("INSERT INTO {target} () VALUES ()"),
+            Dialect::Postgres | Dialect::Sqlite => format!("INSERT INTO {target} DEFAULT VALUES"),
         };
     }
     let (columns, cells): (Vec<_>, Vec<_>) = values
         .iter()
-        .map(|(column, cell)| (quote_identifier(engine, column), literal(engine, cell)))
+        .map(|(column, cell)| (quote_identifier(dialect, column), literal(dialect, cell)))
         .unzip();
     format!(
         "INSERT INTO {target} ({}) VALUES ({})",
@@ -150,35 +277,35 @@ fn insert(engine: Engine, target: &str, values: &ColumnValues) -> String {
     )
 }
 
-pub(super) fn literal(engine: Engine, cell: &Cell) -> String {
+pub(super) fn literal(dialect: Dialect, cell: &Cell) -> String {
     match cell {
         Cell::Null => "NULL".to_string(),
         Cell::Binary(_) => "raica_binary_value_is_not_editable".to_string(),
-        Cell::Text(value) => text_literal(engine, value),
+        Cell::Text(value) => text_literal(dialect, value),
     }
 }
 
-pub fn insert_head(engine: Engine, table: &TableRef, columns: &[&str]) -> String {
+pub fn insert_head(dialect: Dialect, table: &TableRef, columns: &[&str]) -> String {
     let columns = columns
         .iter()
-        .map(|column| quote_identifier(engine, column))
+        .map(|column| quote_identifier(dialect, column))
         .collect::<Vec<_>>()
         .join(", ");
-    let verb = match engine {
-        Engine::Sqlite => "INSERT OR ABORT",
-        Engine::Postgres | Engine::Mysql => "INSERT",
+    let verb = match dialect {
+        Dialect::Sqlite => "INSERT OR ABORT",
+        Dialect::Postgres | Dialect::Mysql => "INSERT",
     };
-    format!("{verb} INTO {} ({columns})", qualified_name(engine, table))
+    format!("{verb} INTO {} ({columns})", qualified_name(dialect, table))
 }
 
 pub fn insert_rows<'a>(
-    engine: Engine,
+    dialect: Dialect,
     head: &str,
     rows: impl Iterator<Item = &'a [Cell]>,
 ) -> String {
     let rows = rows
         .map(|cells| {
-            let values: Vec<String> = cells.iter().map(|cell| literal(engine, cell)).collect();
+            let values: Vec<String> = cells.iter().map(|cell| literal(dialect, cell)).collect();
             format!("({})", values.join(", "))
         })
         .collect::<Vec<_>>()
@@ -186,13 +313,13 @@ pub fn insert_rows<'a>(
     format!("{head} VALUES\n{rows}")
 }
 
-pub fn text_literal(engine: Engine, value: &str) -> String {
+pub fn text_literal(dialect: Dialect, value: &str) -> String {
     let quoted = value.replace('\'', "''");
-    match engine {
-        Engine::Postgres if value.contains('\\') => {
+    match dialect {
+        Dialect::Postgres if value.contains('\\') => {
             format!("E'{}'", quoted.replace('\\', "\\\\"))
         }
-        Engine::Mysql => {
+        Dialect::Mysql => {
             let escaped = value
                 .replace('\\', "\\\\")
                 .replace('\'', "''")
@@ -200,11 +327,11 @@ pub fn text_literal(engine: Engine, value: &str) -> String {
                 .replace('\u{1a}', "\\Z");
             format!("'{escaped}'")
         }
-        Engine::Sqlite if value.contains('\0') => {
+        Dialect::Sqlite if value.contains('\0') => {
             let hex: String = value.bytes().map(|byte| format!("{byte:02x}")).collect();
             format!("CAST(x'{hex}' AS TEXT)")
         }
-        Engine::Postgres | Engine::Sqlite => format!("'{quoted}'"),
+        Dialect::Postgres | Dialect::Sqlite => format!("'{quoted}'"),
     }
 }
 
@@ -221,10 +348,10 @@ mod tests {
 
     #[test]
     fn quotes_identifiers() {
-        assert_eq!(quote_identifier(Engine::Postgres, "a\"b"), "\"a\"\"b\"");
-        assert_eq!(quote_identifier(Engine::Mysql, "a`b"), "`a``b`");
+        assert_eq!(quote_identifier(Dialect::Postgres, "a\"b"), "\"a\"\"b\"");
+        assert_eq!(quote_identifier(Dialect::Mysql, "a`b"), "`a``b`");
         assert_eq!(
-            qualified_name(Engine::Sqlite, &table()),
+            qualified_name(Dialect::Sqlite, &table()),
             "\"public\".\"user\""
         );
     }
@@ -248,11 +375,11 @@ mod tests {
             limit: 10,
         };
         assert_eq!(
-            page_query(Engine::Postgres, &request),
+            page_query(Dialect::Postgres, &request),
             "SELECT * FROM \"public\".\"user\"\nWHERE (id > 1 -- note\n)\nORDER BY \"id\" DESC, \"name\" ASC\nLIMIT 10 OFFSET 20"
         );
         assert_eq!(
-            count_query(Engine::Postgres, &request),
+            count_query(Dialect::Postgres, &request),
             "SELECT COUNT(*) FROM \"public\".\"user\"\nWHERE (id > 1 -- note\n)"
         );
         let plain = PageRequest {
@@ -261,7 +388,7 @@ mod tests {
             ..request
         };
         assert_eq!(
-            page_query(Engine::Mysql, &plain),
+            page_query(Dialect::Mysql, &plain),
             "SELECT * FROM `public`.`user`\nLIMIT 10 OFFSET 20"
         );
     }
@@ -288,22 +415,22 @@ mod tests {
     fn escapes_literals() {
         let hostile = Cell::text("a'; DROP TABLE t; --\\");
         assert_eq!(
-            literal(Engine::Postgres, &hostile),
+            literal(Dialect::Postgres, &hostile),
             "E'a''; DROP TABLE t; --\\\\'"
         );
         assert_eq!(
-            literal(Engine::Mysql, &hostile),
+            literal(Dialect::Mysql, &hostile),
             "'a''; DROP TABLE t; --\\\\'"
         );
         assert_eq!(
-            literal(Engine::Sqlite, &hostile),
+            literal(Dialect::Sqlite, &hostile),
             "'a''; DROP TABLE t; --\\'"
         );
         assert_eq!(
-            literal(Engine::Sqlite, &Cell::text("a\0")),
+            literal(Dialect::Sqlite, &Cell::text("a\0")),
             "CAST(x'6100' AS TEXT)"
         );
-        assert_eq!(literal(Engine::Postgres, &Cell::Null), "NULL");
+        assert_eq!(literal(Dialect::Postgres, &Cell::Null), "NULL");
     }
 
     #[test]
@@ -317,12 +444,12 @@ mod tests {
             values: vec![("name".to_string(), Cell::Null)],
         };
         assert_eq!(
-            change_statement(Engine::Postgres, &table(), &update),
+            change_statement(Dialect::Postgres, &table(), &update),
             "UPDATE \"public\".\"user\" SET \"name\" = NULL WHERE \"id\" = '1' AND \"b\" IS NULL"
         );
         assert_eq!(
             change_statement(
-                Engine::Mysql,
+                Dialect::Mysql,
                 &table(),
                 &RowChange::Delete { key: Vec::new() }
             ),
@@ -330,12 +457,12 @@ mod tests {
         );
         let empty = RowChange::Insert { values: Vec::new() };
         assert_eq!(
-            change_statement(Engine::Sqlite, &table(), &empty),
+            change_statement(Dialect::Sqlite, &table(), &empty),
             "INSERT INTO \"public\".\"user\" DEFAULT VALUES"
         );
         let insert = RowChange::Insert { values: key };
         assert_eq!(
-            change_statement(Engine::Mysql, &table(), &insert),
+            change_statement(Dialect::Mysql, &table(), &insert),
             "INSERT INTO `public`.`user` (`id`, `b`) VALUES ('1', NULL)"
         );
     }

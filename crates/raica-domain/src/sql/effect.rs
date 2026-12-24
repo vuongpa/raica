@@ -4,7 +4,7 @@ use super::{
     split::statements,
     wrapped::{Shell, unwrap},
 };
-use crate::Engine;
+use crate::Dialect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
@@ -48,13 +48,13 @@ fn mysql_commits(head: &str, second: Option<&str>, third: Option<&str>) -> bool 
     }
 }
 
-pub fn effect_of(statement: &str, engine: Engine) -> Effect {
-    let found: Vec<Effect> = readings(statement, engine)
+pub fn effect_of(statement: &str, dialect: Dialect) -> Effect {
+    let found: Vec<Effect> = readings(statement, dialect)
         .iter()
         .map(|reading| {
-            let each: Vec<Effect> = statements(reading, engine)
+            let each: Vec<Effect> = statements(reading, dialect)
                 .into_iter()
-                .map(|range| read_as(&reading[range], engine))
+                .map(|range| read_as(&reading[range], dialect))
                 .collect();
             agreed(&each)
         })
@@ -77,14 +77,14 @@ fn agreed(found: &[Effect]) -> Effect {
     }
 }
 
-pub(super) fn read_as(statement: &str, engine: Engine) -> Effect {
-    let wrapped = unwrap(statement, engine);
+pub(super) fn read_as(statement: &str, dialect: Dialect) -> Effect {
+    let wrapped = unwrap(statement, dialect);
     if wrapped.has(Shell::Block) {
         return Effect::Begin;
     }
-    let effect = read_bare(wrapped.inner, engine);
+    let effect = read_bare(wrapped.inner, dialect);
     let writes_around = wrapped.shells.iter().any(|(shell, prefix)| {
-        *shell == Shell::SetStatement && risk_as(prefix, engine) != Risk::Read
+        *shell == Shell::SetStatement && risk_as(prefix, dialect) != Risk::Read
     });
     match effect {
         Effect::Read if writes_around => Effect::Write,
@@ -92,8 +92,8 @@ pub(super) fn read_as(statement: &str, engine: Engine) -> Effect {
     }
 }
 
-fn read_bare(statement: &str, engine: Engine) -> Effect {
-    let words: Vec<String> = tokens(statement, engine)
+fn read_bare(statement: &str, dialect: Dialect) -> Effect {
+    let words: Vec<String> = tokens(statement, dialect)
         .into_iter()
         .filter(|token| token.kind == Kind::Word)
         .map(|token| statement[token.range].to_ascii_uppercase())
@@ -111,13 +111,13 @@ fn read_bare(statement: &str, engine: Engine) -> Effect {
         "ROLLBACK" | "ABORT" if chains => Effect::Chain,
         "ROLLBACK" | "ABORT" => Effect::Rollback,
         "PREPARE" if second == Some("TRANSACTION") => Effect::Commit,
-        "SET" if engine == Engine::Mysql && has("AUTOCOMMIT") => Effect::ImplicitCommit,
-        _ if engine == Engine::Mysql
+        "SET" if dialect.rules().implicit_commits && has("AUTOCOMMIT") => Effect::ImplicitCommit,
+        _ if dialect.rules().implicit_commits
             && mysql_commits(head, second, words.get(2).map(String::as_str)) =>
         {
             Effect::ImplicitCommit
         }
-        _ if risk_as(statement, engine) == Risk::Read => Effect::Read,
+        _ if risk_as(statement, dialect) == Risk::Read => Effect::Read,
         _ => Effect::Write,
     }
 }
@@ -146,7 +146,7 @@ mod tests {
         ];
         for (statement, effect) in cases {
             assert_eq!(
-                effect_of(statement, Engine::Postgres),
+                effect_of(statement, Dialect::Postgres),
                 effect,
                 "{statement}"
             );
@@ -172,7 +172,7 @@ mod tests {
             "change master to master_delay = 1",
         ] {
             assert_eq!(
-                effect_of(statement, Engine::Mysql),
+                effect_of(statement, Dialect::Mysql),
                 Effect::ImplicitCommit,
                 "{statement}"
             );
@@ -188,7 +188,7 @@ mod tests {
             "start slave_like_thing",
         ] {
             assert_eq!(
-                effect_of(statement, Engine::Mysql),
+                effect_of(statement, Dialect::Mysql),
                 Effect::Write,
                 "{statement}"
             );

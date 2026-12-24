@@ -821,9 +821,12 @@ impl Workbench {
             cx.update(|window, cx| match structure {
                 Ok(structure) => {
                     let sql = match template {
-                        Some(kind) => {
-                            Some(statement_template(engine, &table, &structure.columns, kind))
-                        }
+                        Some(kind) => Some(statement_template(
+                            engine.dialect(),
+                            &table,
+                            &structure.columns,
+                            kind,
+                        )),
                         None => structure.ddl,
                     };
                     match sql {

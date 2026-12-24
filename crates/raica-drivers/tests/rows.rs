@@ -583,7 +583,7 @@ fn loads_back(session: &Arc<dyn Session>, engine: Engine, copy: &TableRef, shown
         session,
         &[&format!("delete from {}.{}", copy.schema, copy.name)],
     );
-    let script = to_sql_insert(engine, copy, shown).unwrap();
+    let script = to_sql_insert(engine.dialect(), copy, shown).unwrap();
     for statement in script.lines() {
         exec(session, statement);
     }

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use raica_domain::{
-    Engine, Result, Session,
+    Dialect, Result, Session,
     sql::{quote_identifier, text_literal},
 };
 
@@ -49,7 +49,7 @@ impl Shape {
     }
 
     fn definition(&self, name: &str) -> String {
-        let name = quote_identifier(Engine::Postgres, name);
+        let name = quote_identifier(Dialect::Postgres, name);
         if self.serial {
             return format!("{name} {}", self.serial_type());
         }
@@ -85,7 +85,7 @@ pub fn alter(
     }
     let head = format!(
         "ALTER TABLE {table} ALTER COLUMN {}",
-        quote_identifier(Engine::Postgres, column)
+        quote_identifier(Dialect::Postgres, column)
     );
     let mut statements = Vec::new();
     let retyped = new.typed() != old.typed();
@@ -158,7 +158,7 @@ pub(super) async fn read(session: &dyn Session, schema: &str) -> Result<Schema> 
     let reader = Reader {
         session,
         schema,
-        literal: text_literal(Engine::Postgres, schema),
+        literal: text_literal(Dialect::Postgres, schema),
     };
     let mut found = Schema {
         objects: reader.objects().await?,
@@ -182,7 +182,7 @@ pub(super) async fn read(session: &dyn Session, schema: &str) -> Result<Schema> 
                 .iter()
                 .filter(|part| !matches!(part.kind, PartKind::Index | PartKind::ForeignKey))
                 .map(|part| {
-                    let name = quote_identifier(Engine::Postgres, &part.name);
+                    let name = quote_identifier(Dialect::Postgres, &part.name);
                     format!("CONSTRAINT {name} {}", part.definition)
                 }),
         );
@@ -212,11 +212,11 @@ impl Reader<'_> {
     }
 
     fn marked(&self, text: &str) -> String {
-        mark(text, Engine::Postgres, self.schema)
+        mark(text, Dialect::Postgres, self.schema)
     }
 
     fn qualified(&self, name: &str) -> String {
-        format!("{OWN}.{}", quote_identifier(Engine::Postgres, name))
+        format!("{OWN}.{}", quote_identifier(Dialect::Postgres, name))
     }
 
     async fn objects(&self) -> Result<HashSet<String>> {
@@ -303,7 +303,7 @@ impl Reader<'_> {
                     create: format!("CREATE {kind} {qualified}{with} AS\n{body}"),
                     drop: format!("DROP {kind} {qualified}"),
                     compare: format!("{kind}{with}\n{body}"),
-                    mentions: mentions(&text, Engine::Postgres),
+                    mentions: mentions(&text, Dialect::Postgres),
                     definition: body,
                     materialized,
                     name,
@@ -390,7 +390,7 @@ impl Reader<'_> {
                 add: Ok(format!("{head} ADD COLUMN {definition}")),
                 drop: Ok(format!(
                     "{head} DROP COLUMN {}",
-                    quote_identifier(Engine::Postgres, &name)
+                    quote_identifier(Dialect::Postgres, &name)
                 )),
                 definition,
                 name,
@@ -438,7 +438,7 @@ impl Reader<'_> {
             };
             let definition = self.marked(&value(row, 3));
             let head = format!("ALTER TABLE {}", table.qualified);
-            let quoted = quote_identifier(Engine::Postgres, &name);
+            let quoted = quote_identifier(Dialect::Postgres, &name);
             let references = (kind == PartKind::ForeignKey).then(|| {
                 let referenced = if value(row, 5) == self.schema {
                     value(row, 6)

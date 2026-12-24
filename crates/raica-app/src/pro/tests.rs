@@ -108,7 +108,7 @@ fn run(session: &Db, statement: &str) -> Outcome {
 }
 
 fn run_script(session: &Db, script: &str) {
-    for range in script_statements(script, session.engine()) {
+    for range in script_statements(script, session.engine().dialect()) {
         run(session, &script[range]);
     }
 }
@@ -135,7 +135,7 @@ fn differences(
         block_on(schema::read(session.clone(), name.to_string())).expect("schema")
     };
     schema::diff(
-        source.engine(),
+        source.engine().dialect(),
         &read(source, source_schema),
         &read(target, target_schema),
         target_schema,
@@ -1094,7 +1094,7 @@ fn fails_and_leaves_the_session_as_it_was(
             let opened = block_on(writer.safe_run_reporting(None, work, 100, SAFE_RUN_HOLD));
             assert!(opened.is_err(), "{script}");
         } else {
-            let statements: Vec<&str> = script_statements(&script, engine)
+            let statements: Vec<&str> = script_statements(&script, engine.dialect())
                 .into_iter()
                 .map(|range| &script[range])
                 .collect();
@@ -1104,7 +1104,7 @@ fn fails_and_leaves_the_session_as_it_was(
                     block_on(writer.execute_irreversible(None, statement, 0)).is_err()
                 })
                 .expect("a statement fails");
-            for restore in left_changed(engine, &statements, ran) {
+            for restore in left_changed(engine.dialect(), &statements, ran) {
                 let restored = block_on(writer.execute(None, restore, 0));
                 let aborted = engine == Engine::Postgres && commit_mode == CommitMode::Manual;
                 assert_eq!(restored.is_err(), aborted, "{restore}: {restored:?}");

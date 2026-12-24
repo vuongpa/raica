@@ -1,5 +1,5 @@
 use raica_domain::{
-    Engine, Error, Result, Session,
+    Dialect, Engine, Error, Result, Session,
     sql::{quote_identifier, text_literal},
 };
 
@@ -111,7 +111,7 @@ async fn postgres(session: &dyn Session, measure: Measure) -> Result<Report> {
             "SELECT query, calls, {total}, {mean}, rows FROM {}.pg_stat_statements \
              WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) \
              ORDER BY {order} DESC LIMIT {SHOWN}",
-            quote_identifier(Engine::Postgres, &schema)
+            quote_identifier(Dialect::Postgres, &schema)
         ),
     )
     .await?;
@@ -140,8 +140,8 @@ async fn mysql(session: &dyn Session, measure: Measure) -> Result<Report> {
         &format!(
             "SELECT COUNT(*) FROM information_schema.columns \
              WHERE table_schema = {} AND table_name = {} AND column_name = 'QUERY_SAMPLE_TEXT'",
-            text_literal(Engine::Mysql, "performance_schema"),
-            text_literal(Engine::Mysql, "events_statements_summary_by_digest"),
+            text_literal(Dialect::Mysql, "performance_schema"),
+            text_literal(Dialect::Mysql, "events_statements_summary_by_digest"),
         ),
     )
     .await?;

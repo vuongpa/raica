@@ -862,7 +862,7 @@ impl DataGrid {
                 let Some((engine, table)) = &self.insert_target else {
                     return;
                 };
-                match to_sql_insert(*engine, table, &selected) {
+                match to_sql_insert(engine.dialect(), table, &selected) {
                     Ok(text) => text,
                     Err(error) => {
                         return cx.emit(GridEvent::Notice(Message::error(error)));

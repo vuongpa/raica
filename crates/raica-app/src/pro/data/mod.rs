@@ -3,7 +3,7 @@ mod run;
 mod script;
 
 use raica_domain::{
-    Engine, Result, Session, TableRef,
+    Dialect, Result, Session, TableRef,
     sql::{qualified_name, quote_identifier, text_literal},
 };
 
@@ -65,7 +65,7 @@ pub struct Written {
 
 #[derive(Debug)]
 pub struct Plan {
-    pub engine: Engine,
+    pub dialect: Dialect,
     pub table: TableRef,
     pub columns: Vec<Written>,
     pub key: Vec<usize>,
@@ -83,13 +83,13 @@ pub async fn prepare(
 ) -> Result<std::result::Result<Plan, Refused>> {
     let mut found = Vec::new();
     for (session, table) in [(source, source_table), (target, target_table)] {
-        for setting in settings(session.engine()) {
+        for setting in settings(session.engine().dialect()) {
             session.execute(None, setting, 0).await?;
         }
         found.push(facts(session, table).await?);
     }
     Ok(plan(
-        source.engine(),
+        source.engine().dialect(),
         source_table,
         &found[0],
         target_table,
@@ -97,32 +97,32 @@ pub async fn prepare(
     ))
 }
 
-fn settings(engine: Engine) -> &'static [&'static str] {
-    match engine {
-        Engine::Postgres => &[
+fn settings(dialect: Dialect) -> &'static [&'static str] {
+    match dialect {
+        Dialect::Postgres => &[
             "SET TimeZone = 'UTC'",
             "SET datestyle = 'ISO, YMD'",
             "SET intervalstyle = 'postgres'",
             "SET extra_float_digits = 3",
         ],
-        Engine::Mysql => &[
+        Dialect::Mysql => &[
             "SET time_zone = '+00:00'",
             "SET SESSION sql_select_limit = 18446744073709551615",
         ],
-        Engine::Sqlite => &[],
+        Dialect::Sqlite => &[],
     }
 }
 
 fn plan(
-    engine: Engine,
+    dialect: Dialect,
     source: &TableRef,
     source_columns: &[Facts],
     target: &TableRef,
     target_columns: &[Facts],
 ) -> std::result::Result<Plan, Refused> {
-    let same = |left: &str, right: &str| match engine {
-        Engine::Postgres => left == right,
-        Engine::Mysql | Engine::Sqlite => left.eq_ignore_ascii_case(right),
+    let same = |left: &str, right: &str| match dialect {
+        Dialect::Postgres => left == right,
+        Dialect::Mysql | Dialect::Sqlite => left.eq_ignore_ascii_case(right),
     };
     let keyed = |columns: &[Facts]| {
         let mut key: Vec<&Facts> = columns
@@ -182,12 +182,16 @@ fn plan(
             skipped.push((column.name.clone(), Skip::OnlyInSource));
         }
     }
+    let floats_compare_exactly = match dialect {
+        Dialect::Postgres | Dialect::Sqlite => true,
+        Dialect::Mysql => false,
+    };
     let mut key = Vec::new();
     for name in &target_key {
         let position = pairs
             .iter()
             .position(|(_, column)| column.name == *name)
-            .filter(|index| !(engine == Engine::Mysql && pairs[*index].1.form == Form::Float));
+            .filter(|index| floats_compare_exactly || pairs[*index].1.form != Form::Float);
         match position {
             Some(index) => key.push(index),
             None => return Err(Refused::KeyNotComparable(name.clone())),
@@ -197,21 +201,21 @@ fn plan(
         let selected: Vec<String> = names
             .iter()
             .zip(&pairs)
-            .map(|(name, (_, column))| expression(engine, column.form, name))
+            .map(|(name, (_, column))| expression(dialect, column.form, name))
             .collect();
         let order: Vec<String> = key
             .iter()
-            .map(|index| ordering(engine, &selected[*index]))
+            .map(|index| ordering(dialect, &selected[*index]))
             .collect();
         format!(
             "SELECT {} FROM {} ORDER BY {}",
             selected.join(", "),
-            qualified_name(engine, table),
+            qualified_name(dialect, table),
             order.join(", ")
         )
     };
     Ok(Plan {
-        engine,
+        dialect,
         table: target.clone(),
         source_query: query(
             source,
@@ -238,15 +242,15 @@ fn plan(
     })
 }
 
-fn expression(engine: Engine, form: Form, name: &str) -> String {
-    let column = quote_identifier(engine, name);
-    match (engine, form) {
-        (Engine::Postgres, _) => format!("{column}::text"),
-        (Engine::Mysql, Form::Bytes) => format!("HEX({column})"),
-        (Engine::Mysql, Form::Bits) => format!("CAST({column} + 0 AS CHAR)"),
-        (Engine::Mysql, Form::Float) => format!("CAST({column} + 0E0 AS CHAR)"),
-        (Engine::Mysql, _) => format!("CAST({column} AS CHAR)"),
-        (Engine::Sqlite, _) => format!(
+fn expression(dialect: Dialect, form: Form, name: &str) -> String {
+    let column = quote_identifier(dialect, name);
+    match (dialect, form) {
+        (Dialect::Postgres, _) => format!("{column}::text"),
+        (Dialect::Mysql, Form::Bytes) => format!("HEX({column})"),
+        (Dialect::Mysql, Form::Bits) => format!("CAST({column} + 0 AS CHAR)"),
+        (Dialect::Mysql, Form::Float) => format!("CAST({column} + 0E0 AS CHAR)"),
+        (Dialect::Mysql, _) => format!("CAST({column} AS CHAR)"),
+        (Dialect::Sqlite, _) => format!(
             "CASE typeof({column}) \
              WHEN 'real' THEN CASE WHEN {column} = 9e999 THEN '9e999' \
              WHEN {column} = -9e999 THEN '-9e999' ELSE printf('%!.17g', {column}) END \
@@ -258,19 +262,19 @@ fn expression(engine: Engine, form: Form, name: &str) -> String {
     }
 }
 
-fn ordering(engine: Engine, expression: &str) -> String {
-    match engine {
-        Engine::Postgres => format!("({expression}) COLLATE \"C\""),
-        Engine::Mysql => format!("CAST({expression} AS BINARY)"),
-        Engine::Sqlite => format!("({expression}) COLLATE BINARY"),
+fn ordering(dialect: Dialect, expression: &str) -> String {
+    match dialect {
+        Dialect::Postgres => format!("({expression}) COLLATE \"C\""),
+        Dialect::Mysql => format!("CAST({expression} AS BINARY)"),
+        Dialect::Sqlite => format!("({expression}) COLLATE BINARY"),
     }
 }
 
 async fn facts(session: &dyn Session, table: &TableRef) -> Result<Vec<Facts>> {
-    match session.engine() {
-        Engine::Postgres => postgres_facts(session, table).await,
-        Engine::Mysql => mysql_facts(session, table).await,
-        Engine::Sqlite => sqlite_facts(session, table).await,
+    match session.engine().dialect() {
+        Dialect::Postgres => postgres_facts(session, table).await,
+        Dialect::Mysql => mysql_facts(session, table).await,
+        Dialect::Sqlite => sqlite_facts(session, table).await,
     }
 }
 
@@ -278,7 +282,7 @@ async fn postgres_facts(session: &dyn Session, table: &TableRef) -> Result<Vec<F
     session
         .execute(None, "SET search_path TO pg_catalog", 0)
         .await?;
-    let relation = text_literal(Engine::Postgres, &qualified_name(Engine::Postgres, table));
+    let relation = text_literal(Dialect::Postgres, &qualified_name(Dialect::Postgres, table));
     let rows = grid(
         session,
         &format!(
@@ -300,7 +304,7 @@ async fn postgres_facts(session: &dyn Session, table: &TableRef) -> Result<Vec<F
             let kind = kind.trim_start_matches('_');
             Facts {
                 name: value(row, 0),
-                type_name: mark(&value(row, 1), Engine::Postgres, &table.schema),
+                type_name: mark(&value(row, 1), Dialect::Postgres, &table.schema),
                 form: if kind == "money" || kind.starts_with("reg") {
                     Form::Unsupported
                 } else {
@@ -316,8 +320,8 @@ async fn postgres_facts(session: &dyn Session, table: &TableRef) -> Result<Vec<F
 }
 
 async fn mysql_facts(session: &dyn Session, table: &TableRef) -> Result<Vec<Facts>> {
-    let schema = text_literal(Engine::Mysql, &table.schema);
-    let name = text_literal(Engine::Mysql, &table.name);
+    let schema = text_literal(Dialect::Mysql, &table.schema);
+    let name = text_literal(Dialect::Mysql, &table.name);
     let rows = grid(
         session,
         &format!(
@@ -365,7 +369,7 @@ fn mysql_form(data_type: &str) -> Form {
 }
 
 async fn sqlite_facts(session: &dyn Session, table: &TableRef) -> Result<Vec<Facts>> {
-    let name = text_literal(Engine::Sqlite, &table.name);
+    let name = text_literal(Dialect::Sqlite, &table.name);
     let rows = grid(
         session,
         &format!(

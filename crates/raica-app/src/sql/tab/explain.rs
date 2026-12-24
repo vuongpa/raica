@@ -25,7 +25,7 @@ pub(super) fn as_plan(engine: Engine, mut execution: Execution) -> Result<Execut
     let Outcome::Rows(raw) = &execution.outcome else {
         return Ok(execution);
     };
-    if let Some(tree) = plan_of(engine, raw) {
+    if let Some(tree) = plan_of(engine.dialect(), raw) {
         execution.outcome = Outcome::Rows(tree);
     }
     Ok(execution)
@@ -68,7 +68,7 @@ impl SqlTab {
         }
         let engine = self.engine(cx);
         let Some((segment, statement)) = segments.into_iter().next().and_then(|segment| {
-            let statement = explain_of(&segment.text, engine)?;
+            let statement = explain_of(&segment.text, engine.dialect())?;
             Some((segment, statement))
         }) else {
             self.notice = Some(Message::text(|strings| strings.nothing_to_explain()));
@@ -148,7 +148,7 @@ impl SqlTab {
                 (Ok(execution), messages)
             }
             Err(failure) => (
-                Err(error_in_explained(failure.error, engine)),
+                Err(error_in_explained(failure.error, engine.dialect())),
                 failure.messages,
             ),
         };

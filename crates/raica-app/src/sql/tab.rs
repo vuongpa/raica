@@ -96,11 +96,11 @@ fn writes(segments: &[Segment], engine: Engine) -> usize {
     segments
         .iter()
         .flat_map(|segment| {
-            script_statements(&segment.text, engine)
+            script_statements(&segment.text, engine.dialect())
                 .into_iter()
                 .map(|range| &segment.text[range])
         })
-        .filter(|statement| safety_of(statement, engine) != Safety::Read)
+        .filter(|statement| safety_of(statement, engine.dialect()) != Safety::Read)
         .count()
 }
 
@@ -113,7 +113,7 @@ async fn restore_settings(
     cx: &mut AsyncWindowContext,
 ) {
     let written: Vec<&str> = statements.iter().map(String::as_str).collect();
-    let left = left_changed(engine, &written, succeeded);
+    let left = left_changed(engine.dialect(), &written, succeeded);
     let Ok(database) = this.read_with(cx, |tab, _| tab.database.clone()) else {
         return;
     };
@@ -394,7 +394,7 @@ impl SqlTab {
             .chars()
             .count()
             + 1;
-        let statements = script_statements(&text, engine);
+        let statements = script_statements(&text, engine.dialect());
         let current = statements
             .iter()
             .position(|range| cursor >= range.start && cursor <= range.end)
@@ -534,7 +534,10 @@ impl SqlTab {
         };
         let key = self.key(cx);
         let how = if self.hub.read(cx).commit_mode(&key) == CommitMode::Safe {
-            match route(segments.iter().map(|segment| segment.text.as_str()), engine) {
+            match route(
+                segments.iter().map(|segment| segment.text.as_str()),
+                engine.dialect(),
+            ) {
                 Route::Direct => How::Direct,
                 Route::SafeRun => How::SafeRun,
                 Route::Irreversible => How::Irreversible,
@@ -742,10 +745,10 @@ impl SqlTab {
             let references = crate::sql::suggest::references(statement, catalog);
             (references.len() == 1).then(|| references[0].table.clone())
         });
-        let narrowing = if !can_filter(engine, statement) {
+        let narrowing = if !can_filter(engine.dialect(), statement) {
             Narrowing::Off
         } else {
-            match repeated_column(engine, &rows.columns) {
+            match repeated_column(engine.dialect(), &rows.columns) {
                 Some(name) => Narrowing::Repeated(name.to_string()),
                 None => Narrowing::Result,
             }
@@ -771,7 +774,8 @@ impl SqlTab {
                 cell,
                 operator,
             } => {
-                let Some(clause) = value_filter(tab.engine(cx), column, cell, *operator) else {
+                let Some(clause) = value_filter(tab.engine(cx).dialect(), column, cell, *operator)
+                else {
                     return;
                 };
                 tab.filter_by_value(grid, &clause, window, cx);
@@ -902,7 +906,7 @@ impl SqlTab {
         let engine = self.engine(cx);
         let key = self.key(cx);
         if result.is_ok()
-            && risk_of(&segment.text, engine) != Risk::Read
+            && risk_of(&segment.text, engine.dialect()) != Risk::Read
             && is_drop_or_alter(&segment.text, engine)
         {
             self.hub.update(cx, |hub, cx| hub.refresh_catalog(&key, cx));
@@ -929,14 +933,14 @@ impl SqlTab {
             Ok(Execution {
                 outcome: Outcome::Rows(rows),
                 ..
-            }) if can_filter(engine, &segment.text) => {
-                repeated_column(engine, &rows.columns).map(str::to_string)
+            }) if can_filter(engine.dialect(), &segment.text) => {
+                repeated_column(engine.dialect(), &rows.columns).map(str::to_string)
             }
             _ => None,
         };
         let filter = grid
             .as_ref()
-            .filter(|_| can_filter(engine, &segment.text) && repeated.is_none())
+            .filter(|_| can_filter(engine.dialect(), &segment.text) && repeated.is_none())
             .map(|grid| {
                 let (input, subscription) = self.make_filter(grid, window, cx);
                 events.push(subscription);
@@ -1052,7 +1056,7 @@ impl SqlTab {
         {
             return;
         }
-        if risk_of(&result.statement, self.engine(cx)) != Risk::Read {
+        if risk_of(&result.statement, self.engine(cx).dialect()) != Risk::Read {
             self.notice = Some(Message::text(|strings| strings.only_reads_load_more()));
             return cx.notify();
         }
@@ -1080,7 +1084,7 @@ impl SqlTab {
             return;
         };
         let engine = self.engine(cx);
-        let query = match result_query(engine, &statement, &filter, &sort) {
+        let query = match result_query(engine.dialect(), &statement, &filter, &sort) {
             Ok(query) => query,
             Err(error) => {
                 self.notice = Some(Message::error(error));
@@ -1257,15 +1261,20 @@ impl SqlTab {
     fn rerun(&self, cx: &App) -> Option<export::Rerun> {
         let result = self.results.get(self.shown)?;
         let engine = self.engine(cx);
-        if !self.ran_here(result) || !can_rerun(engine, &result.statement) {
+        if !self.ran_here(result) || !can_rerun(engine.dialect(), &result.statement) {
             return None;
         }
         Some(export::Rerun {
             hub: self.hub.clone(),
             key: self.key(cx),
             database: self.database.clone(),
-            statement: result_query(engine, &result.statement, &result.applied, &result.sort)
-                .ok()?,
+            statement: result_query(
+                engine.dialect(),
+                &result.statement,
+                &result.applied,
+                &result.sort,
+            )
+            .ok()?,
             target: self
                 .hub
                 .read(cx)
@@ -1467,8 +1476,9 @@ impl SqlTab {
         let index = self.shown;
         let running = self.running.is_some();
         let live = result.is_some_and(|result| self.ran_here(result));
-        let reads =
-            result.is_some_and(|result| risk_of(&result.statement, self.engine(cx)) == Risk::Read);
+        let reads = result.is_some_and(|result| {
+            risk_of(&result.statement, self.engine(cx).dialect()) == Risk::Read
+        });
         let again = tab.clone();
         let first = grid.clone();
         let next = grid.clone();

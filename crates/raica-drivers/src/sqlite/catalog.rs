@@ -1,6 +1,7 @@
 use raica_domain::{
-    ColumnDetail, Constraint, ConstraintKind, Engine, ForeignKey, IndexInfo, ObjectKind, Reference,
-    SchemaObject, TableKind, TableRef, TableStructure, TableSummary, sql::quote_identifier,
+    ColumnDetail, Constraint, ConstraintKind, Dialect, ForeignKey, IndexInfo, ObjectKind,
+    Reference, SchemaObject, TableKind, TableRef, TableStructure, TableSummary,
+    sql::quote_identifier,
 };
 use rusqlite::{Connection, Params, Result, Row};
 
@@ -23,7 +24,10 @@ pub(super) fn schemas(connection: &Connection) -> Result<Vec<String>> {
 }
 
 fn master(schema: &str) -> String {
-    format!("{}.sqlite_master", quote_identifier(Engine::Sqlite, schema))
+    format!(
+        "{}.sqlite_master",
+        quote_identifier(Dialect::Sqlite, schema)
+    )
 }
 
 pub(super) fn tables(connection: &Connection, schema: &str) -> Result<Vec<TableSummary>> {

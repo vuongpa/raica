@@ -6,7 +6,7 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    Capture, CsvImport, Engine, Error, Execution, Failure, NoUndo, Outcome, Refusal, Result,
+    Capture, CsvImport, Dialect, Error, Execution, Failure, NoUndo, Outcome, Refusal, Result,
     Reversibility, RowChange, RunReport, SafeRun, ServerMessages, TableRef, TransactionState,
     Verdict, Work,
     sql::{Effect, Safety, left_changed, safety_of, write_targets},
@@ -35,13 +35,15 @@ pub(crate) enum Plan {
 }
 
 impl Plan {
-    pub fn new(engine: Engine, work: Work) -> Result<Self> {
+    pub fn new(dialect: Dialect, work: Work) -> Result<Self> {
         match work {
             Work::Script(scripts) => {
-                let scripts: Vec<Vec<Part>> =
-                    scripts.iter().map(|script| parts(script, engine)).collect();
+                let scripts: Vec<Vec<Part>> = scripts
+                    .iter()
+                    .map(|script| parts(script, dialect))
+                    .collect();
                 for part in scripts.iter().flatten() {
-                    match safety_of(&part.text, engine) {
+                    match safety_of(&part.text, dialect) {
                         Safety::Read | Safety::Reversible => {}
                         Safety::Control => return Err(Error::Refused(Refusal::OwnTransaction)),
                         Safety::Irreversible => {
@@ -52,7 +54,7 @@ impl Plan {
                 Ok(Plan::Script(scripts))
             }
             Work::Changes { table, changes } => {
-                let batch = Batch::plan(engine, &table, &changes)?;
+                let batch = Batch::plan(dialect, &table, &changes)?;
                 Ok(Plan::Changes { table, batch })
             }
             Work::Undo(capture) => Ok(Plan::Undo(capture)),
@@ -60,13 +62,13 @@ impl Plan {
         }
     }
 
-    fn targets(&self, engine: Engine) -> Vec<TableRef> {
+    fn targets(&self, dialect: Dialect) -> Vec<TableRef> {
         match self {
             Plan::Script(scripts) => scripts
                 .iter()
                 .flatten()
                 .filter(|part| part.effect != Effect::Read)
-                .flat_map(|part| write_targets(&part.text, engine))
+                .flat_map(|part| write_targets(&part.text, dialect))
                 .collect(),
             Plan::Changes { table, .. } => vec![table.clone()],
             Plan::Undo(capture) => vec![capture.target.table.clone()],
@@ -184,7 +186,7 @@ async fn rehearse(
     lease
         .enter(request.database.as_deref(), request.plan.scripts())
         .await?;
-    let targets = request.plan.targets(core.engine);
+    let targets = request.plan.targets(core.dialect);
     if let Some(table) = lease.link()?.non_transactional(&targets).await? {
         return Err(Error::Refused(Refusal::NotTransactional(table)));
     }
@@ -216,9 +218,9 @@ async fn rehearse(
 }
 
 async fn restore_settings(lease: &mut Lease<'_>, plan: &Plan, succeeded: usize) {
-    let engine = lease.core().engine;
+    let dialect = lease.core().dialect;
     let statements: Vec<&str> = plan.scripts().map(|part| part.text.as_str()).collect();
-    for restore in left_changed(engine, &statements, succeeded) {
+    for restore in left_changed(dialect, &statements, succeeded) {
         if let Ok(link) = lease.link()
             && link.run(restore).await.is_err()
         {
@@ -233,7 +235,7 @@ async fn attempt(
     heard: &mut ServerMessages,
     succeeded: &mut usize,
 ) -> Result<RunReport> {
-    let engine = lease.core().engine;
+    let dialect = lease.core().dialect;
     let mut executions = Vec::new();
     let mut ran = Vec::new();
     let mut prepared = undo::Prepared::Nothing;
@@ -288,7 +290,7 @@ async fn attempt(
         Plan::Undo(capture) => {
             let started = Instant::now();
             let (link, running) = lease.link_and_running()?;
-            let mut restored = undo::restore(link, running, engine, capture).await?;
+            let mut restored = undo::restore(link, running, dialect, capture).await?;
             still_inside(lease).await?;
             ran = std::mem::take(&mut restored.ran);
             executions.push(Execution {
@@ -303,10 +305,10 @@ async fn attempt(
             prepared = undo::Prepared::Refused(NoUndo::Import);
             let started = Instant::now();
             let (link, running) = lease.link_and_running()?;
-            let rows = import::write(link, running, engine, import).await?;
+            let rows = import::write(link, running, dialect, import).await?;
             still_inside(lease).await?;
             ran.push(Ran {
-                statement: import::head(engine, import),
+                statement: import::head(dialect, import),
                 affected: rows,
             });
             executions.push(Execution {

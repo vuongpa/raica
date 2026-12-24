@@ -1,7 +1,8 @@
 use mysql_async::{Conn, Error, Row, prelude::Queryable};
 use raica_domain::{
-    ColumnDetail, Constraint, ConstraintKind, Engine, ForeignKey, IndexInfo, ObjectKind, Reference,
-    SchemaObject, TableKind, TableRef, TableStructure, TableSummary, sql::qualified_name,
+    ColumnDetail, Constraint, ConstraintKind, Dialect, ForeignKey, IndexInfo, ObjectKind,
+    Reference, SchemaObject, TableKind, TableRef, TableStructure, TableSummary,
+    sql::qualified_name,
 };
 
 const SCHEMAS: &str = "
@@ -158,7 +159,7 @@ pub(super) async fn definition(
     let create: Option<Row> = connection
         .query_first(format!(
             "SHOW CREATE {keyword} {}",
-            qualified_name(Engine::Mysql, &target)
+            qualified_name(Dialect::Mysql, &target)
         ))
         .await?;
     Ok(create.and_then(|row| row.get::<Option<String>, _>(2).flatten()))
@@ -185,7 +186,7 @@ pub(super) async fn structure(
     let create: Option<Row> = connection
         .query_first(format!(
             "SHOW CREATE TABLE {}",
-            qualified_name(Engine::Mysql, table)
+            qualified_name(Dialect::Mysql, table)
         ))
         .await?;
     Ok(Some(TableStructure {

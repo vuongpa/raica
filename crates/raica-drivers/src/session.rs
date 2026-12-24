@@ -5,8 +5,8 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    Catalog, CommitMode, ConnectionProfile, CsvImport, Engine, Error, Execution, Failure, Outcome,
-    PageRequest, Refusal, Result, ResultSet, RowChange, RowSink, SafeRun, SchemaObject,
+    Catalog, CommitMode, ConnectionProfile, CsvImport, Dialect, Engine, Error, Execution, Failure,
+    Outcome, PageRequest, Refusal, Result, ResultSet, RowChange, RowSink, SafeRun, SchemaObject,
     ServerMessages, ServerSession, ServerSessions, Session, SessionAction, SessionState, TableRef,
     TableStructure, TableSummary, TransactionControl, TransactionState, Transport, Work,
     sql::{
@@ -69,8 +69,8 @@ impl ManagedSession {
         let statement = statement.to_string();
         let database = self.database_for(database);
         let (done, messages) = on_runtime(async move {
-            let parts = parts(&statement, core.engine);
-            let reads = risk_of(&statement, core.engine) == Risk::Read;
+            let parts = parts(&statement, core.dialect);
+            let reads = risk_of(&statement, core.dialect) == Risk::Read;
             let commits = parts.iter().any(|part| {
                 matches!(
                     part.effect,
@@ -115,9 +115,9 @@ impl ManagedSession {
             };
             let elapsed = started.elapsed();
             let mut switched = None;
-            if may_move(core.engine, &statement) {
+            if may_move(core.dialect, &statement) {
                 lease.observe_schema().await;
-                if core.engine == Engine::Mysql {
+                if database_is_schema(core.dialect) {
                     switched = core.current().filter(|now| before.as_ref() != Some(now));
                 }
             }
@@ -147,7 +147,7 @@ impl ManagedSession {
         statement: &str,
         mut sink: Box<dyn RowSink>,
     ) -> Result<()> {
-        if !can_rerun(self.core.engine, statement) {
+        if !can_rerun(self.core.dialect, statement) {
             return Err(Error::Refused(Refusal::NotExportable));
         }
         let (core, ticket) = self.begin();
@@ -161,7 +161,7 @@ impl ManagedSession {
             if matches!(core.ledger.transaction(), TransactionState::Failed { .. }) {
                 return Err(Error::Refused(Refusal::FailedTransaction));
             }
-            let parts = parts(&statement, core.engine);
+            let parts = parts(&statement, core.dialect);
             lease.enter(database.as_deref(), parts.iter()).await?;
             let own_transaction = !core.ledger.is_open();
             let shielded = lease.shield().await?;
@@ -207,7 +207,7 @@ impl ManagedSession {
         confirmed: bool,
     ) -> std::result::Result<(u64, ServerMessages), Failure> {
         let (core, ticket) = self.begin();
-        let batch = Batch::plan(core.engine, table, changes)?;
+        let batch = Batch::plan(core.dialect, table, changes)?;
         let table = table.clone();
         let (written, messages) = on_runtime(async move {
             let mut lease = core.lease(ticket).await?;
@@ -300,9 +300,9 @@ impl Drop for Importing {
 }
 
 async fn guard(lease: &mut Lease<'_>, parts: &[Part], sent: &str, confirmed: bool) -> Result<()> {
-    let engine = lease.core().engine;
+    let dialect = lease.core().dialect;
     for text in parts.iter().map(|part| part.text.as_str()).chain([sent]) {
-        let allowed = match safety_of(text, engine) {
+        let allowed = match safety_of(text, dialect) {
             Safety::Read => true,
             Safety::Control => return Err(Error::Refused(Refusal::OwnTransaction)),
             Safety::Irreversible => confirmed,
@@ -310,7 +310,7 @@ async fn guard(lease: &mut Lease<'_>, parts: &[Part], sent: &str, confirmed: boo
                 confirmed
                     && lease
                         .link()?
-                        .non_transactional(&write_targets(text, engine))
+                        .non_transactional(&write_targets(text, dialect))
                         .await?
                         .is_some()
             }
@@ -322,41 +322,48 @@ async fn guard(lease: &mut Lease<'_>, parts: &[Part], sent: &str, confirmed: boo
     Ok(())
 }
 
-pub(crate) fn heads(script: &str, engine: Engine) -> impl Iterator<Item = String> {
-    statements(script, engine)
+pub(crate) fn heads(script: &str, dialect: Dialect) -> impl Iterator<Item = String> {
+    statements(script, dialect)
         .into_iter()
-        .filter_map(move |range| first_word(&script[range], engine))
+        .filter_map(move |range| first_word(&script[range], dialect))
 }
 
-fn may_move(engine: Engine, script: &str) -> bool {
-    let movers: &[&str] = match engine {
-        Engine::Mysql => &["USE", "DROP"],
-        Engine::Postgres => &[
+fn may_move(dialect: Dialect, script: &str) -> bool {
+    let movers: &[&str] = match dialect {
+        Dialect::Mysql => &["USE", "DROP"],
+        Dialect::Postgres => &[
             "SET", "RESET", "DISCARD", "COMMIT", "END", "ROLLBACK", "ABORT",
         ],
-        Engine::Sqlite => &[],
+        Dialect::Sqlite => &[],
     };
-    heads(script, engine).any(|head| movers.contains(&head.as_str()))
+    heads(script, dialect).any(|head| movers.contains(&head.as_str()))
 }
 
-fn home_of(engine: Engine, request: &PageRequest) -> Option<String> {
-    (engine == Engine::Mysql && !request.table.schema.is_empty())
+pub(crate) fn database_is_schema(dialect: Dialect) -> bool {
+    match dialect {
+        Dialect::Mysql => true,
+        Dialect::Postgres | Dialect::Sqlite => false,
+    }
+}
+
+fn home_of(dialect: Dialect, request: &PageRequest) -> Option<String> {
+    (database_is_schema(dialect) && !request.table.schema.is_empty())
         .then(|| request.table.schema.clone())
 }
 
-fn single_read(engine: Engine, statement: String) -> Result<String> {
-    if statements(&statement, engine).len() != 1 || risk_of(&statement, engine) != Risk::Read {
+fn single_read(dialect: Dialect, statement: String) -> Result<String> {
+    if statements(&statement, dialect).len() != 1 || risk_of(&statement, dialect) != Risk::Read {
         return Err(Error::Refused(Refusal::UnsafeFilter));
     }
     Ok(statement)
 }
 
-fn page_statement(engine: Engine, request: &PageRequest) -> Result<String> {
+fn page_statement(dialect: Dialect, request: &PageRequest) -> Result<String> {
     let request = PageRequest {
         limit: request.limit.saturating_add(1),
         ..request.clone()
     };
-    single_read(engine, page_query(engine, &request))
+    single_read(dialect, page_query(dialect, &request))
 }
 
 fn counted(outcome: Outcome) -> Result<u64> {
@@ -581,7 +588,7 @@ impl Session for ManagedSession {
     ) -> std::result::Result<Arc<dyn SafeRun>, Failure> {
         let (core, ticket) = self.begin();
         let request = Request {
-            plan: Plan::new(core.engine, work)?,
+            plan: Plan::new(core.dialect, work)?,
             database: self.database_for(database),
             max_rows,
             hold,
@@ -601,8 +608,8 @@ impl Session for ManagedSession {
 
     async fn fetch_page(&self, request: &PageRequest) -> Result<ResultSet> {
         let (core, ticket) = self.begin();
-        let statement = page_statement(core.engine, request)?;
-        let database = home_of(core.engine, request);
+        let statement = page_statement(core.dialect, request)?;
+        let database = home_of(core.dialect, request);
         let limit = usize::try_from(request.limit).unwrap_or(usize::MAX);
         let table = request.table.clone();
         let from_top = request.offset == 0;
@@ -633,8 +640,8 @@ impl Session for ManagedSession {
 
     async fn count_rows(&self, request: &PageRequest) -> Result<u64> {
         let (core, ticket) = self.begin();
-        let statement = single_read(core.engine, count_query(core.engine, request))?;
-        let database = home_of(core.engine, request);
+        let statement = single_read(core.dialect, count_query(core.dialect, request))?;
+        let database = home_of(core.dialect, request);
         on_runtime(async move {
             let mut lease = core.lease(ticket).await?;
             if let Some(database) = &database {

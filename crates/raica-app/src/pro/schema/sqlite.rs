@@ -1,5 +1,5 @@
 use raica_domain::{
-    Engine, Result, Session,
+    Dialect, Result, Session,
     sql::{Kind, quote_identifier, tokens},
 };
 
@@ -35,9 +35,9 @@ pub(super) async fn read(session: &dyn Session) -> Result<Schema> {
         let (kind, name, sql) = (value(row, 0), value(row, 1), value(row, 3));
         match kind.as_str() {
             "view" => schema.views.push(View {
-                drop: format!("DROP VIEW {}", quote_identifier(Engine::Sqlite, &name)),
+                drop: format!("DROP VIEW {}", quote_identifier(Dialect::Sqlite, &name)),
                 compare: normalized(&sql),
-                mentions: mentions(&sql, Engine::Sqlite),
+                mentions: mentions(&sql, Dialect::Sqlite),
                 definition: sql.clone(),
                 create: sql,
                 materialized: false,
@@ -74,7 +74,7 @@ pub(super) async fn read(session: &dyn Session) -> Result<Schema> {
             add: Ok(sql.clone()),
             drop: Ok(format!(
                 "DROP INDEX {}",
-                quote_identifier(Engine::Sqlite, &name)
+                quote_identifier(Dialect::Sqlite, &name)
             )),
             columns: Vec::new(),
             references: None,
@@ -87,7 +87,7 @@ pub(super) async fn read(session: &dyn Session) -> Result<Schema> {
 }
 
 fn table(name: String, sql: String, referenced: &[String]) -> Table {
-    let qualified = quote_identifier(Engine::Sqlite, &name);
+    let qualified = quote_identifier(Dialect::Sqlite, &name);
     let parsed =
         parse(&sql).filter(|_| !words(&sql).starts_with(&["CREATE".into(), "VIRTUAL".into()]));
     let mut table = Table {
@@ -108,20 +108,20 @@ fn table(name: String, sql: String, referenced: &[String]) -> Table {
             })
         });
     for item in &columns {
-        let Some(first) = tokens(item, Engine::Sqlite).into_iter().next() else {
+        let Some(first) = tokens(item, Dialect::Sqlite).into_iter().next() else {
             continue;
         };
         let column_name = unquote(&item[first.range.clone()]);
         let key = column_name.to_lowercase();
         let rest = item[first.range.end..].trim();
-        let quoted = quote_identifier(Engine::Sqlite, &column_name);
+        let quoted = quote_identifier(Dialect::Sqlite, &column_name);
         let found = words(item);
         let bound = ["PRIMARY", "UNIQUE", "REFERENCES"]
             .iter()
             .any(|word| found.iter().any(|found| found == word))
             || constraints
                 .iter()
-                .any(|constraint| mentions(constraint, Engine::Sqlite).contains(&key))
+                .any(|constraint| mentions(constraint, Dialect::Sqlite).contains(&key))
             || referenced.contains(&key);
         table.columns.push(Column {
             compare: normalized(rest),
@@ -173,7 +173,7 @@ fn parse(sql: &str) -> Option<Parsed> {
     let mut depth = 0;
     let mut start = 0;
     let mut items = Vec::new();
-    for token in tokens(sql, Engine::Sqlite) {
+    for token in tokens(sql, Dialect::Sqlite) {
         match token.kind {
             Kind::Symbol('(') => {
                 depth += 1;
@@ -202,7 +202,7 @@ fn parse(sql: &str) -> Option<Parsed> {
 }
 
 fn words(text: &str) -> Vec<String> {
-    tokens(text, Engine::Sqlite)
+    tokens(text, Dialect::Sqlite)
         .into_iter()
         .filter(|token| token.kind == Kind::Word)
         .map(|token| text[token.range].to_ascii_uppercase())
@@ -210,7 +210,7 @@ fn words(text: &str) -> Vec<String> {
 }
 
 fn normalized(text: &str) -> String {
-    tokens(text, Engine::Sqlite)
+    tokens(text, Dialect::Sqlite)
         .into_iter()
         .map(|token| {
             let word = &text[token.range];
@@ -225,7 +225,7 @@ fn normalized(text: &str) -> String {
 }
 
 fn addable(item: &str) -> bool {
-    let terms: Vec<String> = tokens(item, Engine::Sqlite)
+    let terms: Vec<String> = tokens(item, Dialect::Sqlite)
         .into_iter()
         .map(|token| item[token.range].to_ascii_uppercase())
         .collect();

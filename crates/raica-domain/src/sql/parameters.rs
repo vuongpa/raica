@@ -4,7 +4,7 @@ use super::{
     dialect::text_literal,
     lex::{Kind, Token, other_scans, scan},
 };
-use crate::{Engine, Refusal};
+use crate::{Dialect, Refusal};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ParameterValue {
@@ -19,10 +19,10 @@ pub struct Parameter {
     pub range: Range<usize>,
 }
 
-pub fn parameters(statement: &str, engine: Engine) -> Result<Vec<Parameter>, Refusal> {
-    let found = find(statement, engine, &scan(statement, engine));
-    for reading in other_scans(statement, engine) {
-        let other = find(statement, engine, &reading);
+pub fn parameters(statement: &str, dialect: Dialect) -> Result<Vec<Parameter>, Refusal> {
+    let found = find(statement, dialect, &scan(statement, dialect));
+    for reading in other_scans(statement, dialect) {
+        let other = find(statement, dialect, &reading);
         if let Some(doubtful) = found.iter().find(|parameter| !other.contains(parameter)) {
             return Err(Refusal::AmbiguousParameter(doubtful.name.clone()));
         }
@@ -32,59 +32,59 @@ pub fn parameters(statement: &str, engine: Engine) -> Result<Vec<Parameter>, Ref
 
 pub fn bind(
     statement: &str,
-    engine: Engine,
+    dialect: Dialect,
     values: &HashMap<String, ParameterValue>,
 ) -> Result<String, Refusal> {
     let mut bound = String::new();
     let mut copied = 0;
     let mut literals = Vec::new();
-    for parameter in parameters(statement, engine)? {
+    for parameter in parameters(statement, dialect)? {
         let Some(value) = values.get(&parameter.name) else {
             continue;
         };
         bound.push_str(&statement[copied..parameter.range.start]);
         let start = bound.len();
-        bound.push_str(&literal(engine, &parameter.name, value)?);
+        bound.push_str(&literal(dialect, &parameter.name, value)?);
         if !matches!(value, ParameterValue::Raw(_)) {
             literals.push((parameter.name, start..bound.len()));
         }
         copied = parameter.range.end;
     }
     bound.push_str(&statement[copied..]);
-    let tokens = scan(&bound, engine);
+    let tokens = scan(&bound, dialect);
     for (name, range) in literals {
-        if !stands_alone(&bound, engine, &tokens, range) {
+        if !stands_alone(&bound, dialect, &tokens, range) {
             return Err(Refusal::AmbiguousParameter(name));
         }
     }
     Ok(bound)
 }
 
-fn stands_alone(bound: &str, engine: Engine, tokens: &[Token], range: Range<usize>) -> bool {
+fn stands_alone(bound: &str, dialect: Dialect, tokens: &[Token], range: Range<usize>) -> bool {
     let inside = tokens
         .iter()
         .filter(|token| token.range.end > range.start && token.range.start < range.end)
         .map(|token| (token.kind, token.range.clone()));
-    let alone = scan(&bound[range.clone()], engine);
+    let alone = scan(&bound[range.clone()], dialect);
     inside.eq(alone.iter().map(|token| {
         let shifted = range.start + token.range.start..range.start + token.range.end;
         (token.kind, shifted)
     }))
 }
 
-fn literal(engine: Engine, name: &str, value: &ParameterValue) -> Result<String, Refusal> {
+fn literal(dialect: Dialect, name: &str, value: &ParameterValue) -> Result<String, Refusal> {
     Ok(match value {
         ParameterValue::Null => "NULL".to_string(),
         ParameterValue::Raw(raw) => raw.clone(),
-        ParameterValue::Text(text) => match engine {
-            Engine::Postgres if text.contains('\0') => {
+        ParameterValue::Text(text) => match dialect {
+            Dialect::Postgres if text.contains('\0') => {
                 return Err(Refusal::NulParameter(name.to_string()));
             }
-            Engine::Mysql if text.contains(['\\', '\0', '\u{1a}']) => {
+            Dialect::Mysql if text.contains(['\\', '\0', '\u{1a}']) => {
                 let hex: String = text.bytes().map(|byte| format!("{byte:02x}")).collect();
                 format!("_utf8mb4 X'{hex}'")
             }
-            _ => text_literal(engine, text),
+            Dialect::Postgres | Dialect::Mysql | Dialect::Sqlite => text_literal(dialect, text),
         },
     })
 }
@@ -100,7 +100,7 @@ const BEFORE_A_VALUE: [&str; 9] = [
     "AND", "CASE", "ELSE", "IN", "NOT", "OR", "SELECT", "THEN", "WHEN",
 ];
 
-fn find(statement: &str, engine: Engine, tokens: &[Token]) -> Vec<Parameter> {
+fn find(statement: &str, dialect: Dialect, tokens: &[Token]) -> Vec<Parameter> {
     let mut found = Vec::new();
     let mut open = Vec::new();
     let mut previous: Option<&Token> = None;
@@ -108,7 +108,7 @@ fn find(statement: &str, engine: Engine, tokens: &[Token]) -> Vec<Parameter> {
     for (index, token) in tokens.iter().enumerate() {
         if token.kind == Kind::Comment {
             let text = &statement[token.range.clone()];
-            if engine == Engine::Mysql && text.starts_with("/*!") {
+            if dialect.rules().version_comments && text.starts_with("/*!") {
                 executable_comment = true;
             } else if text == "*/" {
                 executable_comment = false;
@@ -182,8 +182,8 @@ fn parameter(statement: &str, colon: &Token, next: Option<&Token>) -> Option<Par
 mod tests {
     use super::*;
 
-    fn names(statement: &str, engine: Engine) -> Vec<String> {
-        parameters(statement, engine)
+    fn names(statement: &str, dialect: Dialect) -> Vec<String> {
+        parameters(statement, dialect)
             .unwrap_or_else(|refusal| panic!("{statement}: {refusal}"))
             .into_iter()
             .map(|parameter| {
@@ -209,22 +209,22 @@ mod tests {
 
     #[test]
     fn finds_named_parameters_where_a_value_can_stand() {
-        for engine in Engine::ALL {
+        for dialect in Dialect::ALL {
             assert_eq!(
                 names(
                     "select :a, (:b_2), :tên from t where x=:c and y in(:d,:e) and z <> :a",
-                    engine
+                    dialect
                 ),
                 ["a", "b_2", "tên", "c", "d", "e", "a"],
-                "{engine:?}"
+                "{dialect:?}"
             );
-            assert_eq!(names("select 1 - :a || :b", engine), ["a", "b"]);
+            assert_eq!(names("select 1 - :a || :b", dialect), ["a", "b"]);
         }
     }
 
     #[test]
     fn leaves_quoted_text_and_comments_alone() {
-        for engine in Engine::ALL {
+        for dialect in Dialect::ALL {
             for statement in [
                 "select ':a', 'it''s :a', \":a\"",
                 "select 1 -- :a",
@@ -233,18 +233,18 @@ mod tests {
                 "select 1 /* unterminated :a",
             ] {
                 assert!(
-                    names(statement, engine).is_empty(),
-                    "{engine:?} {statement}"
+                    names(statement, dialect).is_empty(),
+                    "{dialect:?} {statement}"
                 );
             }
         }
-        assert!(names("select `:a` # :b", Engine::Mysql).is_empty());
-        assert!(names("select `:a`, [:b]", Engine::Sqlite).is_empty());
-        assert!(names(r"select 'a\' :a'", Engine::Mysql).is_empty());
-        assert!(names("select 1 /*! , :a */", Engine::Mysql).is_empty());
-        assert!(names("select 1 /*!99999 , :a */", Engine::Mysql).is_empty());
-        assert!(names("select 1 /*M! , :a */", Engine::Mysql).is_empty());
-        assert_eq!(names("select 1 /*! , 2 */, :a", Engine::Mysql), ["a"]);
+        assert!(names("select `:a` # :b", Dialect::Mysql).is_empty());
+        assert!(names("select `:a`, [:b]", Dialect::Sqlite).is_empty());
+        assert!(names(r"select 'a\' :a'", Dialect::Mysql).is_empty());
+        assert!(names("select 1 /*! , :a */", Dialect::Mysql).is_empty());
+        assert!(names("select 1 /*!99999 , :a */", Dialect::Mysql).is_empty());
+        assert!(names("select 1 /*M! , :a */", Dialect::Mysql).is_empty());
+        assert_eq!(names("select 1 /*! , 2 */, :a", Dialect::Mysql), ["a"]);
         for statement in [
             "select $$ :a $$",
             "do $body$ begin perform ':a', :b; end $body$",
@@ -252,7 +252,10 @@ mod tests {
             "select /* /* */ :a */ 1",
             "select 1 -- x\r/* :a */",
         ] {
-            assert!(names(statement, Engine::Postgres).is_empty(), "{statement}");
+            assert!(
+                names(statement, Dialect::Postgres).is_empty(),
+                "{statement}"
+            );
         }
     }
 
@@ -265,12 +268,15 @@ mod tests {
             "select (array[1,2])[1:n], m[1:2][lo:hi]",
             "select a:b, 1:a",
         ] {
-            assert!(names(statement, Engine::Postgres).is_empty(), "{statement}");
+            assert!(
+                names(statement, Dialect::Postgres).is_empty(),
+                "{statement}"
+            );
         }
-        assert!(names("set @x := 1", Engine::Mysql).is_empty());
-        assert!(names("begin lbl:loop leave lbl; end loop; end", Engine::Mysql).is_empty());
-        assert!(names("select @:a, x.:a, -:a, /:a, &:a, $:a", Engine::Mysql).is_empty());
-        assert!(names("select : a, :1, :a$b, :a'x'", Engine::Postgres).is_empty());
+        assert!(names("set @x := 1", Dialect::Mysql).is_empty());
+        assert!(names("begin lbl:loop leave lbl; end loop; end", Dialect::Mysql).is_empty());
+        assert!(names("select @:a, x.:a, -:a, /:a, &:a, $:a", Dialect::Mysql).is_empty());
+        assert!(names("select : a, :1, :a$b, :a'x'", Dialect::Postgres).is_empty());
     }
 
     #[test]
@@ -278,7 +284,7 @@ mod tests {
         assert_eq!(
             names(
                 "select array[:a, :b], array[[:c], [:d]], arr[f(:e)], arr[i + :f], x = any(array[:g])",
-                Engine::Postgres
+                Dialect::Postgres
             ),
             ["a", "b", "c", "d", "e", "f", "g"]
         );
@@ -286,20 +292,20 @@ mod tests {
 
     #[test]
     fn a_quote_that_depends_on_a_server_setting_is_not_guessed() {
-        for (statement, engine) in [
-            (r"select 'it\'s', :a", Engine::Mysql),
-            (r"select 'a\'' , :a", Engine::Mysql),
-            (r"select 'C:\', :a", Engine::Postgres),
+        for (statement, dialect) in [
+            (r"select 'it\'s', :a", Dialect::Mysql),
+            (r"select 'a\'' , :a", Dialect::Mysql),
+            (r"select 'C:\', :a", Dialect::Postgres),
         ] {
             assert_eq!(
-                parameters(statement, engine),
+                parameters(statement, dialect),
                 Err(Refusal::AmbiguousParameter("a".into())),
                 "{statement}"
             );
         }
-        assert_eq!(names(r"select 'C:\\', :a", Engine::Mysql), ["a"]);
-        assert_eq!(names(r"select 'C:\temp', :a", Engine::Postgres), ["a"]);
-        assert_eq!(names(r"select 'C:\', :a", Engine::Sqlite), ["a"]);
+        assert_eq!(names(r"select 'C:\\', :a", Dialect::Mysql), ["a"]);
+        assert_eq!(names(r"select 'C:\temp', :a", Dialect::Postgres), ["a"]);
+        assert_eq!(names(r"select 'C:\', :a", Dialect::Sqlite), ["a"]);
     }
 
     #[test]
@@ -312,7 +318,7 @@ mod tests {
         assert_eq!(
             bind(
                 "select :name, :gone, ':name' from t where a = :name limit :limit",
-                Engine::Postgres,
+                Dialect::Postgres,
                 &values
             )
             .unwrap(),
@@ -322,16 +328,20 @@ mod tests {
 
     #[test]
     fn writes_values_so_no_server_setting_can_change_them() {
-        let bound =
-            |engine, value: &str| bind("select :v", engine, &with(&[("v", text(value))])).unwrap();
-        assert_eq!(bound(Engine::Postgres, r"a\'"), r"select E'a\\'''");
-        assert_eq!(bound(Engine::Mysql, r"a\'"), "select _utf8mb4 X'615c27'");
-        assert_eq!(bound(Engine::Mysql, "a\0"), "select _utf8mb4 X'6100'");
-        assert_eq!(bound(Engine::Mysql, "it's $$"), "select 'it''s $$'");
-        assert_eq!(bound(Engine::Sqlite, r"a\'"), r"select 'a\'''");
-        assert_eq!(bound(Engine::Sqlite, "a\0"), "select CAST(x'6100' AS TEXT)");
+        let bound = |dialect, value: &str| {
+            bind("select :v", dialect, &with(&[("v", text(value))])).unwrap()
+        };
+        assert_eq!(bound(Dialect::Postgres, r"a\'"), r"select E'a\\'''");
+        assert_eq!(bound(Dialect::Mysql, r"a\'"), "select _utf8mb4 X'615c27'");
+        assert_eq!(bound(Dialect::Mysql, "a\0"), "select _utf8mb4 X'6100'");
+        assert_eq!(bound(Dialect::Mysql, "it's $$"), "select 'it''s $$'");
+        assert_eq!(bound(Dialect::Sqlite, r"a\'"), r"select 'a\'''");
         assert_eq!(
-            bind("select :v", Engine::Postgres, &with(&[("v", text("a\0"))])),
+            bound(Dialect::Sqlite, "a\0"),
+            "select CAST(x'6100' AS TEXT)"
+        );
+        assert_eq!(
+            bind("select :v", Dialect::Postgres, &with(&[("v", text("a\0"))])),
             Err(Refusal::NulParameter("v".into()))
         );
     }
@@ -344,7 +354,7 @@ mod tests {
                 ("b", text("*/ drop table t; --")),
             ]);
             assert_eq!(
-                bind("select :a, :b", Engine::Postgres, &values),
+                bind("select :a, :b", Dialect::Postgres, &values),
                 Err(Refusal::AmbiguousParameter("b".into())),
                 "{opener}"
             );

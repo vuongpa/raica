@@ -1,5 +1,5 @@
 use raica_domain::{
-    Engine,
+    Dialect,
     sql::{
         MYSQL_CHARACTER_SET, MYSQL_SQL_MODE, MYSQL_TIME_ZONE, POSTGRES_ENCODING, qualified_name,
         quote_identifier, text_literal,
@@ -25,7 +25,7 @@ impl Default for Ticks {
     }
 }
 
-fn literal(engine: Engine, form: Form, value: &Option<String>) -> String {
+fn literal(dialect: Dialect, form: Form, value: &Option<String>) -> String {
     let Some(value) = value else {
         return "NULL".to_string();
     };
@@ -33,13 +33,13 @@ fn literal(engine: Engine, form: Form, value: &Option<String>) -> String {
         && value
             .chars()
             .all(|c| c.is_ascii_digit() || "+-.eE".contains(c));
-    match (engine, form) {
-        (Engine::Sqlite, _) => value.clone(),
-        (Engine::Mysql, Form::Number | Form::Float | Form::Bits) if numeric => value.clone(),
-        (Engine::Mysql, Form::Bytes) if value.chars().all(|c| c.is_ascii_hexdigit()) => {
+    match (dialect, form) {
+        (Dialect::Sqlite, _) => value.clone(),
+        (Dialect::Mysql, Form::Number | Form::Float | Form::Bits) if numeric => value.clone(),
+        (Dialect::Mysql, Form::Bytes) if value.chars().all(|c| c.is_ascii_hexdigit()) => {
             format!("X'{value}'")
         }
-        _ => text_literal(engine, value),
+        (Dialect::Postgres | Dialect::Mysql, _) => text_literal(dialect, value),
     }
 }
 
@@ -47,10 +47,11 @@ pub fn script(plan: &Plan, comparison: &Comparison, ticks: Ticks) -> Option<Stri
     if comparison.too_many() {
         return None;
     }
-    let engine = plan.engine;
-    let table = qualified_name(engine, &plan.table);
-    let name = |index: usize| quote_identifier(engine, &plan.columns[index].name);
-    let write = |index: usize, row: &Values| literal(engine, plan.columns[index].form, &row[index]);
+    let dialect = plan.dialect;
+    let table = qualified_name(dialect, &plan.table);
+    let name = |index: usize| quote_identifier(dialect, &plan.columns[index].name);
+    let write =
+        |index: usize, row: &Values| literal(dialect, plan.columns[index].form, &row[index]);
     let assign = |index: usize, row: &Values| format!("{} = {}", name(index), write(index, row));
     let place = |row: &Values| {
         let terms: Vec<String> = plan.key.iter().map(|index| assign(*index, row)).collect();
@@ -109,7 +110,7 @@ pub fn script(plan: &Plan, comparison: &Comparison, ticks: Ticks) -> Option<Stri
         column.form == Form::Timestamp && (written[index] || plan.key.contains(&index))
     });
     Some(
-        kept_as_meant(engine, statements, timed, inserted_zero)
+        kept_as_meant(dialect, statements, timed, inserted_zero)
             .iter()
             .map(|statement| format!("{statement};"))
             .collect::<Vec<_>>()
@@ -118,7 +119,7 @@ pub fn script(plan: &Plan, comparison: &Comparison, ticks: Ticks) -> Option<Stri
 }
 
 fn kept_as_meant(
-    engine: Engine,
+    dialect: Dialect,
     mut statements: Vec<String>,
     timed: bool,
     inserted_zero: bool,
@@ -129,8 +130,8 @@ fn kept_as_meant(
         statements.splice(0..0, before.iter().map(|line| line.to_string()));
         statements.push(after.to_string());
     };
-    match engine {
-        Engine::Mysql => {
+    match dialect {
+        Dialect::Mysql => {
             if timed {
                 around(
                     &[MYSQL_TIME_ZONE.save, "SET time_zone = '+00:00'"],
@@ -154,13 +155,13 @@ fn kept_as_meant(
                 );
             }
         }
-        Engine::Postgres if beyond_ascii => {
+        Dialect::Postgres if beyond_ascii => {
             around(
                 &[POSTGRES_ENCODING.save, "SET client_encoding = 'UTF8'"],
                 POSTGRES_ENCODING.restore,
             );
         }
-        Engine::Postgres | Engine::Sqlite => {}
+        Dialect::Postgres | Dialect::Sqlite => {}
     }
     statements
 }

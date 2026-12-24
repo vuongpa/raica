@@ -250,7 +250,8 @@ impl TableTab {
                 cell,
                 operator,
             } => {
-                let Some(clause) = value_filter(self.engine(cx), column, cell, *operator) else {
+                let Some(clause) = value_filter(self.engine(cx).dialect(), column, cell, *operator)
+                else {
                     return;
                 };
                 self.guard_discard(window, cx, move |tab, window, cx| {
@@ -817,7 +818,7 @@ impl TableTab {
         let engine = self.engine(cx);
         changes
             .iter()
-            .map(|change| change_statement(engine, &self.table, change))
+            .map(|change| change_statement(engine.dialect(), &self.table, change))
             .collect()
     }
 
@@ -1160,7 +1161,7 @@ impl TableTab {
             .collect();
         format!(
             "{} VALUES (…)",
-            insert_head(self.engine(cx), &import.table, &columns)
+            insert_head(self.engine(cx).dialect(), &import.table, &columns)
         )
     }
 
@@ -1425,7 +1426,7 @@ impl TableTab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(filter) = key_filter(self.engine(cx), &wanted) else {
+        let Some(filter) = key_filter(self.engine(cx).dialect(), &wanted) else {
             return;
         };
         let key = self.key(cx);
@@ -1542,7 +1543,7 @@ impl TableTab {
             hub: self.hub.clone(),
             key: self.key(cx),
             database,
-            statement: full_query(engine, &request),
+            statement: full_query(engine.dialect(), &request),
             target: self
                 .hub
                 .read(cx)

@@ -7,7 +7,7 @@ use std::{
     thread,
 };
 
-use raica_domain::{Cell, Column, Engine, Error, Refusal, Result, RowSink, Session};
+use raica_domain::{Cell, Column, Dialect, Error, Refusal, Result, RowSink, Session};
 use tokio::task::block_in_place;
 
 use super::{Comparison, Plan, Problem, Values, merge::merge};
@@ -29,7 +29,7 @@ enum Message {
 struct Feed {
     sender: SyncSender<Message>,
     run: Run,
-    engine: Engine,
+    dialect: Dialect,
     columns: Vec<String>,
 }
 
@@ -44,7 +44,7 @@ impl RowSink for Feed {
             .map(|(cell, column)| match cell {
                 Cell::Null => Ok(None),
                 Cell::Text(value)
-                    if self.engine == Engine::Sqlite
+                    if replaces_bad_text(self.dialect)
                         && value.contains(char::REPLACEMENT_CHARACTER) =>
                 {
                     Err(Error::Refused(Refusal::UndecodedText(column.clone())))
@@ -87,11 +87,18 @@ impl Iterator for Rows {
     }
 }
 
+fn replaces_bad_text(dialect: Dialect) -> bool {
+    match dialect {
+        Dialect::Sqlite => true,
+        Dialect::Postgres | Dialect::Mysql => false,
+    }
+}
+
 fn feed(session: &dyn Session, plan: &Plan, query: &str, sender: SyncSender<Message>, run: Run) {
     let sink = Feed {
         sender: sender.clone(),
         run,
-        engine: plan.engine,
+        dialect: plan.dialect,
         columns: plan
             .columns
             .iter()

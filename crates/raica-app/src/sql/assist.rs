@@ -162,7 +162,7 @@ fn written(engine: Engine, name: &str) -> String {
     if plain && !RESERVED.iter().any(|word| word.eq_ignore_ascii_case(name)) {
         name.to_string()
     } else {
-        quote_identifier(engine, name)
+        quote_identifier(engine.dialect(), name)
     }
 }
 

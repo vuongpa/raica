@@ -416,7 +416,8 @@ impl Assistant {
         statement: &str,
         arguments: &Value,
     ) -> Result<ResultSet, String> {
-        assistant_gate(statement, profile.engine).map_err(|blocked| blocked.to_string())?;
+        assistant_gate(statement, profile.engine.dialect())
+            .map_err(|blocked| blocked.to_string())?;
         let rows = arguments["max_rows"]
             .as_u64()
             .unwrap_or(DEFAULT_ROWS)

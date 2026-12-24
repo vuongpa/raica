@@ -13,7 +13,7 @@ pub struct Spot {
 pub fn spot(script: &str, engine: Engine, segment: &Segment, failure: &Error) -> Option<Spot> {
     let written = segment.template.as_ref().unwrap_or(&segment.text);
     if !script.get(segment.start..)?.starts_with(written)
-        || script_statements(written, engine).len() > 1
+        || script_statements(written, engine.dialect()).len() > 1
     {
         return None;
     }

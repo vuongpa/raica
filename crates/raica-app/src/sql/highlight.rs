@@ -3,7 +3,7 @@ use raica_ui::{Token, TokenClass};
 
 pub fn highlighter(engine: Engine) -> impl Fn(&str) -> Vec<Token> {
     move |text| {
-        sql::highlight(text, engine)
+        sql::highlight(text, engine.dialect())
             .into_iter()
             .map(|span| Token {
                 range: span.range,

@@ -211,7 +211,7 @@ fn body(pending: &Pending, cx: &App) -> impl IntoElement + use<> {
     let dangers: Vec<String> = pending
         .statements
         .iter()
-        .flat_map(|statement| hazards(statement, pending.engine))
+        .flat_map(|statement| hazards(statement, pending.engine.dialect()))
         .map(|hazard| strings.hazard(&hazard))
         .collect();
     let uncounted: Vec<String> = report

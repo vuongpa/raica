@@ -1,4 +1,4 @@
-use raica_domain::{Engine, Impact, RowEffect, sql::quote_identifier};
+use raica_domain::{Dialect, Impact, RowEffect, sql::quote_identifier};
 use rusqlite::{Connection, Result, params};
 
 const EVENTS: [(&str, RowEffect); 3] = [
@@ -22,7 +22,7 @@ pub(super) fn start(connection: &Connection) -> Result<()> {
         "CREATE TEMP TABLE raica_tally (id INTEGER PRIMARY KEY, name TEXT, effect INTEGER, \
          rows INTEGER NOT NULL DEFAULT 0)",
     )?;
-    let quote = |name: &str| quote_identifier(Engine::Sqlite, name);
+    let quote = |name: &str| quote_identifier(Dialect::Sqlite, name);
     let mut id = 0i64;
     for (schema, table) in tables(connection)? {
         let label = match schema.as_str() {

@@ -386,7 +386,7 @@ impl DataView {
                     |this| this.child(hint(strings.unfilled_note().to_string())),
                 )
                 .when(
-                    found.plan.engine == raica_domain::Engine::Postgres && comparison.missing > 0,
+                    found.plan.dialect == raica_domain::Dialect::Postgres && comparison.missing > 0,
                     |this| this.child(hint(strings.sequences_note().to_string())),
                 )
             })

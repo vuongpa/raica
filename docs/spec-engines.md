@@ -54,7 +54,7 @@ Hai điểm trong code cho phép engine mới lọt qua mà không ai quyết:
 ```rust
 pub enum Engine { Postgres, Cockroach, Mysql, Mariadb, Tidb, Sqlite, Duckdb, Clickhouse, SqlServer }
 
-pub enum Dialect { Postgres, Mysql, Sqlite, Duckdb, Clickhouse, Tsql }
+pub enum Dialect { Postgres, Mysql, Sqlite }
 
 pub enum Address { Server { port: u16 }, File }
 
@@ -89,7 +89,8 @@ Luật:
 
 - `capabilities` là một `match` không có `_`. Mỗi engine viết đủ mọi trường, không dùng `..`, không có `Default`. Thêm engine hay thêm trường thì compiler bắt quyết.
 - `Engine::ALL` sinh cùng enum bằng một `macro_rules` nhỏ để không quên được.
-- Hàm trong `sql/` nhận `Dialect` thay cho `Engine` và `match` hết các dialect. Code ngoài driver đọc `capabilities()`, không so sánh engine. Một test đọc mã nguồn và fail khi thấy so sánh hay nhánh `match` trên `Engine` ngoài `profile.rs`, `url.rs`, `import.rs` và thư mục driver.
+- `Dialect` chỉ có biến thể đang có engine dùng. Phase thêm engine thêm biến thể của nó (`Duckdb`, `Clickhouse`, `Tsql`) và compiler chỉ ra mọi chỗ phải quyết.
+- Hàm trong `sql/` nhận `Dialect` thay cho `Engine`. Luật đọc SQL dạng có hoặc không (comment `/*!`, dollar quote, `[..]`, commit ngầm...) nằm trong một bảng `Rules` mà mỗi dialect điền đủ mọi trường; chỗ còn lại `match` hết các dialect, không so sánh `==`. Code ngoài driver đọc `capabilities()`, không so sánh engine. Một test đọc mã nguồn và fail khi thấy so sánh hay nhánh `match` trên `Engine` ngoài `profile.rs`, `url.rs`, `import.rs` và thư mục driver.
 - `writes: None` nghĩa là Raica từ chối mọi câu ghi: không Safe run, manual commit, sửa lưới, undo, import. Engine mới lên bản đầu với `None` rồi mở dần.
 - `ai_tools` nằm trong `ByServer`, nên không khai được AI tools cho engine mà server không chặn ghi.
 - `ByTextCheck` chỉ nhận câu qua danh sách cho phép (một câu, mở đầu bằng từ đọc, không gọi hàm vượt ra ngoài). Form kết nối ghi: server không ép được chỉ đọc, hãy dùng tài khoản không có quyền ghi.

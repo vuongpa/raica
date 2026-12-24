@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use serde::de::IgnoredAny;
 
 use crate::{
-    Cell, Column, ColumnKind, Engine, Error, Refusal, Result, ResultSet, TableRef,
+    Cell, Column, ColumnKind, Dialect, Error, Refusal, Result, ResultSet, TableRef,
     sql::{qualified_name, quote_identifier, text_literal},
 };
 
@@ -40,12 +40,12 @@ fn markdown_field(value: &str) -> String {
         .replace(['\n', '\r'], "<br>")
 }
 
-pub fn to_sql_insert(engine: Engine, table: &TableRef, result: &ResultSet) -> Result<String> {
-    let target = qualified_name(engine, table);
+pub fn to_sql_insert(dialect: Dialect, table: &TableRef, result: &ResultSet) -> Result<String> {
+    let target = qualified_name(dialect, table);
     let names: Vec<String> = result
         .columns
         .iter()
-        .map(|column| quote_identifier(engine, &column.name))
+        .map(|column| quote_identifier(dialect, &column.name))
         .collect();
     let names = names.join(", ");
     let mut output = String::new();
@@ -57,7 +57,7 @@ pub fn to_sql_insert(engine: Engine, table: &TableRef, result: &ResultSet) -> Re
             .map(|(column, cell)| match cell {
                 Cell::Null => Ok("NULL".to_string()),
                 Cell::Binary(_) => Err(Error::Refused(Refusal::BinaryExport(column.name.clone()))),
-                Cell::Text(value) => Ok(sql_value(engine, column.kind, value)),
+                Cell::Text(value) => Ok(sql_value(dialect, column.kind, value)),
             })
             .collect::<Result<Vec<_>>>()?;
         output.push_str(&format!(
@@ -68,14 +68,14 @@ pub fn to_sql_insert(engine: Engine, table: &TableRef, result: &ResultSet) -> Re
     Ok(output)
 }
 
-fn sql_value(engine: Engine, kind: ColumnKind, value: &str) -> String {
+fn sql_value(dialect: Dialect, kind: ColumnKind, value: &str) -> String {
     match kind {
         ColumnKind::Number | ColumnKind::Bool => {
             typed_json(kind, value).map(|typed| typed.to_ascii_uppercase())
         }
         _ => None,
     }
-    .unwrap_or_else(|| text_literal(engine, value))
+    .unwrap_or_else(|| text_literal(dialect, value))
 }
 
 pub fn to_csv(result: &ResultSet) -> String {
@@ -325,13 +325,13 @@ mod tests {
         };
         let mut result = result();
         assert_eq!(
-            to_sql_insert(Engine::Postgres, &table, &result),
+            to_sql_insert(Dialect::Postgres, &table, &result),
             Err(Error::Refused(Refusal::BinaryExport("blob".into())))
         );
         result.rows[0][4] = Cell::Null;
         result.rows[0][1] = Cell::text("O'Brien");
         assert_eq!(
-            to_sql_insert(Engine::Postgres, &table, &result).unwrap(),
+            to_sql_insert(Dialect::Postgres, &table, &result).unwrap(),
             "INSERT INTO \"s\".\"t\" (\"id\", \"id\", \"ok\", \"doc\", \"blob\") VALUES (12345678901234567890.5, 'O''Brien', TRUE, '{\"a\":[1]}', NULL);\nINSERT INTO \"s\".\"t\" (\"id\", \"id\", \"ok\", \"doc\", \"blob\") VALUES ('NaN', '', NULL, NULL, NULL);\n"
         );
     }

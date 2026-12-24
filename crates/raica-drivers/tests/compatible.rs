@@ -126,7 +126,7 @@ impl Bench {
     }
 
     fn risk(&self, statement: &str) -> Risk {
-        risk_of(&self.sql(statement), self.server.engine())
+        risk_of(&self.sql(statement), self.server.engine().dialect())
     }
 
     fn refused_outside_a_safe_run(&self, statement: &str) {
@@ -234,7 +234,7 @@ fn mariadb_analyze_of_a_write_is_warned_and_stays_pending() {
     let delete = bench.sql("analyze format=json delete from {t}");
     bench.refused_outside_a_safe_run(&delete);
     assert_eq!(
-        hazards(&delete, Engine::Mysql),
+        hazards(&delete, Engine::Mysql.dialect()),
         [Hazard::DeleteAllRows(bench.sql("{t}"))]
     );
 }

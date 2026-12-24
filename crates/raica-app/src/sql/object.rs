@@ -21,7 +21,7 @@ pub fn object_at<'a>(
     let range = word_at(script, offset)?;
     let name = &script[range.clone()];
     let qualifier = qualifier_of(&script[..range.start]);
-    let statement = script_statements(script, engine)
+    let statement = script_statements(script, engine.dialect())
         .into_iter()
         .find(|statement| statement.start <= range.start && range.end <= statement.end)
         .map_or("", |statement| &script[statement]);
