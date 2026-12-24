@@ -106,7 +106,12 @@ impl ProStrings for English {
     }
 
     fn schema_summary(&self, differences: usize, ticked: usize) -> String {
-        format!("{differences} differences, {ticked} ticked")
+        let noun = if differences == 1 {
+            "difference"
+        } else {
+            "differences"
+        };
+        format!("{differences} {noun}, {ticked} ticked")
     }
 
     fn change(&self, change: Change) -> &'static str {
@@ -182,7 +187,8 @@ impl ProStrings for English {
     }
 
     fn rows_read(&self, rows: u64) -> String {
-        format!("{rows} rows read")
+        let noun = if rows == 1 { "row" } else { "rows" };
+        format!("{rows} {noun} read")
     }
 
     fn refused(&self, refused: &Refused) -> String {
@@ -211,7 +217,8 @@ impl ProStrings for English {
     }
 
     fn row_totals(&self, source: u64, target: u64) -> String {
-        format!("{source} rows in source, {target} in target")
+        let noun = if source == 1 { "row" } else { "rows" };
+        format!("{source} {noun} in source, {target} in target")
     }
 
     fn missing_rows(&self, count: u64) -> String {

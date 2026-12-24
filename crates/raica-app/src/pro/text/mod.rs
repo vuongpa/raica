@@ -113,3 +113,21 @@ pub fn command(blocked: &Blocked, engine: Engine) -> Option<&'static str> {
         (Blocked::NoAccess(_) | Blocked::NoStatistics, _) => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use raica_domain::Language;
+
+    use super::strings;
+
+    #[test]
+    fn one_of_something_is_written_in_the_singular() {
+        let english = strings(Language::English);
+        assert_eq!(english.schema_summary(1, 0), "1 difference, 0 ticked");
+        assert_eq!(english.schema_summary(4, 2), "4 differences, 2 ticked");
+        assert_eq!(english.row_totals(1, 3), "1 row in source, 3 in target");
+        assert_eq!(english.row_totals(0, 1), "0 rows in source, 1 in target");
+        assert_eq!(english.rows_read(1), "1 row read");
+        assert_eq!(english.rows_read(2), "2 rows read");
+    }
+}
