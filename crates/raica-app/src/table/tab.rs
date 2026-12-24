@@ -24,7 +24,7 @@ use crate::{
     connections::{ConnectionHub, SessionKey, Target},
     dialogs::{self, Confirmation},
     export::{self, Format},
-    grid::{DataGrid, EditAccess, GridEvent, Lock, Narrowing, Shown},
+    grid::{DataGrid, EditAccess, GridEvent, Lock, Narrowing, Place, Shown},
     i18n::{self, Message, Strings, tr},
     keymap, safe_run,
     server_messages::server_messages,
@@ -68,6 +68,14 @@ struct Location {
     table: TableRef,
     kind: TableKind,
     filter: String,
+    sort: Vec<Sort>,
+    spot: Option<Spot>,
+}
+
+#[derive(Clone)]
+struct Spot {
+    rows: u64,
+    place: Place,
 }
 
 pub struct TableTab {
@@ -99,6 +107,7 @@ pub struct TableTab {
     messages: ServerMessages,
     back: Vec<Location>,
     forward: Vec<Location>,
+    returning: Option<Spot>,
     pending_export: Option<Format>,
     pending_import: bool,
     pending_last: bool,
@@ -212,6 +221,7 @@ impl TableTab {
             messages: ServerMessages::default(),
             back: Vec::new(),
             forward: Vec::new(),
+            returning: None,
             pending_export: None,
             pending_import: false,
             pending_last: false,
@@ -507,11 +517,14 @@ impl TableTab {
     fn load(&mut self, reload: Reload, window: &mut Window, cx: &mut Context<Self>) {
         let key = self.key(cx);
         let session = self.hub.update(cx, |hub, cx| hub.session(&key, cx));
+        let returning = self.returning.take();
         let loaded_rows = self.grid.read(cx).row_count(cx) as u64;
-        let limit = match reload {
-            Reload::InPlace => loaded_rows.max(self.fetch_limit(cx)),
-            Reload::FromTop => self.fetch_limit(cx),
+        let wanted = match (reload, &returning) {
+            (Reload::InPlace, _) => loaded_rows,
+            (Reload::FromTop, Some(spot)) => spot.rows,
+            (Reload::FromTop, None) => 0,
         };
+        let limit = wanted.max(self.fetch_limit(cx));
         let mut request = self.request(0, limit);
         self.replacing = true;
         self.sync_freeze(cx);
@@ -548,7 +561,7 @@ impl TableTab {
                 match loaded {
                     Ok((structure, Ok(page))) => {
                         tab.describe(structure, cx);
-                        tab.present(reload, page, window, cx);
+                        tab.present(reload, page, returning, window, cx);
                     }
                     Ok((structure, Err(error))) => {
                         tab.describe(structure, cx);
@@ -601,6 +614,7 @@ impl TableTab {
         &mut self,
         reload: Reload,
         page: ResultSet,
+        returning: Option<Spot>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -634,7 +648,10 @@ impl TableTab {
             Reload::InPlace => grid.refresh(shown, cx),
             Reload::FromTop => {
                 grid.show(shown, cx);
-                grid.select_first(cx);
+                match &returning {
+                    Some(spot) => grid.return_to(&spot.place, cx),
+                    None => grid.select_first(cx),
+                }
             }
         });
         if let Some(format) = self.pending_export.take() {
@@ -1418,20 +1435,28 @@ impl TableTab {
             table,
             kind,
             filter,
+            sort: Vec::new(),
+            spot: None,
         };
         self.guard_discard(window, cx, move |tab, window, cx| {
-            let current = tab.location();
+            let current = tab.location(cx);
             tab.back.push(current);
             tab.forward.clear();
             tab.go(target.clone(), window, cx);
         });
     }
 
-    fn location(&self) -> Location {
+    fn location(&self, cx: &App) -> Location {
+        let grid = self.grid.read(cx);
         Location {
             table: self.table.clone(),
             kind: self.kind,
             filter: self.applied_filter.clone().unwrap_or_default(),
+            sort: self.sort.clone(),
+            spot: self.loaded.then(|| Spot {
+                rows: grid.row_count(cx) as u64,
+                place: grid.place(cx),
+            }),
         }
     }
 
@@ -1439,7 +1464,7 @@ impl TableTab {
         self.table = location.table;
         self.kind = location.kind;
         self.view = TableView::Data;
-        self.sort.clear();
+        self.sort = location.sort;
         self.structure = None;
         self.loaded = false;
         self.has_more = false;
@@ -1451,6 +1476,7 @@ impl TableTab {
         self.grid.update(cx, |grid, cx| {
             grid.show(Shown::locked(ResultSet::default(), Lock::GridResult), cx)
         });
+        self.returning = location.spot;
         self.load(Reload::FromTop, window, cx);
         cx.emit(TableTabEvent::Changed);
     }
@@ -1465,7 +1491,7 @@ impl TableTab {
             return;
         }
         self.guard_discard(window, cx, move |tab, window, cx| {
-            let current = tab.location();
+            let current = tab.location(cx);
             let target = if forward {
                 tab.forward.pop()
             } else {

@@ -7,7 +7,7 @@ use gpui::{
     App, Axis, Bounds, ClipboardItem, Context, DragMoveEvent, EntityId, EventEmitter, FocusHandle,
     Focusable, FontFeatures, InteractiveElement, IntoElement, KeyBinding, MouseButton,
     ParentElement, Pixels, Point, Render, ScrollEvent, ScrollStrategy, SharedString, Styled,
-    UniformListScrollHandle, Window, actions, div, prelude::FluentBuilder as _, px, uniform_list,
+    UniformListScrollHandle, Window, actions, div, prelude::FluentBuilder as _, px, uniform_list, point,
 };
 use gpui_base::{ElementExt as _, input::Copy};
 
@@ -121,6 +121,7 @@ pub struct DataTable<S: TableSource> {
     pub(super) focus: FocusHandle,
     pub(super) vertical: UniformListScrollHandle,
     pub(super) horizontal: HorizontalScroll,
+    restored_left: Option<Pixels>,
     pub(super) bounds: Bounds<Pixels>,
     pub(super) editing: Option<Editing>,
     pub(super) refusal: Option<Refusal>,
@@ -147,6 +148,7 @@ impl<S: TableSource> DataTable<S> {
             focus: cx.focus_handle(),
             vertical: UniformListScrollHandle::new(),
             horizontal: HorizontalScroll::default(),
+            restored_left: None,
             bounds: Bounds::default(),
             editing: None,
             refusal: None,
@@ -175,7 +177,24 @@ impl<S: TableSource> DataTable<S> {
         self.reached = 0;
         self.vertical.scroll_to_item(0, ScrollStrategy::Top);
         self.horizontal.scroll_to(px(0.));
+        self.restored_left = None;
         self.refresh(cx);
+    }
+
+    pub fn scrolled(&self) -> Point<Pixels> {
+        let down = self.vertical.0.borrow().base_handle.offset().y;
+        point(self.horizontal.scrolled(), down)
+    }
+
+    pub fn restore(&mut self, cursor: CellPosition, scrolled: Point<Pixels>, cx: &mut Context<Self>) {
+        self.apply_selection(Selection::cell(cursor), cx);
+        let mut vertical = self.vertical.0.borrow_mut();
+        vertical.deferred_scroll_to_item = None;
+        vertical
+            .base_handle
+            .set_offset(point(px(0.), scrolled.y));
+        drop(vertical);
+        self.restored_left = Some(scrolled.x);
     }
 
     pub fn rows_inserted(&mut self, at: usize, count: usize, cx: &mut Context<Self>) {
@@ -504,6 +523,9 @@ impl<S: TableSource> Render for DataTable<S> {
         self.measure_columns(window, cx);
         self.horizontal
             .set_content(self.column_left(self.widths.len()));
+        if let Some(left) = self.restored_left.take() {
+            self.horizontal.scroll_to(left);
+        }
         let theme = Theme::of(cx).clone();
         let content = theme.surface(Surface::Content);
         let header = self.render_header(window, cx);

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use gpui::{
     App, AppContext as _, ClipboardItem, Context, Entity, EventEmitter, Focusable as _,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, WeakEntity, Window, div,
+    Styled as _, Subscription, WeakEntity, Window, div, Pixels, Point,
 };
 use raica_domain::{
     Cell, Column, ColumnKind, Engine, ResultSet, RowChange, Sort, TableRef, Totals, pretty_json,
@@ -154,6 +154,13 @@ impl Shown {
             links: HashSet::new(),
         }
     }
+}
+
+#[derive(Clone)]
+pub struct Place {
+    cursor: Option<CellPosition>,
+    identity: Option<Vec<Cell>>,
+    scrolled: Point<Pixels>,
 }
 
 pub struct DataGrid {
@@ -315,19 +322,40 @@ impl DataGrid {
     }
 
     pub fn refresh(&mut self, shown: Shown, cx: &mut Context<Self>) {
-        let at = self.table.read(cx).cursor();
-        let identity = at.and_then(|at| self.identity(at.row, cx));
+        let place = self.place(cx);
         self.show(shown, cx);
-        let Some(mut at) = at else {
+        if let Some(at) = self.find(&place, cx) {
+            self.table.update(cx, |table, cx| table.select(at, cx));
+        }
+    }
+
+    pub fn place(&self, cx: &App) -> Place {
+        let table = self.table.read(cx);
+        let cursor = table.cursor();
+        Place {
+            cursor,
+            identity: cursor.and_then(|at| self.identity(at.row, cx)),
+            scrolled: table.scrolled(),
+        }
+    }
+
+    pub fn return_to(&mut self, place: &Place, cx: &mut Context<Self>) {
+        let Some(at) = self.find(place, cx) else {
             return;
         };
-        if let Some(identity) = identity {
-            let rows = self.row_count(cx);
-            at.row = (0..rows)
-                .find(|&row| self.identity(row, cx).as_ref() == Some(&identity))
+        self.table
+            .update(cx, |table, cx| table.restore(at, place.scrolled, cx));
+        self.sync_record(cx);
+    }
+
+    fn find(&self, place: &Place, cx: &App) -> Option<CellPosition> {
+        let mut at = place.cursor?;
+        if let Some(identity) = &place.identity {
+            at.row = (0..self.row_count(cx))
+                .find(|&row| self.identity(row, cx).as_ref() == Some(identity))
                 .unwrap_or(at.row);
         }
-        self.table.update(cx, |table, cx| table.select(at, cx));
+        Some(at)
     }
 
     fn identity(&self, row: usize, cx: &App) -> Option<Vec<Cell>> {
