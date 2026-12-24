@@ -32,6 +32,7 @@ use crate::{
     navigator::{NavigatorEvent, NavigatorPanel, NodeRef},
     pro::{OpenScript, ProKind, ProTab},
     services::Services,
+    sessions::SessionsTab,
     sql::{Placement, RunScope, SqlTab, SqlTabEvent},
     table::{TableTab, TableTabEvent, TableView},
     undo,
@@ -585,6 +586,27 @@ impl Workbench {
         }
     }
 
+    fn open_sessions(
+        &mut self,
+        connection: ConnectionId,
+        database: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = self.tabs.iter().position(
+            |tab| matches!(tab, WorkTab::Sessions(sessions) if sessions.read(cx).connection == connection),
+        );
+        if let Some(index) = open {
+            return self.activate(index, window, cx);
+        }
+        let hub = self.hub.clone();
+        let services = hub.read(cx).services().clone();
+        let tab = cx.new(|cx| SessionsTab::new(hub, services, connection, database, window, cx));
+        cx.observe(&tab, |_, _, cx| cx.notify()).detach();
+        self.tabs.push(WorkTab::Sessions(tab));
+        self.activate(self.tabs.len() - 1, window, cx);
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn open_table(
         &mut self,
@@ -690,6 +712,14 @@ impl Workbench {
             NavigatorEvent::ScriptPicker(connection, database) => {
                 pickers::scripts(&self.hub, *connection, database.clone(), window, cx)
             }
+            NavigatorEvent::Sessions(connection, database) => {
+                self.open_sessions(*connection, database.clone(), window, cx)
+            }
+            NavigatorEvent::Compose {
+                connection,
+                database,
+                content,
+            } => self.new_script(*connection, database.clone(), content.clone(), window, cx),
             NavigatorEvent::Edit(connection) => {
                 let profile = self.hub.read(cx).profile(*connection).cloned();
                 open_connection_dialog(self.hub.clone(), profile, window, cx);
@@ -1265,6 +1295,7 @@ impl Workbench {
                 let key = tab.read(cx).key(cx);
                 self.hub.update(cx, |hub, cx| hub.refresh_catalog(&key, cx));
             }
+            Some(WorkTab::Sessions(tab)) => tab.update(cx, |tab, cx| tab.reload(window, cx)),
             Some(WorkTab::Pro(_)) | None => {}
         }
     }
@@ -1395,6 +1426,7 @@ impl Render for Workbench {
             Some(WorkTab::Sql(tab)) => tab.clone().into_any_element(),
             Some(WorkTab::Table(tab)) => tab.clone().into_any_element(),
             Some(WorkTab::Pro(tab)) => tab.clone().into_any_element(),
+            Some(WorkTab::Sessions(tab)) => tab.clone().into_any_element(),
             None if self.hub.read(cx).profiles().is_empty() => self.first_run(cx),
             None => div().into_any_element(),
         };
@@ -1477,7 +1509,7 @@ impl Render for Workbench {
                 match shell.tabs.get(shell.active) {
                     Some(WorkTab::Table(tab)) => tab.update(cx, |tab, cx| tab.save(window, cx)),
                     Some(WorkTab::Sql(tab)) => tab.update(cx, |tab, cx| tab.save(window, cx)),
-                    Some(WorkTab::Pro(_)) | None => {}
+                    Some(WorkTab::Pro(_) | WorkTab::Sessions(_)) | None => {}
                 }
             }))
             .on_action(

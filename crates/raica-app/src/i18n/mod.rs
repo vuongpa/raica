@@ -6,9 +6,9 @@ pub use message::Message;
 
 use gpui::{App, Context, Global, Subscription, Window};
 use raica_domain::{
-    CertificateFault, Environment, Error, ImportFault, ImportNote, Language, NoUndo, PasswordHome,
-    Refusal, RowEffect, Skip, SkipReason, SslMode, Totals, Transport, Uncounted, UrlFault,
-    sql::Hazard,
+    CertificateFault, Engine, Environment, Error, ImportFault, ImportNote, Language, NoUndo,
+    PasswordHome, Refusal, RowEffect, Skip, SkipReason, SslMode, Totals, Transport, Uncounted,
+    UrlFault, sql::Hazard,
 };
 use raica_ui::{Labels, set_labels};
 
@@ -364,6 +364,37 @@ pub trait Strings: Sync {
     fn unique(&self) -> &'static str;
     fn value(&self) -> &'static str;
     fn view_object(&self) -> &'static str;
+    fn rename_table(&self) -> &'static str;
+    fn truncate_table(&self) -> &'static str;
+    fn drop_table(&self) -> &'static str;
+    fn sessions_and_locks(&self) -> &'static str;
+    fn session_columns(&self) -> [&'static str; 9];
+    fn cancel_statement(&self) -> &'static str;
+    fn terminate_session(&self) -> &'static str;
+    fn session_count(&self, sessions: u64) -> String;
+    fn sessions_blocked(&self, sessions: u64) -> String;
+    fn cancel_statement_message(
+        &self,
+        session: u64,
+        user: &str,
+        database: &str,
+        connection: &str,
+    ) -> String;
+    fn terminate_session_message(
+        &self,
+        session: u64,
+        user: &str,
+        database: &str,
+        connection: &str,
+    ) -> String;
+    fn cancel_sent(&self, session: u64) -> String;
+    fn terminate_sent(&self, session: u64) -> String;
+    fn sessions_read_only(&self) -> &'static str;
+    fn sessions_others_hidden(&self, engine: Engine) -> &'static str;
+    fn sessions_blockers_unknown(&self, reason: &str) -> String;
+    fn sessions_this_list(&self) -> &'static str;
+    fn lock_holder_without_session(&self) -> &'static str;
+    fn sessions_stopped(&self) -> &'static str;
     fn caret(&self, line: u64, column: u64, statement: u64, total: u64) -> String;
     fn fetched(&self, rows: u64) -> String;
     fn fetched_more(&self, rows: u64) -> String;

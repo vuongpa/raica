@@ -14,6 +14,7 @@ mod safe_run;
 mod safety;
 mod server_messages;
 mod services;
+mod sessions;
 mod sql;
 mod startup;
 mod table;

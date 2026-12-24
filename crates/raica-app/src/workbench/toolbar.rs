@@ -136,7 +136,11 @@ impl Workbench {
             .collect();
         let selected = current.and_then(|current| ids.iter().position(|id| *id == current));
         let busy = self.tabs.get(self.active).is_some_and(|tab| {
-            tab.is_busy(cx) || matches!(tab, WorkTab::Table(_) | WorkTab::Pro(_))
+            tab.is_busy(cx)
+                || matches!(
+                    tab,
+                    WorkTab::Table(_) | WorkTab::Pro(_) | WorkTab::Sessions(_)
+                )
         });
         let shell = cx.entity();
         Select::new("connection-select")
