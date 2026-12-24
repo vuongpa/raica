@@ -120,9 +120,15 @@ impl Layers {
     }
 
     fn close_dialog_id(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.dialogs.last().is_some_and(|dialog| dialog.id == id) {
-            self.close_dialog(window, cx);
+        let Some(at) = self.dialogs.iter().position(|dialog| dialog.id == id) else {
+            return;
+        };
+        if at + 1 == self.dialogs.len() {
+            return self.close_dialog(window, cx);
         }
+        let closed = self.dialogs.remove(at);
+        self.dialogs[at].previous = closed.previous;
+        cx.notify();
     }
 
     pub(crate) fn close_all_dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
