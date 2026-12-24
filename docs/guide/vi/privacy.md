@@ -2,7 +2,7 @@
 
 ## Kết nối mạng
 
-Raica không có tài khoản, không gửi dữ liệu sử dụng, không gửi báo cáo lỗi và không tự kiểm tra bản mới. Nó chỉ kết nối tới các server database bạn cấu hình, và tới máy SSH của chúng qua lệnh `ssh` của bạn khi kết nối dùng tunnel. Trong Raica không có HTTP client.
+Raica không gửi dữ liệu sử dụng, không gửi báo cáo lỗi và không tự kiểm tra bản mới. Bản beta này không có tài khoản và không kiểm bản quyền, kể cả với [tính năng Pro](pro.md). Nó chỉ kết nối tới các server database bạn cấu hình, và tới máy SSH của chúng qua lệnh `ssh` của bạn khi kết nối dùng tunnel. Trong Raica không có HTTP client.
 
 Trong menu **Trợ giúp**, mục **Xem bản mới trên GitHub** mở một trang trên trình duyệt. Mục **Chép thông tin chẩn đoán** đưa phiên bản Raica, hệ điều hành, máy chủ hiển thị và card đồ hoạ vào clipboard. Trong đó không có host, user hay mật khẩu, và Raica không gửi đi đâu.
 

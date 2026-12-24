@@ -16,6 +16,7 @@ pub struct Segment {
     pub start: usize,
     pub text: String,
     pub cut_before: Option<String>,
+    pub template: Option<String>,
 }
 
 fn segment(script: &str, engine: Engine, range: Range<usize>) -> Option<Segment> {
@@ -25,6 +26,7 @@ fn segment(script: &str, engine: Engine, range: Range<usize>) -> Option<Segment>
         start: range.start + raw.len() - raw.trim_start().len(),
         text: text.to_string(),
         cut_before: continuation_after(script, engine, range.end),
+        template: None,
     })
 }
 

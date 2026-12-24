@@ -68,6 +68,30 @@ A semicolon or a blank line ends a statement.
 
 Completion opens as you type, or with `Ctrl+Space`. After `JOIN` or `ON` it offers joins from foreign keys. Right after `*` it offers the list of columns. `Ctrl`+click a table name or alias, or press `F4` on it, to open the table.
 
+## Parameters
+
+Write `:name` where a value goes, for example `select * from users where email = :email`. When you run or explain the statement, Raica asks for each value:
+
+- **Text** becomes a quoted string. Quotes and backslashes inside it cannot end the string.
+- **NULL** writes `NULL`.
+- **Raw** puts what you typed into the statement as it is. Use it for a number in MySQL's `LIMIT`, a list, or an expression. Raw text is SQL, so type it with the same care.
+
+The dialog shows the statement that will run. The Production confirmation, Safe run, and History see that same statement. Raica remembers the values for the connection until you quit.
+
+A colon is not a parameter inside a string, a comment, a quoted name, or a `$$` body, nor in `::`, `:=`, or an array slice. Put a space, `(`, `,`, or an operator such as `=` before the colon.
+
+PostgreSQL text cannot hold a NUL character, so Raica refuses such a value. For MySQL, a value with a backslash or a NUL is written in hexadecimal. If a statement with parameters has a string that could be read two ways, such as `'it\'s'`, Raica does not run it. Write a quote inside a string as `''`.
+
+## Format SQL
+
+Press `Ctrl+Shift+F` to format the selection, or the whole script when nothing is selected. Formatting changes only spaces, line breaks, and the case of keywords. Raica compares the statement before and after, and leaves the text as it was if anything else would differ. `Ctrl+Z` undoes it in one step.
+
+The bodies of routines and triggers keep their layout.
+
+## Server messages
+
+PostgreSQL notices and warnings, and MySQL warnings, appear under the result of the statement that raised them, also when the statement fails. Safe run shows them before you choose Commit. Raica keeps the first 200 and counts the rest.
+
 ## Work with results
 
 Each run shows its rows under the editor. Pin a result tab with `Ctrl+Shift+P` to keep it. You can filter and sort query results too.

@@ -100,6 +100,7 @@ pub trait Strings: Sync {
     fn running(&self) -> &'static str;
     fn previous_still_running(&self) -> &'static str;
     fn nothing_to_run(&self) -> &'static str;
+    fn format_refused(&self) -> &'static str;
     fn only_reads_load_more(&self) -> &'static str;
     fn rows_affected(&self, rows: u64) -> String;
     fn rows(&self, rows: u64) -> String;
@@ -163,6 +164,12 @@ pub trait Strings: Sync {
 
     fn copy_sql(&self) -> &'static str;
     fn more_statements(&self, count: u64) -> String;
+    fn more_messages(&self, count: u64) -> String;
+    fn parameters_title(&self) -> &'static str;
+    fn parameter_text(&self) -> &'static str;
+    fn parameter_raw(&self) -> &'static str;
+    fn parameters_run(&self) -> &'static str;
+    fn parameters_explain(&self) -> &'static str;
 
     fn destructive_title(&self) -> &'static str;
     fn destructive_prod_title(&self) -> &'static str;

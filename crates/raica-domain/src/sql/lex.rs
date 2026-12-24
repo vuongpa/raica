@@ -4,7 +4,7 @@ use super::split::statements;
 use crate::Engine;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     Comment,
     Word,
     Quoted,
@@ -13,12 +13,12 @@ pub(crate) enum Kind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Token {
+pub struct Token {
     pub kind: Kind,
     pub range: Range<usize>,
 }
 
-pub(crate) fn tokens(script: &str, engine: Engine) -> Vec<Token> {
+pub fn tokens(script: &str, engine: Engine) -> Vec<Token> {
     let mut tokens = scan(script, engine);
     tokens.retain(|token| token.kind != Kind::Comment);
     tokens
@@ -34,6 +34,31 @@ pub(crate) fn scan(script: &str, engine: Engine) -> Vec<Token> {
         unterminated: false,
     }
     .collect()
+}
+
+pub(crate) fn other_scans(script: &str, engine: Engine) -> Vec<Vec<Token>> {
+    let others = Escapes::chosen_by_user(engine);
+    if others.is_empty() || !script.contains('\\') {
+        return Vec::new();
+    }
+    [script.to_string(), swallow_backslashes(script)]
+        .iter()
+        .flat_map(|text| {
+            std::iter::once(Escapes::usual(engine))
+                .chain(others.iter().copied())
+                .map(|escapes| {
+                    Lexer {
+                        script: text,
+                        engine,
+                        position: 0,
+                        executable_comment: false,
+                        escapes,
+                        unterminated: false,
+                    }
+                    .collect()
+                })
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy)]

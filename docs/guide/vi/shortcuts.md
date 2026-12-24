@@ -42,6 +42,7 @@ Trên macOS, chỗ nào ghi `Ctrl` thì dùng `Cmd`, trừ `Ctrl+Tab`, `Ctrl+Shi
 | `Ctrl+H` | Tìm và thay thế |
 | `Ctrl+/` | Comment hoặc bỏ comment dòng |
 | `Ctrl+Shift+/` | Comment khối |
+| `Ctrl+Shift+F` | Định dạng phần đang bôi, hoặc cả script |
 | `Ctrl+Z`, `Ctrl+Y` | Hoàn tác và làm lại phần vừa gõ. Trên macOS là `Cmd+Z` và `Cmd+Shift+Z` |
 | `Ctrl`+bấm, `F4` | Mở bảng đang được nhắc tại con trỏ |
 | `Ctrl+S` | Ghi script vào file mà nó được mở từ đó |

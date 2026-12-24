@@ -11,9 +11,9 @@ use mysql_async::{
     prelude::Queryable,
 };
 use raica_domain::{
-    ColumnValues, ConnectionProfile, Driver, Engine, Error, ErrorAt, NoUndo, Outcome, Result,
-    Reversed, RowSink, SchemaObject, Session, SslMode, TableRef, TableStructure, TableSummary,
-    Transport, UndoColumn, UndoTable,
+    ColumnValues, ConnectionProfile, Driver, Engine, Error, ErrorAt, KEPT_MESSAGES, NoUndo,
+    Outcome, Result, Reversed, RowSink, SchemaObject, ServerMessage, ServerMessages, Session,
+    Severity, SslMode, TableRef, TableStructure, TableSummary, Transport, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, quote_identifier, risk_of, statements, text_literal},
 };
 
@@ -207,6 +207,7 @@ impl Connector for MysqlConnector {
             limits_before: None,
             inexact: None,
             mode_before_import: None,
+            heard: ServerMessages::default(),
         });
         Ok(Opened {
             link,
@@ -258,6 +259,7 @@ struct MysqlLink {
     limits_before: Option<(u64, u64, u64)>,
     inexact: Option<(String, String)>,
     mode_before_import: Option<String>,
+    heard: ServerMessages,
 }
 
 impl MysqlLink {
@@ -279,19 +281,70 @@ impl MysqlLink {
             .map_err(|error| self.failure(error))
     }
 
-    async fn read(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
-        rows::read(&mut self.connection, statement, max_rows)
+    async fn listen(&mut self, failure: Option<&MysqlError>) {
+        let raised = match failure {
+            Some(MysqlError::Server(server)) => Some((server.code, server.message.clone())),
+            Some(error) if error.is_fatal() => return,
+            Some(_) => None,
+            None if self.connection.get_warnings() == 0 => return,
+            None => None,
+        };
+        let counted = u64::from(self.connection.get_warnings());
+        let heard_before = self.heard.kept.len() as u64 + self.heard.dropped;
+        let asked = format!("SHOW WARNINGS LIMIT {}", KEPT_MESSAGES + 1);
+        let Ok(mut found) = self
+            .connection
+            .query::<(String, u16, String), _>(asked)
             .await
-            .map_err(|error| {
-                let line = syntax_error_line(&error);
-                match (self.failure(error), line) {
-                    (Error::Query(message), Some(line)) => Error::QueryAt {
-                        message,
-                        at: ErrorAt::Line(line),
-                    },
-                    (failure, _) => failure,
-                }
+        else {
+            return;
+        };
+        if let Some((code, message)) = raised
+            && let Some(index) = found.iter().rposition(|(level, found_code, text)| {
+                level == "Error" && *found_code == code && *text == message
             })
+        {
+            found.remove(index);
+        }
+        for (level, code, text) in found {
+            self.heard.push(ServerMessage {
+                severity: match level.as_str() {
+                    "Error" => Severity::Error,
+                    "Warning" => Severity::Warning,
+                    _ => Severity::Notice,
+                },
+                code: code.to_string(),
+                text,
+            });
+        }
+        if failure.is_none() {
+            let shown = self.heard.kept.len() as u64 + self.heard.dropped - heard_before;
+            self.heard.dropped += counted.saturating_sub(shown);
+        }
+    }
+
+    async fn change(&mut self, statement: &str) -> Result<(u64, Option<u64>)> {
+        let done = self.connection.query_drop(statement).await;
+        let affected = self.connection.affected_rows();
+        let generated = self.connection.last_insert_id();
+        self.listen(done.as_ref().err()).await;
+        done.map_err(|error| self.failure(error))?;
+        Ok((affected, generated))
+    }
+
+    async fn read(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
+        let read = rows::read(&mut self.connection, statement, max_rows).await;
+        self.listen(read.as_ref().err()).await;
+        read.map_err(|error| {
+            let line = syntax_error_line(&error);
+            match (self.failure(error), line) {
+                (Error::Query(message), Some(line)) => Error::QueryAt {
+                    message,
+                    at: ErrorAt::Line(line),
+                },
+                (failure, _) => failure,
+            }
+        })
     }
 
     async fn bounded(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
@@ -370,7 +423,12 @@ impl Link for MysqlLink {
             .map_err(|error| self.failure(error))
     }
 
+    fn take_messages(&mut self) -> ServerMessages {
+        std::mem::take(&mut self.heard)
+    }
+
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
+        self.take_messages();
         if selects(statement) {
             self.bounded(statement, max_rows).await
         } else {
@@ -379,8 +437,7 @@ impl Link for MysqlLink {
     }
 
     async fn run(&mut self, statement: &str) -> Result<u64> {
-        self.command(statement).await?;
-        Ok(self.connection.affected_rows())
+        Ok(self.change(statement).await?.0)
     }
 
     async fn unwritable_columns(&mut self, table: &TableRef) -> Result<Vec<String>> {
@@ -545,8 +602,7 @@ impl Link for MysqlLink {
                 .is_empty(),
             None => false,
         };
-        self.command(statement).await?;
-        let generated = self.connection.last_insert_id();
+        let (_, generated) = self.change(statement).await?;
         let named: Option<Vec<(String, String)>> = keys
             .columns
             .iter()

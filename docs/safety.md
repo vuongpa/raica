@@ -54,6 +54,18 @@ A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, c
 | The old rows are in files only your account can read, deleted after 7 days or with their connection | `keeps_undo_data_private_and_shrinks_it_in_place`, `deletes_undo_data_after_seven_days`, `deleting_a_connection_deletes_its_undo_data` |
 | The old rows are saved before Commit is possible, and dropped when nothing was committed | by hand |
 
+## Compare and analyze (Pro)
+
+| Promise | Proof |
+|---|---|
+| A schema script leaves out drops and type changes unless you tick them | `postgres_schema_script_makes_the_target_like_the_source`, `mysql_schema_script_makes_the_target_like_the_source`, `sqlite_schema_script_makes_the_target_like_the_source` |
+| A data script has no `DELETE` unless you tick it | `postgres_data_script_makes_the_target_like_the_source`, `mysql_data_script_makes_the_target_like_the_source`, `sqlite_data_script_makes_the_target_like_the_source` |
+| A table without a primary key is not compared | `data_compare_refuses_a_table_without_a_primary_key` |
+| A stopped data compare shows no result | `a_stopped_data_compare_reports_no_result` |
+| More than 10,000 differences give counts and no script | `more_than_ten_thousand_changes_get_a_count_and_no_script` |
+| Slow queries enables nothing on the server | `postgres_slow_queries_say_what_is_missing_and_enable_nothing` |
+| These screens connect read-only and open scripts in the editor without running them | by hand |
+
 ## Any connection
 
 | Promise | Proof |

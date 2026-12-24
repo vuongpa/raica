@@ -42,6 +42,7 @@ On macOS use `Cmd` where this page says `Ctrl`, except for `Ctrl+Tab`, `Ctrl+Shi
 | `Ctrl+H` | Find and replace |
 | `Ctrl+/` | Comment or uncomment lines |
 | `Ctrl+Shift+/` | Block comment |
+| `Ctrl+Shift+F` | Format the selection, or the whole script |
 | `Ctrl+Z`, `Ctrl+Y` | Undo and redo typing. On macOS, `Cmd+Z` and `Cmd+Shift+Z` |
 | `Ctrl`+click, `F4` | Open the table named at the cursor |
 | `Ctrl+S` | Write the script to the file it was opened from |

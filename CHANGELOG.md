@@ -6,6 +6,20 @@
 - Import a CSV file into a table from the tree or the table tab. All rows go in one transaction, a bad row is reported with its line, and on Production it goes through Safe run.
 - With manual commit, Commit waits until a running import has finished. **Stop** keeps nothing of the file.
 - Fixed: with some PostgreSQL `DateStyle` and time zone settings, saving a grid edit of a row keyed by a timestamp could match no row, or another row. Table grids now show PostgreSQL dates in ISO form.
+- PostgreSQL notices and warnings, and MySQL warnings, show under the result that raised them and in the Safe run dialog.
+- `:name` parameters. Raica asks for each value as text, NULL, or raw, and shows the statement before it runs.
+- `Ctrl+Shift+F` formats SQL. It changes only spacing, line breaks, and keyword case.
+
+### Pro
+
+- Compare two schemas and open a script that makes the target like the source. Changes that lose data are not ticked.
+- Compare the rows of two tables and open an `INSERT`, `UPDATE` and `DELETE` script. `DELETE` is not ticked.
+- See slow queries from `pg_stat_statements` or `performance_schema`, sorted by calls, time or rows.
+- These three are Pro: free during the beta, and later versions will need a paid account for them. Everything else stays free.
+
+### License
+
+- The Pro features are under the Elastic License 2.0, which is source-available and not open source. The rest stays Apache 2.0.
 
 ## 0.3.0
 

@@ -350,11 +350,23 @@ impl CodeEditor {
         let Some(edit) = edit.filter(|edit| text[edit.range.clone()] != edit.insert) else {
             return;
         };
+        self.rewrite(edit.range, edit.insert, edit.selection, window, cx);
+    }
+
+    pub fn rewrite(
+        &mut self,
+        range: Range<usize>,
+        insert: String,
+        selection: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dismiss_completion(cx);
         self.inserting = true;
         self.state.update(cx, |state, cx| {
-            state.set_selected_range(edit.range, cx);
-            state.replace(edit.insert, window, cx);
-            state.set_selected_range(edit.selection, cx);
+            state.set_selected_range(range, cx);
+            state.replace(insert, window, cx);
+            state.set_selected_range(selection, cx);
         });
     }
 

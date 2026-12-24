@@ -242,6 +242,10 @@ impl Strings for English {
         "The previous run is still going, press Esc to cancel it"
     }
 
+    fn format_refused(&self) -> &'static str {
+        "Not formatted: the result would not have kept every token as it is"
+    }
+
     fn nothing_to_run(&self) -> &'static str {
         "There is no statement to run"
     }
@@ -508,6 +512,33 @@ impl Strings for English {
             "… and {}",
             self.counted(count, "more statement", "more statements")
         )
+    }
+
+    fn more_messages(&self, count: u64) -> String {
+        format!(
+            "… and {} not kept",
+            self.counted(count, "more message", "more messages")
+        )
+    }
+
+    fn parameters_title(&self) -> &'static str {
+        "Parameter values"
+    }
+
+    fn parameter_text(&self) -> &'static str {
+        "Text"
+    }
+
+    fn parameter_raw(&self) -> &'static str {
+        "Raw"
+    }
+
+    fn parameters_run(&self) -> &'static str {
+        "Run"
+    }
+
+    fn parameters_explain(&self) -> &'static str {
+        "Explain"
     }
 
     fn destructive_title(&self) -> &'static str {

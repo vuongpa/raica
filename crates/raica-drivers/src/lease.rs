@@ -4,7 +4,8 @@ use std::{
 };
 
 use raica_domain::{
-    CommitMode, Engine, Error, Outcome, Refusal, Result, TransactionState, Transport,
+    CommitMode, Engine, Error, Outcome, Refusal, Result, ServerMessages, TransactionState,
+    Transport,
     sql::{Effect, effect_of, statements},
 };
 use tokio::{
@@ -337,8 +338,10 @@ impl<'a> Lease<'a> {
         statement: &str,
         writes: u32,
         max_rows: usize,
+        heard: &mut ServerMessages,
     ) -> Result<Outcome> {
         let result = self.link()?.query(statement, max_rows).await;
+        heard.append(self.link()?.take_messages());
         match self.observe(LinkTransaction::Idle, result.is_ok()).await {
             Some(LinkTransaction::Idle) => self.core.ledger.set(TransactionState::Idle),
             Some(LinkTransaction::Active) => {
@@ -352,10 +355,15 @@ impl<'a> Lease<'a> {
         result
     }
 
-    pub async fn query_each(&mut self, parts: &[Part], max_rows: usize) -> Result<Outcome> {
+    pub async fn query_each(
+        &mut self,
+        parts: &[Part],
+        max_rows: usize,
+        heard: &mut ServerMessages,
+    ) -> Result<Outcome> {
         let mut outcome = Outcome::Affected(0);
         for part in parts {
-            let next = self.query_part(part, max_rows).await?;
+            let next = self.query_part(part, max_rows, heard).await?;
             if matches!(next, Outcome::Rows(_)) || !matches!(outcome, Outcome::Rows(_)) {
                 outcome = next;
             }
@@ -363,7 +371,12 @@ impl<'a> Lease<'a> {
         Ok(outcome)
     }
 
-    async fn query_part(&mut self, part: &Part, max_rows: usize) -> Result<Outcome> {
+    async fn query_part(
+        &mut self,
+        part: &Part,
+        max_rows: usize,
+        heard: &mut ServerMessages,
+    ) -> Result<Outcome> {
         if self.running.is_cancelled() {
             return Err(Error::Cancelled);
         }
@@ -379,6 +392,7 @@ impl<'a> Lease<'a> {
         }
         let expected = ledger.expected_after(part.effect);
         let result = self.link()?.query(&part.text, max_rows).await;
+        heard.append(self.link()?.take_messages());
         match self.observe(expected, result.is_ok()).await {
             Some(status) => {
                 ledger.record(part.effect, result.is_ok(), status);

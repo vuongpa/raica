@@ -3,8 +3,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use raica_domain::{
     ColumnValues, Engine, Impact, NoUndo, Outcome, Result, Reversed, RowSink, SchemaObject,
-    TableRef, TableStructure, TableSummary, Transport, Uncounted, UndoColumn, UndoTable,
-    sql::WriteTarget,
+    ServerMessages, TableRef, TableStructure, TableSummary, Transport, Uncounted, UndoColumn,
+    UndoTable, sql::WriteTarget,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +42,9 @@ pub(crate) trait Link: Send {
     async fn objects(&mut self, schema: &str) -> Result<Vec<SchemaObject>>;
     async fn definition(&mut self, object: &SchemaObject) -> Result<Option<String>>;
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome>;
+    fn take_messages(&mut self) -> ServerMessages {
+        ServerMessages::default()
+    }
     async fn run(&mut self, statement: &str) -> Result<u64>;
     async fn stream(
         &mut self,

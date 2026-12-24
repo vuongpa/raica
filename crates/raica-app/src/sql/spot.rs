@@ -11,13 +11,18 @@ pub struct Spot {
 }
 
 pub fn spot(script: &str, engine: Engine, segment: &Segment, failure: &Error) -> Option<Spot> {
-    if !script.get(segment.start..)?.starts_with(&segment.text)
-        || script_statements(&segment.text, engine).len() > 1
+    let written = segment.template.as_ref().unwrap_or(&segment.text);
+    if !script.get(segment.start..)?.starts_with(written)
+        || script_statements(written, engine).len() > 1
     {
         return None;
     }
     let first = line_of(script, segment.start);
     Some(match failure {
+        _ if segment.template.is_some() => Spot {
+            line: first,
+            underline: None,
+        },
         Error::QueryAt {
             at: ErrorAt::Offset(offset),
             ..
@@ -83,6 +88,7 @@ mod tests {
             start,
             text: script[start..].to_string(),
             cut_before: None,
+            template: None,
         }
     }
 
@@ -154,6 +160,7 @@ mod tests {
             start: 0,
             text: script.to_string(),
             cut_before: None,
+            template: None,
         };
         let failure = at(ErrorAt::Offset("update ".len()));
         assert_eq!(spot(script, Engine::Postgres, &together, &failure), None);

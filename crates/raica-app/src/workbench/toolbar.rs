@@ -13,6 +13,7 @@ use crate::{
         LinkState, SessionKey, TransactionOp, open_connection_dialog, open_import_dialog,
     },
     i18n::{self, tr},
+    pro,
     workbench::{Workbench, environment_tone, help::help_button, work_tab::WorkTab},
 };
 
@@ -134,10 +135,9 @@ impl Workbench {
             })
             .collect();
         let selected = current.and_then(|current| ids.iter().position(|id| *id == current));
-        let busy = self
-            .tabs
-            .get(self.active)
-            .is_some_and(|tab| tab.is_busy(cx) || matches!(tab, WorkTab::Table(_)));
+        let busy = self.tabs.get(self.active).is_some_and(|tab| {
+            tab.is_busy(cx) || matches!(tab, WorkTab::Table(_) | WorkTab::Pro(_))
+        });
         let shell = cx.entity();
         Select::new("connection-select")
             .surface(Surface::Toolbar)
@@ -293,6 +293,10 @@ impl Workbench {
                 |shell, window, cx| shell.recent_script(None, window, cx),
             ),
             "SQL",
+        ))
+        .child(labelled(
+            pro::menu_button(shell.clone()).tooltip(pro::tr(cx).tools()),
+            pro::tr(cx).tools_label(),
         ))
         .child(Separator::new().surface(Surface::Toolbar))
         .child(mode)

@@ -151,6 +151,12 @@ pub enum Refusal {
     CsvChanged,
     #[error("Choose a file")]
     NotAFile,
+    #[error(
+        "Raica cannot tell for sure that :{0} is outside quotes and comments. Write a quote inside a string as '' and keep \\ away from the closing quote."
+    )]
+    AmbiguousParameter(String),
+    #[error("The value of :{0} holds a NUL character, which PostgreSQL text cannot store")]
+    NulParameter(String),
 }
 
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]

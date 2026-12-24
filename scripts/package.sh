@@ -18,6 +18,8 @@ licenses() {
   local fonts="$root/crates/raica-ui/assets/fonts"
   mkdir -p "$1/fonts"
   install -m 644 "$root/LICENSE" "$1/raica-LICENSE"
+  install -m 644 "$root/crates/raica-app/src/pro/LICENSE" "$1/raica-pro-LICENSE"
+  install -m 644 "$root/packaging/LICENSING.txt" "$1/LICENSING.txt"
   install -m 644 "$root/crates/raica-ui/assets/LICENSE-LUCIDE" "$1/lucide-LICENSE"
   install -m 644 "$root/design/logo/sources/noto-LICENSE" "$1/noto-emoji-LICENSE"
   python3 -I "$root/scripts/crate-licenses.py" >"$1/crate-licenses.txt"
