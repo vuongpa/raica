@@ -1452,3 +1452,41 @@ fn a_grid_save_changes_the_row_it_showed_whatever_the_session_formats() {
         )]);
     }
 }
+
+#[test]
+fn a_grid_insert_by_an_account_without_table_wide_select_is_still_saved() {
+    let bench = Bench::new(Engine::Postgres);
+    people(&bench);
+    let role = format!("writer_{}", ConnectionId::new().0.simple());
+    bench.setup(&[
+        &format!("create role {role} login password 'raica'"),
+        &format!("grant usage on schema {{s}} to {role}"),
+        &format!("grant insert, update, delete on {{s}}.people to {role}"),
+        &format!("grant select (id, name, note) on {{s}}.people to {role}"),
+    ]);
+    let profile = ConnectionProfile {
+        user: role.clone(),
+        ..as_prod(&bench.profile)
+    };
+    let writer = connect(&profile, Some("raica")).unwrap();
+    let work = Work::Changes {
+        table: TableRef {
+            schema: bench.schema.clone(),
+            name: "people".into(),
+        },
+        changes: vec![insert(&[("id", Some("9")), ("name", Some("new"))])],
+    };
+    let saved = block_on(writer.safe_run(None, work, 1000, HOLD)).map(|run| {
+        let undo = run.report().undo.clone();
+        settle(run, true);
+        undo
+    });
+    let stored = bench.read("select name from {s}.people where id = 9");
+    drop(writer);
+    bench.setup(&[
+        &format!("drop owned by {role}"),
+        &format!("drop role {role}"),
+    ]);
+    assert!(matches!(saved, Ok(Reversibility::Refused(_))), "{saved:?}");
+    assert_eq!(stored, ["new"]);
+}

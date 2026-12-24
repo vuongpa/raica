@@ -113,6 +113,9 @@ pub(super) async fn table(
     if let Some(refused) = refused {
         return Ok(Err(refused));
     }
+    client
+        .batch_execute(&format!("SELECT ctid FROM {name} LIMIT 0"))
+        .await?;
     let mut columns = Vec::new();
     let parameters: [&(dyn ToSql + Sync); 1] = [&oid];
     for row in client.query(COLUMNS, &parameters).await? {
