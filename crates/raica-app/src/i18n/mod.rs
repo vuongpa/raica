@@ -100,6 +100,7 @@ pub trait Strings: Sync {
     fn running(&self) -> &'static str;
     fn previous_still_running(&self) -> &'static str;
     fn nothing_to_run(&self) -> &'static str;
+    fn format_refused(&self) -> &'static str;
     fn only_reads_load_more(&self) -> &'static str;
     fn rows_affected(&self, rows: u64) -> String;
     fn rows(&self, rows: u64) -> String;

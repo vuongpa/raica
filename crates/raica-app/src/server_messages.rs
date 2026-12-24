@@ -43,7 +43,6 @@ pub fn server_messages(messages: &ServerMessages, cx: &App) -> impl IntoElement 
         .flex_none()
         .max_h(size::LINE * LINES_SHOWN)
         .overflow_y_scroll()
-        .px(size::PADDING)
         .py(size::TIGHT_GAP)
         .font_family(theme.code_font.clone())
         .children(lines)

@@ -413,6 +413,10 @@ impl Strings for Vietnamese {
         "Đang chạy câu trước, bấm Esc để huỷ"
     }
 
+    fn format_refused(&self) -> &'static str {
+        "Chưa định dạng: kết quả sẽ không giữ nguyên được mọi thành phần của câu lệnh"
+    }
+
     fn nothing_to_run(&self) -> &'static str {
         "Không có câu lệnh nào để chạy"
     }

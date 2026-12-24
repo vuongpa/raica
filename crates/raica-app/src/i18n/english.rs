@@ -242,6 +242,10 @@ impl Strings for English {
         "The previous run is still going, press Esc to cancel it"
     }
 
+    fn format_refused(&self) -> &'static str {
+        "Not formatted: the result would not have kept every token as it is"
+    }
+
     fn nothing_to_run(&self) -> &'static str {
         "There is no statement to run"
     }

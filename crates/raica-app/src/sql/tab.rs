@@ -29,6 +29,7 @@ use raica_ui::{
 
 mod explain;
 mod file;
+mod format;
 mod parameters;
 
 pub use file::read_script;
@@ -1574,6 +1575,7 @@ impl Render for SqlTab {
                             .flex_none()
                             .border_t_1()
                             .border_color(Theme::of(cx).palette.strong_border)
+                            .px(size::PADDING)
                             .child(server_messages(&result.messages, cx))
                     }),
             )
@@ -1587,6 +1589,9 @@ impl Render for SqlTab {
             .size_full()
             .on_action(
                 cx.listener(|tab, _: &keymap::PinResult, _, cx| tab.toggle_pin(tab.shown, cx)),
+            )
+            .on_action(
+                cx.listener(|tab, _: &keymap::FormatScript, window, cx| tab.format(window, cx)),
             )
             .child(
                 Split::vertical(("sql-split", cx.entity_id()))
