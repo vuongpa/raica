@@ -413,3 +413,88 @@ fn mysql_grid_save_keeps_warnings_and_still_counts_its_rows() {
 
     exec(&session, &format!("drop table {table}"));
 }
+
+fn target(engine: Engine, table: &str) -> TableRef {
+    let schema = match engine {
+        Engine::Postgres => "public",
+        _ => "raica",
+    };
+    TableRef {
+        schema: schema.into(),
+        name: table.into(),
+    }
+}
+
+#[test]
+fn postgres_a_grid_save_without_safe_run_reports_its_notices_and_those_of_its_failure() {
+    let session = auto_commit(Engine::Postgres);
+    let (table, check) = (name(), name());
+    exec(
+        &session,
+        &format!(
+            "create function {check}(value text) returns bool language plpgsql as \
+             $$ begin if value = 'bad' then raise notice 'refusing'; raise exception 'no'; \
+             end if; raise notice 'checked %', value; return true; end $$"
+        ),
+    );
+    exec(
+        &session,
+        &format!("create table {table} (id int primary key, word text check ({check}(word)))"),
+    );
+    exec(&session, &format!("insert into {table} values (1, 'a')"));
+    let target = target(Engine::Postgres, &table);
+
+    for manual in [false, true] {
+        if manual {
+            block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
+        }
+        let (rows, messages) =
+            block_on(session.apply_reporting(&target, &[rename("1", "word", "b")], false))
+                .map_err(|failure| failure.error)
+                .unwrap();
+        assert_eq!(rows, 1);
+        assert_eq!(texts_of(&messages), [(Severity::Notice, "checked b")]);
+
+        let failure =
+            block_on(session.apply_reporting(&target, &[rename("1", "word", "bad")], false))
+                .unwrap_err();
+        assert_eq!(
+            texts_of(&failure.messages),
+            [(Severity::Notice, "refusing")],
+            "manual {manual}"
+        );
+    }
+    block_on(session.rollback()).unwrap();
+    block_on(session.set_commit_mode(CommitMode::Auto)).unwrap();
+
+    exec(&session, &format!("drop table {table}"));
+    exec(&session, &format!("drop function {check}(text)"));
+}
+
+#[test]
+fn mysql_a_grid_save_without_safe_run_reports_its_warnings() {
+    let session = auto_commit(Engine::Mysql);
+    let table = name();
+    exec(
+        &session,
+        &format!("create table {table} (id int primary key, n decimal(10,1))"),
+    );
+    exec(&session, &format!("insert into {table} values (1, 1)"));
+
+    let (rows, messages) = block_on(session.apply_reporting(
+        &target(Engine::Mysql, &table),
+        &[rename("1", "n", "1.25")],
+        false,
+    ))
+    .map_err(|failure| failure.error)
+    .unwrap();
+    assert_eq!(rows, 1);
+    let codes: Vec<&str> = messages
+        .kept
+        .iter()
+        .map(|message| message.code.as_str())
+        .collect();
+    assert_eq!(codes, ["1265"]);
+
+    exec(&session, &format!("drop table {table}"));
+}

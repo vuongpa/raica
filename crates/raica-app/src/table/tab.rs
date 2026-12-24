@@ -6,9 +6,9 @@ use gpui::{
     WeakEntity, Window, div, prelude::FluentBuilder as _,
 };
 use raica_domain::{
-    Cell, CommitMode, ConnectionId, CsvImport, Engine, Error, Outcome, PageRequest, Refusal,
-    Result, ResultSet, RowChange, RowsDone, SAFE_RUN_HOLD, Sort, TableKind, TableRef,
-    TableStructure, Totals, UndoId, Verdict, Work,
+    Cell, CommitMode, ConnectionId, CsvImport, Engine, Error, Failure, Outcome, PageRequest,
+    Refusal, Result, ResultSet, RowChange, RowsDone, SAFE_RUN_HOLD, ServerMessages, Sort,
+    TableKind, TableRef, TableStructure, Totals, UndoId, Verdict, Work,
     sql::{
         TemplateKind, change_statement, full_query, insert_head, key_filter, narrow_filter,
         stable_order, value_filter,
@@ -27,6 +27,7 @@ use crate::{
     grid::{DataGrid, EditAccess, GridEvent, Lock, Narrowing, Shown},
     i18n::{self, Message, Strings, tr},
     keymap, safe_run,
+    server_messages::server_messages,
     table::{
         import,
         properties::{Properties, general},
@@ -95,6 +96,7 @@ pub struct TableTab {
     fetch_size: Entity<InputState>,
     error: Option<Message>,
     notice: Option<Message>,
+    messages: ServerMessages,
     back: Vec<Location>,
     forward: Vec<Location>,
     pending_export: Option<Format>,
@@ -207,6 +209,7 @@ impl TableTab {
             fetch_size,
             error: None,
             notice: None,
+            messages: ServerMessages::default(),
             back: Vec::new(),
             forward: Vec::new(),
             pending_export: None,
@@ -503,6 +506,7 @@ impl TableTab {
         let known = self.structure.clone().filter(|_| reload == Reload::InPlace);
         self.error = None;
         self.notice = None;
+        self.messages = ServerMessages::default();
         self.total = None;
         self.loading = Some(cx.spawn_in(window, async move |this, cx| {
             let started = Instant::now();
@@ -792,6 +796,7 @@ impl TableTab {
             grid.focus(window, cx);
         });
         self.error = None;
+        self.messages = ServerMessages::default();
         cx.notify();
     }
 
@@ -845,6 +850,7 @@ impl TableTab {
         self.sync_freeze(cx);
         self.error = None;
         self.notice = None;
+        self.messages = ServerMessages::default();
         cx.notify();
     }
 
@@ -879,22 +885,27 @@ impl TableTab {
         &mut self,
         statements: &[String],
         elapsed: u64,
-        applied: Result<u64>,
+        applied: std::result::Result<(u64, ServerMessages), Failure>,
         undo: Option<UndoId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.saving = false;
-        let failure = applied.as_ref().err().map(Error::to_string);
+        let failure = applied
+            .as_ref()
+            .err()
+            .map(|failure| failure.error.to_string());
         self.record_save(statements, elapsed, failure, undo, cx);
         match applied {
-            Ok(rows) => {
+            Ok((rows, messages)) => {
                 let strings = tr(cx);
                 window.toast(Toast::success(strings.rows_saved(rows)), cx);
                 self.grid.update(cx, |grid, cx| grid.discard(cx));
                 self.load(Reload::InPlace, window, cx);
+                self.messages = messages;
             }
-            Err(error) => {
+            Err(Failure { error, messages }) => {
+                self.messages = messages;
                 self.error = Some(Message::new(move |strings| save_failure(&error, strings)));
             }
         }
@@ -920,11 +931,9 @@ impl TableTab {
                 let session = session.await?;
                 cx.background_executor()
                     .spawn(async move {
-                        if irreversible {
-                            session.apply_irreversible(&table, &changes).await
-                        } else {
-                            session.apply(&table, &changes).await
-                        }
+                        session
+                            .apply_reporting(&table, &changes, irreversible)
+                            .await
                     })
                     .await
             }
@@ -966,7 +975,11 @@ impl TableTab {
             let opened = async {
                 let session = session.await?;
                 cx.background_executor()
-                    .spawn(async move { session.safe_run(None, work, 0, SAFE_RUN_HOLD).await })
+                    .spawn(async move {
+                        session
+                            .safe_run_reporting(None, work, 0, SAFE_RUN_HOLD)
+                            .await
+                    })
                     .await
             }
             .await;
@@ -977,15 +990,20 @@ impl TableTab {
             .ok();
             let run = match opened {
                 Ok(run) => run,
-                Err(error) => {
+                Err(failure) => {
                     let elapsed = started.elapsed().as_millis() as u64;
-                    this.update_in(cx, |tab, window, cx| match error {
-                        Error::Refused(Refusal::NotTransactional(table)) => {
+                    this.update_in(cx, |tab, window, cx| match failure {
+                        Failure {
+                            error: Error::Refused(Refusal::NotTransactional(table)),
+                            ..
+                        } => {
                             tab.saving = false;
                             tab.sync_freeze(cx);
                             tab.confirm_irreversible(target, table, changes, window, cx);
                         }
-                        error => tab.saved(&statements, elapsed, Err(error), None, window, cx),
+                        failure => {
+                            tab.saved(&statements, elapsed, Err(failure), None, window, cx)
+                        }
                     })
                     .ok();
                     return;
@@ -1006,7 +1024,8 @@ impl TableTab {
             let elapsed = started.elapsed().as_millis() as u64;
             this.update_in(cx, |tab, window, cx| match verdict {
                 Ok(Verdict::Committed) => {
-                    tab.saved(&statements, elapsed, Ok(rows), undo, window, cx)
+                    let saved = Ok((rows, ServerMessages::default()));
+                    tab.saved(&statements, elapsed, saved, undo, window, cx)
                 }
                 Ok(verdict) => {
                     tab.saving = false;
@@ -1016,7 +1035,9 @@ impl TableTab {
                     tab.sync_freeze(cx);
                     cx.notify();
                 }
-                Err(error) => tab.saved(&statements, elapsed, Err(error), undo, window, cx),
+                Err(error) => {
+                    tab.saved(&statements, elapsed, Err(error.into()), undo, window, cx)
+                }
             })
             .ok();
         })
@@ -1906,6 +1927,14 @@ impl Render for TableTab {
                         .child(reason)
                 }))
                 .child(div().flex_1().min_h_0().child(self.grid.clone()))
+                .children((!self.messages.is_empty()).then(|| {
+                    div()
+                        .flex_none()
+                        .border_t_1()
+                        .border_color(theme.palette.strong_border)
+                        .px(size::PADDING)
+                        .child(server_messages(&self.messages, cx))
+                }))
                 .child(self.footer(compact, cx)),
             TableView::Properties => {
                 let key = self.key(cx);

@@ -8,8 +8,8 @@ use uuid::Uuid;
 use crate::{
     Cell, Column, CommitMode, ConnectionId, ConnectionProfile, CsvImport, Engine, Error, Execution,
     Failure, Language, PageRequest, Refusal, Result, ResultSet, RowChange, SafeRun, SchemaObject,
-    SessionState, TableKind, TableRef, TableStructure, TableSummary, Transport, UndoId, UndoRecord,
-    Work,
+    ServerMessages, SessionState, TableKind, TableRef, TableStructure, TableSummary, Transport,
+    UndoId, UndoRecord, Work,
 };
 
 #[async_trait]
@@ -97,8 +97,24 @@ pub trait Session: Catalog + TransactionControl {
     ) -> Result<()>;
     async fn fetch_page(&self, request: &PageRequest) -> Result<ResultSet>;
     async fn count_rows(&self, request: &PageRequest) -> Result<u64>;
-    async fn apply(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64>;
-    async fn apply_irreversible(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64>;
+    async fn apply_reporting(
+        &self,
+        table: &TableRef,
+        changes: &[RowChange],
+        confirmed: bool,
+    ) -> std::result::Result<(u64, ServerMessages), Failure>;
+    async fn apply(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64> {
+        self.apply_reporting(table, changes, false)
+            .await
+            .map(|(rows, _)| rows)
+            .map_err(|failure| failure.error)
+    }
+    async fn apply_irreversible(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64> {
+        self.apply_reporting(table, changes, true)
+            .await
+            .map(|(rows, _)| rows)
+            .map_err(|failure| failure.error)
+    }
     async fn import(&self, import: &CsvImport) -> Result<u64>;
     async fn cancel(&self) -> Result<()>;
 }

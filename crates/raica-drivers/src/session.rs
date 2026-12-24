@@ -207,15 +207,20 @@ impl ManagedSession {
         .await
     }
 
-    async fn save(&self, table: &TableRef, changes: &[RowChange], confirmed: bool) -> Result<u64> {
+    async fn save(
+        &self,
+        table: &TableRef,
+        changes: &[RowChange],
+        confirmed: bool,
+    ) -> std::result::Result<(u64, ServerMessages), Failure> {
         let (core, ticket) = self.begin();
         let batch = Batch::plan(core.engine, table, changes)?;
         let table = table.clone();
-        on_runtime(async move {
+        let (written, messages) = on_runtime(async move {
             let mut lease = core.lease(ticket).await?;
             let state = writable(&core)?;
             if batch.len() == 0 {
-                return Ok(0);
+                return Ok((Ok(0), ServerMessages::default()));
             }
             if state.commit_mode == CommitMode::Safe {
                 let lasting = confirmed
@@ -232,16 +237,26 @@ impl ManagedSession {
             let unwritable = lease.link()?.unwritable_columns(&table).await;
             let unwritable = lease.conclude(shielded, unwritable).await?;
             batch.refuse_unwritable(&unwritable)?;
-            write(
+            lease.link()?.take_messages();
+            let written = write(
                 &core,
                 &mut lease,
                 state.commit_mode,
                 Job::Changes(&batch),
                 &table,
             )
-            .await
+            .await;
+            let messages = lease
+                .link()
+                .map(|link| link.take_messages())
+                .unwrap_or_default();
+            Ok((written, messages))
         })
-        .await
+        .await?;
+        match written {
+            Ok(rows) => Ok((rows, messages)),
+            Err(error) => Err(Failure { error, messages }),
+        }
     }
 }
 
@@ -638,12 +653,13 @@ impl Session for ManagedSession {
         .await
     }
 
-    async fn apply(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64> {
-        self.save(table, changes, false).await
-    }
-
-    async fn apply_irreversible(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64> {
-        self.save(table, changes, true).await
+    async fn apply_reporting(
+        &self,
+        table: &TableRef,
+        changes: &[RowChange],
+        confirmed: bool,
+    ) -> std::result::Result<(u64, ServerMessages), Failure> {
+        self.save(table, changes, confirmed).await
     }
 
     async fn import(&self, import: &CsvImport) -> Result<u64> {
