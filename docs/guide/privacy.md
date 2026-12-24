@@ -28,7 +28,7 @@ Raica keeps its files in `~/.config/raica`, on Linux and macOS. It writes them s
 | `secrets.json` | Passwords, not encrypted. Only on a computer without a keyring |
 | `history.jsonl` | The statements you ran, in plain text |
 | `scripts/` | Your saved scripts, in plain text |
-| `workspace.json` | Open tabs, language, and theme |
+| `workspace.json` | Open tabs, language, theme, and other settings |
 | `undo/` | Old values of rows you can still undo, not encrypted, kept 7 days |
 
 A password you type into a statement, such as `CREATE USER`, stays in the history and in the script.

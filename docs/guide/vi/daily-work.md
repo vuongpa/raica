@@ -54,7 +54,7 @@ Sau khi lưu trên lưới, thông báo và cảnh báo của máy chủ hiện 
 
 1. Bấm đúp vào ô, hoặc bấm `Enter` hay `F2`, rồi gõ giá trị mới.
 2. `Alt+Insert` thêm dòng, `Ctrl+Alt+Insert` nhân bản dòng, `Alt+Delete` xoá dòng.
-3. Bấm **Xem SQL** để kiểm các câu lệnh sẽ chạy.
+3. Bấm **Lệnh SQL** để kiểm các câu lệnh sẽ chạy.
 4. Bấm `Ctrl+S` để lưu, hoặc `Ctrl+R` để bỏ.
 
 Lưu là ghi tất cả hoặc không ghi gì. View và kết quả truy vấn không sửa được. Bảng không có khoá chính chỉ thêm dòng được.
@@ -105,7 +105,7 @@ Viết `:ten` ở chỗ cần giá trị, ví dụ `select * from users where em
 
 - **Chữ** thành một chuỗi có dấu nháy. Dấu nháy và dấu `\` bên trong không thể làm chuỗi kết thúc sớm.
 - **NULL** ghi ra `NULL`.
-- **Nguyên văn** đưa đúng những gì bạn gõ vào câu lệnh. Dùng cho số trong `LIMIT` của MySQL, một danh sách hay một biểu thức. Phần này là SQL, nên gõ cẩn thận như viết câu lệnh.
+- **Nguyên văn** đưa đúng những gì bạn gõ vào câu lệnh. Dùng cho số trong `LIMIT` của MySQL, một danh sách hay một biểu thức. Phần này là SQL, nên gõ cẩn thận như viết câu lệnh. Trên SQLite, cũng dùng nó khi so một số với một biểu thức như `sum(total)`, vì ở đó giá trị Chữ không bao giờ khớp với số.
 
 Hộp thoại hiện câu lệnh sẽ chạy. Bước xác nhận trên Production, Safe run và Lịch sử đều thấy đúng câu đó. Raica nhớ giá trị theo kết nối cho tới khi bạn thoát.
 

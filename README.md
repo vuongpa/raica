@@ -45,11 +45,13 @@ Select the image to watch an `UPDATE` being committed and undone. The data in th
 |---|---|
 | Production safety | Safe run, undo from history, confirmation for `DROP`, `TRUNCATE`, and `DELETE` or `UPDATE` without `WHERE`, read-only connections |
 | Connecting | TLS with certificate checks, SSH tunnels through your `ssh`, passwords in the system keyring, connection URLs, import from DBeaver or `.pgpass` |
-| SQL editor | Completion with joins from foreign keys, `*` expansion, find and replace, query plans as a tree, saved scripts, history |
+| SQL editor | Completion with joins from foreign keys, `*` expansion, find and replace, `:name` parameters, formatting, server notices and warnings, query plans as a tree, saved scripts, history |
 | Data | Edit in the grid, filter, sort, find, follow foreign keys, import CSV, export to CSV or JSON |
 | Compare and analyze (Pro) | Schema compare and data compare that open a script for you to run, slow queries from the server |
-| Object tree | Tables, views, functions, sequences, triggers, types, find a table by name |
-| Interface | English or Vietnamese, light, dark, or system theme, keyboard shortcuts |
+| Object tree | Tables, views, functions, sequences, triggers, types, find a table by name, write a rename, truncate or drop statement |
+| Sessions and locks | On PostgreSQL and MySQL, see who blocks whom, cancel a statement, terminate a session |
+| AI tools | `raica mcp` lets tools such as Claude and Cursor [read a database](docs/guide/ai-tools.md), off until you turn it on for a connection |
+| Interface | English or Vietnamese, light, dark, or system theme, adjustable fonts and sizes, keyboard shortcuts |
 
 ## Documentation
 
@@ -58,6 +60,7 @@ Select the image to watch an `UPDATE` being committed and undone. The data in th
 - [Safe run and undo](docs/guide/safe-run.md)
 - [Daily work](docs/guide/daily-work.md)
 - [Compare and analyze (Pro)](docs/guide/pro.md)
+- [AI tools](docs/guide/ai-tools.md)
 - [Keyboard shortcuts](docs/guide/shortcuts.md)
 - [Privacy and safety](docs/guide/privacy.md)
 - [Troubleshooting and FAQ](docs/guide/troubleshooting.md)

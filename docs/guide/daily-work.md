@@ -54,7 +54,7 @@ After a grid save, server notices and warnings show under the grid, also when th
 
 1. Double-click a cell, or press `Enter` or `F2`, and type the new value.
 2. Use `Alt+Insert` to add a row, `Ctrl+Alt+Insert` to duplicate one, and `Alt+Delete` to delete one.
-3. Check the statements with **View SQL**.
+3. Check the statements with **Script**.
 4. Press `Ctrl+S` to save, or `Ctrl+R` to discard.
 
 A save writes all changes or none. You cannot edit views and query results. In a table without a primary key you can only add rows.
@@ -105,7 +105,7 @@ Write `:name` where a value goes, for example `select * from users where email =
 
 - **Text** becomes a quoted string. Quotes and backslashes inside it cannot end the string.
 - **NULL** writes `NULL`.
-- **Raw** puts what you typed into the statement as it is. Use it for a number in MySQL's `LIMIT`, a list, or an expression. Raw text is SQL, so type it with the same care.
+- **Raw** puts what you typed into the statement as it is. Use it for a number in MySQL's `LIMIT`, a list, or an expression. Raw text is SQL, so type it with the same care. On SQLite, use it also to compare a number with an expression such as `sum(total)`, because a Text value never matches a number there.
 
 The dialog shows the statement that will run. The Production confirmation, Safe run, and History see that same statement. Raica remembers the values for the connection until you quit.
 

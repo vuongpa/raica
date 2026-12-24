@@ -32,7 +32,7 @@
 <section class="feature">
 <div>
 <h3>Commit rồi vẫn hoàn tác được</h3>
-<p>Câu <code>UPDATE</code> hoặc <code>DELETE</code> đơn giản gỡ lại được từ Lịch sử trong 7 ngày. Raica giữ các dòng cũ trên máy bạn và chỉ ghi lại những dòng chưa ai sửa từ lúc đó.</p>
+<p>Câu <code>UPDATE</code> hoặc <code>DELETE</code> đơn giản, hoặc một lần lưu trên bảng, gỡ lại được từ Lịch sử trong 7 ngày. Raica giữ các dòng cũ trên máy bạn và chỉ ghi lại những dòng chưa ai sửa từ lúc đó.</p>
 <p><a href="@docs/guide/vi/safe-run.md#hoàn-tác-thay-đổi-đã-commit">Hoàn tác hoạt động ra sao, khi nào không có</a></p>
 </div>
 <div class="shots">
@@ -81,11 +81,13 @@
 <tbody>
 <tr><th>An toàn cho production</th><td>Safe run, hoàn tác từ lịch sử, hỏi lại trước câu phá huỷ dữ liệu, kết nối chỉ đọc</td></tr>
 <tr><th>Kết nối</th><td>TLS có kiểm chứng chỉ, SSH tunnel, keyring của hệ điều hành, URL kết nối, nhập từ DBeaver và <code>.pgpass</code>, tự nối lại sau khi máy ngủ</td></tr>
-<tr><th>Khung SQL</th><td>Gợi ý có join theo khoá ngoại, bung dấu <code>*</code>, tìm và thay thế, kế hoạch truy vấn dạng cây, lưu script, lịch sử</td></tr>
+<tr><th>Khung SQL</th><td>Gợi ý có join theo khoá ngoại, bung dấu <code>*</code>, tìm và thay thế, tham số <code>:name</code>, định dạng câu lệnh, thông báo và cảnh báo từ server, kế hoạch truy vấn dạng cây, lưu script, lịch sử</td></tr>
 <tr><th>Dữ liệu</th><td>Sửa ngay trên bảng, lọc, sắp xếp, tìm, đi theo khoá ngoại, nhập CSV, xuất CSV hoặc JSON</td></tr>
 <tr><th>So sánh và phân tích (Pro)</th><td>So sánh schema, so sánh dữ liệu, query chậm từ server. Miễn phí trong giai đoạn beta, <a href="@docs/guide/vi/pro.md">các bản sau sẽ cần tài khoản trả phí</a></td></tr>
-<tr><th>Cây đối tượng</th><td>Bảng, view, hàm, sequence, trigger, kiểu dữ liệu, tìm bảng theo tên</td></tr>
-<tr><th>Giao diện</th><td>Tiếng Anh hoặc tiếng Việt, sáng, tối hoặc theo hệ thống, <a href="@docs/guide/vi/shortcuts.md">phím tắt</a></td></tr>
+<tr><th>Cây đối tượng</th><td>Bảng, view, hàm, sequence, trigger, kiểu dữ liệu, tìm bảng theo tên, viết sẵn câu đổi tên, truncate hoặc xoá bảng</td></tr>
+<tr><th>Phiên và khoá</th><td>Với PostgreSQL và MySQL: xem ai đang chặn ai, huỷ câu đang chạy, kết thúc phiên</td></tr>
+<tr><th>Công cụ AI</th><td><code>raica mcp</code> cho Claude, Cursor và công cụ tương tự <a href="@docs/guide/vi/ai-tools.md">đọc database</a>, tắt cho tới khi bạn bật ở từng kết nối</td></tr>
+<tr><th>Giao diện</th><td>Tiếng Anh hoặc tiếng Việt, sáng, tối hoặc theo hệ thống, chỉnh được phông và cỡ chữ, <a href="@docs/guide/vi/shortcuts.md">phím tắt</a></td></tr>
 </tbody>
 </table>
 </div>

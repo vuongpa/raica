@@ -46,7 +46,7 @@ In Safe run, `BEGIN` and `COMMIT` are refused, and so is a script that mixes sta
 
 ## Why is there no Undo
 
-Only a plain `UPDATE` or `DELETE` that ran in Safe run can be undone, and only for 7 days. The dialog names the reason when it refuses. See [when there is no undo](safe-run.md#when-there-is-no-undo).
+Only a plain `UPDATE` or `DELETE`, or a data grid save, that ran in Safe run can be undone, and only for 7 days. The dialog names the reason when it refuses. See [when there is no undo](safe-run.md#when-there-is-no-undo).
 
 ## Why can I not edit these cells
 

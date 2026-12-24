@@ -46,7 +46,7 @@ Trong Safe run, `BEGIN` và `COMMIT` bị từ chối, script trộn câu rollba
 
 ## Sao không thấy nút hoàn tác
 
-Chỉ câu `UPDATE` hoặc `DELETE` đơn giản chạy qua Safe run mới hoàn tác được, và chỉ trong 7 ngày. Khi từ chối, hộp thoại có ghi lý do. Xem [khi nào không hoàn tác được](safe-run.md#khi-nào-không-hoàn-tác-được).
+Chỉ câu `UPDATE` hoặc `DELETE` đơn giản, hoặc một lần lưu trên lưới, chạy qua Safe run mới hoàn tác được, và chỉ trong 7 ngày. Khi từ chối, hộp thoại có ghi lý do. Xem [khi nào không hoàn tác được](safe-run.md#khi-nào-không-hoàn-tác-được).
 
 ## Sao không sửa được mấy ô này
 

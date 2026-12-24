@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Settings (`Ctrl+,` or the gear button): theme, language, accent colour, fonts and text sizes, density, corners, the object tree, the SQL editor, the data grid, and the window. Changes show at once, and older workspace files still open.
 - App text is larger by default. The data grid and the SQL editor stay small.
@@ -25,16 +25,19 @@
 - Fixed: cancelling the discard question after changing a filter left the new filter in the box.
 - Fixed: a confirmed dialog could stay open when another one had opened above it.
 - Fixed: row counts in the tree could sit under the scroll bar.
-- `raica mcp` lets AI tools such as Claude and Cursor read a database over MCP. It is off for every connection until you tick **Let AI tools read**, and Production asks a second time. Statements the tool runs appear in History, marked as run by AI.
+- `raica mcp` lets AI tools such as Claude and Cursor read a database over MCP. It is off for every connection until you tick **Let AI tools read**, and Production asks a second time. Statements the tool runs appear in History, marked as run by AI. A statement is limited in time, rows, size and memory. [What it can and cannot do](docs/guide/ai-tools.md).
 - `raica --version` and `raica --help` print and exit without opening a window. An unknown argument now exits with an error.
 - Fixed: a function written as a quoted name, such as `select "nextval"('s')`, was taken for a read. It ran without Safe run on Production, and `"set_config"` could lift a read-only PostgreSQL connection.
+- Fixed: after a `--` comment followed by a control character on MySQL, or in a PostgreSQL `E'…'` string continued on the next line, Raica could read a statement differently from the server and so miss what it does.
+- Fixed: typing in a long script that names one table many times could queue a read of that table for every mention, and Run waited behind them.
+- Fixed: the close button of the selected tab could be cut off when the tabs first overflowed.
 - Right-click a table to rename, truncate or drop it. Raica writes the statement in the SQL editor and runs nothing until you do. No `CASCADE`.
 - Sessions and locks for PostgreSQL and MySQL: who is connected, what they run and who blocks whom, with Cancel statement and Terminate session.
 
 ### Pro
 
 - Compare two schemas and open a script that makes the target like the source. Changes that lose data are not ticked.
-- Compare the rows of two tables and open an `INSERT`, `UPDATE` and `DELETE` script. `DELETE` is not ticked.
+- Compare the rows of two tables and open an `INSERT`, `UPDATE` and `DELETE` script. `DELETE` is not ticked. The script puts back the session settings it changes, also when it stops midway.
 - See slow queries from `pg_stat_statements` or `performance_schema`, sorted by calls, time or rows.
 - These three are Pro: free during the beta, and later versions will need a paid account for them. Everything else stays free.
 

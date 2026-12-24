@@ -28,7 +28,7 @@ Raica lưu file trong `~/.config/raica`, cả trên Linux và macOS, và chỉ t
 | `secrets.json` | Mật khẩu, không mã hoá. Chỉ có trên máy không có keyring |
 | `history.jsonl` | Các câu lệnh đã chạy, dạng chữ thường |
 | `scripts/` | Script bạn đã lưu, dạng chữ thường |
-| `workspace.json` | Tab đang mở, ngôn ngữ và giao diện |
+| `workspace.json` | Tab đang mở, ngôn ngữ, giao diện và các thiết lập khác |
 | `undo/` | Giá trị cũ của các dòng còn hoàn tác được, không mã hoá, giữ 7 ngày |
 
 Mật khẩu bạn gõ trong câu lệnh, ví dụ `CREATE USER`, sẽ nằm lại trong lịch sử và trong script.

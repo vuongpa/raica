@@ -48,7 +48,7 @@ The keyring code has its own test, which starts a private D-Bus and `gnome-keyri
 ./scripts/keyring-test.sh
 ```
 
-The widgets live in `crates/raica-ui`. Scope and design are in [spec.md](spec.md), [spec-ui-0.2.md](spec-ui-0.2.md) and [spec-0.3.md](spec-0.3.md).
+The widgets live in `crates/raica-ui`. Scope and design are in [spec.md](spec.md), [spec-ui-0.2.md](spec-ui-0.2.md), [spec-0.3.md](spec-0.3.md) and [spec-0.4.md](spec-0.4.md).
 
 ## Measure startup time and memory
 

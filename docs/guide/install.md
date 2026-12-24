@@ -15,7 +15,7 @@ The script downloads the latest release, checks its SHA-256 sum, and installs in
 To install a particular version, set `RAICA_VERSION`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vuongpa/raica/main/scripts/get.sh | RAICA_VERSION=0.3.0 sh
+curl -fsSL https://raw.githubusercontent.com/vuongpa/raica/main/scripts/get.sh | RAICA_VERSION=0.4.0 sh
 ```
 
 ### Debian and Ubuntu package
