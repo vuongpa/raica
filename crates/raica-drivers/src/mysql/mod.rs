@@ -1,3 +1,4 @@
+mod activity;
 mod catalog;
 mod reach;
 mod rows;
@@ -12,8 +13,9 @@ use mysql_async::{
 };
 use raica_domain::{
     ColumnValues, ConnectionProfile, Driver, Engine, Error, ErrorAt, KEPT_MESSAGES, NoUndo,
-    Outcome, Result, Reversed, RowSink, SchemaObject, ServerMessage, ServerMessages, Session,
-    Severity, SslMode, TableRef, TableStructure, TableSummary, Transport, UndoColumn, UndoTable,
+    Outcome, Refusal, Result, Reversed, RowSink, SchemaObject, ServerMessage, ServerMessages,
+    ServerSession, ServerSessions, Session, SessionAction, Severity, SslMode, TableRef,
+    TableStructure, TableSummary, Transport, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, quote_identifier, risk_of, statements, text_literal},
 };
 
@@ -34,6 +36,7 @@ const PARSE_ERROR: u16 = 1064;
 const SYNTAX_ERROR: u16 = 1149;
 const NAME_THAT_TRIPS_THE_SKIP: &str = "NotValidForName";
 const CHANGES_NOT_UNDONE: u16 = 1196;
+const UNKNOWN_THREAD: u16 = 1094;
 const SAFE_RUN_LIMITS: &str = "SET SESSION innodb_lock_wait_timeout = 5, \
     SESSION lock_wait_timeout = 5, SESSION wait_timeout = 45";
 const NON_TRANSACTIONAL: &str = "SELECT t.TABLE_NAME FROM information_schema.TABLES t \
@@ -425,6 +428,23 @@ impl Link for MysqlLink {
 
     fn take_messages(&mut self) -> ServerMessages {
         std::mem::take(&mut self.heard)
+    }
+
+    async fn server_sessions(&mut self) -> Result<ServerSessions> {
+        activity::list(&mut self.connection)
+            .await
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn end_session(&mut self, seen: &ServerSession, action: SessionAction) -> Result<()> {
+        match activity::end(&mut self.connection, seen, action).await {
+            Ok(None) => Ok(()),
+            Ok(Some(refusal)) => Err(Error::Refused(refusal)),
+            Err(MysqlError::Server(server)) if server.code == UNKNOWN_THREAD => {
+                Err(Error::Refused(Refusal::SessionChanged))
+            }
+            Err(error) => Err(self.failure(error)),
+        }
     }
 
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {

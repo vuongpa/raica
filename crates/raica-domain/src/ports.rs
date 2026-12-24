@@ -8,8 +8,8 @@ use uuid::Uuid;
 use crate::{
     Cell, Column, CommitMode, ConnectionId, ConnectionProfile, CsvImport, Engine, Error, Execution,
     Failure, Language, PageRequest, Refusal, Result, ResultSet, RowChange, SafeRun, SchemaObject,
-    SessionState, TableKind, TableRef, TableStructure, TableSummary, Transport, UndoId, UndoRecord,
-    Work,
+    ServerSession, ServerSessions, SessionAction, SessionState, TableKind, TableRef,
+    TableStructure, TableSummary, Transport, UndoId, UndoRecord, Work,
 };
 
 #[async_trait]
@@ -101,6 +101,8 @@ pub trait Session: Catalog + TransactionControl {
     async fn apply_irreversible(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64>;
     async fn import(&self, import: &CsvImport) -> Result<u64>;
     async fn cancel(&self) -> Result<()>;
+    async fn server_sessions(&self) -> Result<ServerSessions>;
+    async fn end_session(&self, seen: &ServerSession, action: SessionAction) -> Result<()>;
 }
 
 #[async_trait]

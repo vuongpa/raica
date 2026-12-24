@@ -189,6 +189,10 @@ impl Strings for Vietnamese {
             Refusal::NulParameter(name) => {
                 format!("Giá trị của :{name} có ký tự NUL, kiểu chữ của PostgreSQL không lưu được")
             }
+            Refusal::SessionChanged => {
+                "Phiên đã kết thúc hoặc đã chuyển sang câu khác, hãy làm mới và xem lại".into()
+            }
+            Refusal::OwnSession => "Đây là phiên Raica dùng để hiện danh sách này".into(),
         }
     }
 

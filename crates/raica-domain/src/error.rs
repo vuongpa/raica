@@ -157,6 +157,10 @@ pub enum Refusal {
     AmbiguousParameter(String),
     #[error("The value of :{0} holds a NUL character, which PostgreSQL text cannot store")]
     NulParameter(String),
+    #[error("The session has ended or has moved on to another statement, refresh and look again")]
+    SessionChanged,
+    #[error("This is the session Raica uses to show the list")]
+    OwnSession,
 }
 
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]

@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use raica_domain::{
     Catalog, CommitMode, ConnectionProfile, CsvImport, Engine, Error, Execution, Failure, Outcome,
     PageRequest, Refusal, Result, ResultSet, RowChange, RowSink, SafeRun, SchemaObject,
-    ServerMessages, Session, SessionState, TableRef, TableStructure, TableSummary,
-    TransactionControl, TransactionState, Transport, Work,
+    ServerMessages, ServerSession, ServerSessions, Session, SessionAction, SessionState, TableRef,
+    TableStructure, TableSummary, TransactionControl, TransactionState, Transport, Work,
     sql::{
         Effect, Risk, Safety, can_rerun, count_query, first_word, page_query, risk_of, safety_of,
         statements, write_targets,
@@ -655,6 +655,32 @@ impl Session for ManagedSession {
         on_runtime(async move {
             core.cancellation.cancel().await;
             Ok(())
+        })
+        .await
+    }
+
+    async fn server_sessions(&self) -> Result<ServerSessions> {
+        let (core, ticket) = self.begin();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            let shielded = lease.shield().await?;
+            let result = lease.link()?.server_sessions().await;
+            lease.conclude(shielded, result).await
+        })
+        .await
+    }
+
+    async fn end_session(&self, seen: &ServerSession, action: SessionAction) -> Result<()> {
+        let (core, ticket) = self.begin();
+        let seen = seen.clone();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            if core.ledger.state().read_only {
+                return Err(Error::ReadOnly);
+            }
+            let shielded = lease.shield().await?;
+            let result = lease.link()?.end_session(&seen, action).await;
+            lease.conclude(shielded, result).await
         })
         .await
     }

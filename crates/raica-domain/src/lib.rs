@@ -1,3 +1,4 @@
+mod activity;
 mod catalog;
 mod change;
 mod csv;
@@ -17,6 +18,7 @@ mod transaction;
 mod undo;
 mod url;
 
+pub use activity::*;
 pub use catalog::*;
 pub use change::*;
 pub use csv::*;
