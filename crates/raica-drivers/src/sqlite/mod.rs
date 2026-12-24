@@ -54,6 +54,15 @@ impl Driver for SqliteDriver {
         ManagedSession::connect(connector, None, profile).await
     }
 
+    async fn connect_to_look(
+        &self,
+        profile: &ConnectionProfile,
+        _password: Option<&str>,
+    ) -> Result<Arc<dyn Session>> {
+        let connector = connector(profile, OpenFlags::SQLITE_OPEN_READ_ONLY);
+        ManagedSession::connect(connector, None, profile).await
+    }
+
     async fn read_only_query(
         &self,
         profile: &ConnectionProfile,

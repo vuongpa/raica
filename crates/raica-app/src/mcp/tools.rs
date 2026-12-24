@@ -245,7 +245,7 @@ impl Assistant {
             .drivers
             .driver(profile.engine)
             .ok_or("This engine is not supported")?;
-        block_on(driver.connect(profile, password)).map_err(|error| error.to_string())
+        block_on(driver.connect_to_look(profile, password)).map_err(|error| error.to_string())
     }
 
     fn list_connections(&self) -> Result<Value, String> {

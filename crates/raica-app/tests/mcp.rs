@@ -678,3 +678,42 @@ fn a_line_too_long_or_not_text_is_refused_and_the_server_goes_on() {
     assert!(server.peak_memory_mb() < 200, "{}", server.peak_memory_mb());
     assert_eq!(server.request("ping", json!({}))["result"], json!({}));
 }
+
+#[test]
+fn looking_at_a_sqlite_file_does_not_rewrite_it() {
+    let config = Config::new();
+    let live = config.0.join("live.db");
+    fs::File::create(&live).unwrap();
+    let writer = Owner::connect(&open_profile(
+        "live",
+        Engine::Sqlite,
+        &live.display().to_string(),
+    ));
+    writer.value("pragma journal_mode = wal");
+    writer.run("create table t (id integer primary key)");
+    writer.run("insert into t values (1)");
+    let left = config.0.join("left.db");
+    let left_wal = config.0.join("left.db-wal");
+    fs::copy(&live, &left).unwrap();
+    fs::copy(config.0.join("live.db-wal"), &left_wal).unwrap();
+    let before = (fs::read(&left).unwrap(), fs::read(&left_wal).unwrap());
+    let profile = open_profile("left", Engine::Sqlite, &left.display().to_string());
+    config.save(&[&profile], PASSWORD);
+    let mut server = Server::start(&config);
+    server
+        .tool("list_tables", json!({"connection": "left"}))
+        .unwrap();
+    server
+        .tool(
+            "describe_table",
+            json!({"connection": "left", "table": "t"}),
+        )
+        .unwrap();
+    server.query("left", "select * from t").unwrap();
+    drop(server);
+    let after = (
+        fs::read(&left).unwrap(),
+        fs::read(&left_wal).unwrap_or_default(),
+    );
+    assert!(before == after, "the database or its WAL was rewritten");
+}

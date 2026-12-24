@@ -137,6 +137,13 @@ pub trait Driver: Send + Sync {
         profile: &ConnectionProfile,
         password: Option<&str>,
     ) -> Result<Arc<dyn Session>>;
+    async fn connect_to_look(
+        &self,
+        profile: &ConnectionProfile,
+        password: Option<&str>,
+    ) -> Result<Arc<dyn Session>> {
+        self.connect(profile, password).await
+    }
     async fn read_only_query(
         &self,
         profile: &ConnectionProfile,
