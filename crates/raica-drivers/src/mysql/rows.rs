@@ -1,15 +1,22 @@
 use mysql_async::{
-    Column as Sent, Conn, Error, Row, Value,
+    Column as Sent, Conn, Error, QueryResult, Row, Statement, Value,
     consts::{ColumnFlags, ColumnType},
-    prelude::Queryable,
+    prelude::{Protocol, Queryable},
 };
-use raica_domain::{Cell, Column, ColumnKind, Outcome, ResultSet, RowSink};
+use raica_domain::{
+    Cell, Column, ColumnKind, Engine, Outcome, ResultSet, RowSink, sql::statements,
+};
+
+use super::selects;
 
 const BINARY_CHARSET: u16 = 63;
+const LEFT_TO_TEXT: [u16; 3] = [1064, 1149, 1295];
 
 struct Shape {
     column: Column,
     bits: bool,
+    year: bool,
+    decimals: usize,
 }
 
 fn shape(sent: &Sent) -> Shape {
@@ -58,6 +65,8 @@ fn shape(sent: &Sent) -> Shape {
             kind,
         },
         bits: sent.column_type() == MYSQL_TYPE_BIT,
+        year: sent.column_type() == MYSQL_TYPE_YEAR,
+        decimals: usize::from(sent.decimals()).min(6),
     }
 }
 
@@ -74,8 +83,67 @@ fn cell(value: Option<&Value>, shape: &Shape) -> Cell {
             Cell::Binary(bytes.len())
         }
         Some(Value::Bytes(bytes)) => Cell::text(String::from_utf8_lossy(bytes).into_owned()),
-        Some(other) => Cell::text(other.as_sql(true)),
+        Some(Value::Int(number)) if shape.year => Cell::text(format!("{number:04}")),
+        Some(Value::Int(number)) => Cell::text(number.to_string()),
+        Some(Value::UInt(number)) if shape.year => Cell::text(format!("{number:04}")),
+        Some(Value::UInt(number)) => Cell::text(number.to_string()),
+        Some(Value::Float(number)) => Cell::text(plain(format!("{number:?}"))),
+        Some(Value::Double(number)) => Cell::text(plain(format!("{number:?}"))),
+        Some(Value::Date(year, month, day, hour, minute, second, micros)) => {
+            let date = format!("{year:04}-{month:02}-{day:02}");
+            if shape.column.type_name == "date" {
+                Cell::text(date)
+            } else {
+                let part = fraction(*micros, shape.decimals);
+                Cell::text(format!("{date} {hour:02}:{minute:02}:{second:02}{part}"))
+            }
+        }
+        Some(Value::Time(negative, days, hours, minutes, seconds, micros)) => {
+            let sign = if *negative { "-" } else { "" };
+            let hours = days * 24 + u32::from(*hours);
+            let part = fraction(*micros, shape.decimals);
+            Cell::text(format!("{sign}{hours:02}:{minutes:02}:{seconds:02}{part}"))
+        }
     }
+}
+
+fn plain(number: String) -> String {
+    match number.strip_suffix(".0") {
+        Some(whole) => whole.to_string(),
+        None => number,
+    }
+}
+
+fn fraction(micros: u32, decimals: usize) -> String {
+    if decimals == 0 {
+        return String::new();
+    }
+    let digits = format!("{micros:06}");
+    format!(".{}", &digits[..decimals])
+}
+
+async fn exact(connection: &mut Conn, statement: &str) -> Result<Option<Statement>, Error> {
+    let ranges = statements(statement, Engine::Mysql);
+    let [range] = ranges.as_slice() else {
+        return Ok(None);
+    };
+    if !selects(statement) {
+        return Ok(None);
+    }
+    let prepared = match connection.prep(&statement[range.clone()]).await {
+        Ok(prepared) => prepared,
+        Err(Error::Server(server)) if LEFT_TO_TEXT.contains(&server.code) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let rounded = prepared
+        .columns()
+        .iter()
+        .any(|column| column.column_type() == ColumnType::MYSQL_TYPE_FLOAT);
+    if rounded {
+        return Ok(Some(prepared));
+    }
+    connection.close(prepared).await?;
+    Ok(None)
 }
 
 fn cells(row: &Row, shapes: &[Shape]) -> Vec<Cell> {
@@ -91,7 +159,22 @@ pub(super) async fn read(
     statement: &str,
     max_rows: usize,
 ) -> Result<Outcome, Error> {
-    let mut response = connection.query_iter(statement).await?;
+    let Some(prepared) = exact(connection, statement).await? else {
+        let response = connection.query_iter(statement).await?;
+        return collect(response, max_rows).await;
+    };
+    let outcome = match connection.exec_iter(&prepared, ()).await {
+        Ok(response) => collect(response, max_rows).await,
+        Err(error) => Err(error),
+    };
+    let closed = connection.close(prepared).await;
+    outcome.and_then(|outcome| closed.map(|()| outcome))
+}
+
+async fn collect<P: Protocol>(
+    mut response: QueryResult<'_, '_, P>,
+    max_rows: usize,
+) -> Result<Outcome, Error> {
     let mut result = None;
     let mut affected = 0;
     while let Some(sent) = response.columns() {
@@ -125,7 +208,22 @@ pub(super) async fn pour(
     statement: &str,
     sink: &mut dyn RowSink,
 ) -> Result<raica_domain::Result<()>, Error> {
-    let mut response = connection.query_iter(statement).await?;
+    let Some(prepared) = exact(connection, statement).await? else {
+        let response = connection.query_iter(statement).await?;
+        return drain(response, sink).await;
+    };
+    let drained = match connection.exec_iter(&prepared, ()).await {
+        Ok(response) => drain(response, sink).await,
+        Err(error) => Err(error),
+    };
+    let closed = connection.close(prepared).await;
+    drained.and_then(|drained| closed.map(|()| drained))
+}
+
+async fn drain<P: Protocol>(
+    mut response: QueryResult<'_, '_, P>,
+    sink: &mut dyn RowSink,
+) -> Result<raica_domain::Result<()>, Error> {
     let shapes: Vec<Shape> = response
         .columns()
         .map(|sent| sent.iter().map(shape).collect())
