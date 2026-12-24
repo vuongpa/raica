@@ -20,7 +20,7 @@ View và kết nối chỉ đọc không có các mục này.
 
 Với PostgreSQL và MySQL, bấm chuột phải vào kết nối hoặc database rồi chọn **Phiên và khoá**. Tab liệt kê từng phiên kèm người dùng, database, máy gọi, trạng thái, thời gian và câu lệnh hiện tại. Cột **Bị chặn bởi** và **Đang chặn** cho biết ai đang chờ ai. Danh sách chỉ đổi khi bạn bấm **Làm mới** hoặc `F5`.
 
-Chọn một phiên, rồi chọn **Huỷ câu lệnh** để dừng câu đang chạy, hoặc **Kết thúc phiên** để ngắt kết nối và rollback transaction đang mở của nó. Raica hỏi trước và nêu rõ phiên nào, kết nối nào.
+Chọn một phiên, rồi chọn **Dừng câu lệnh** để dừng câu đang chạy, hoặc **Kết thúc phiên** để ngắt kết nối và rollback transaction đang mở của nó. Raica hỏi trước và nêu rõ phiên nào, kết nối nào.
 
 - Nếu phiên đã kết thúc hoặc đang chạy câu khác, Raica không làm gì và báo cho bạn. MySQL phân biệt hai lần chạy cùng một câu theo giây bắt đầu.
 - Hai nút bị tắt trên kết nối chỉ đọc, và với chính phiên đang đọc danh sách.

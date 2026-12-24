@@ -1354,7 +1354,7 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
     }
 
     fn cancel_statement(&self) -> &'static str {
-        "Huỷ câu lệnh"
+        "Dừng câu lệnh"
     }
 
     fn terminate_session(&self) -> &'static str {
@@ -1377,7 +1377,7 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
         connection: &str,
     ) -> String {
         format!(
-            "Huỷ câu lệnh của phiên {session} (người dùng {user}, database {database}) \
+            "Dừng câu lệnh của phiên {session} (người dùng {user}, database {database}) \
              trên {connection}? Phiên vẫn mở."
         )
     }
