@@ -84,3 +84,5 @@ Trên macOS, chỗ nào ghi `Ctrl` thì dùng `Cmd`, trừ `Ctrl+Tab`, `Ctrl+Shi
 | `F5` | Tải lại |
 | `Ctrl+H` | Lịch sử câu lệnh, khi ở ngoài khung SQL |
 | `Esc` | Đóng hộp thoại |
+| `Tab`, `Shift+Tab` trong hộp thoại | Sang điều khiển kế tiếp hoặc trước đó |
+| `Space` | Bấm nút, ô chọn hoặc lựa chọn đang được chọn |

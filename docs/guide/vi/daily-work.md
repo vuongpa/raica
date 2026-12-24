@@ -21,6 +21,14 @@ Bấm đúp vào bảng để mở. Phần **Dữ liệu** hiện các dòng. Ph
 
 Bấm vào biểu tượng liên kết trong ô khoá ngoại, hoặc bấm `Alt+Space`, để mở dòng được tham chiếu. `Ctrl`+bấm để mở ở tab mới. Đi chiều ngược lại thì bấm chuột phải vào ô, chọn **Bảng tham chiếu tới**. `Alt+Left` và `Alt+Right` để lùi và tiến.
 
+## Quay lại đúng chỗ cũ
+
+`Alt+Left` quay lại bảng với đúng thứ tự sắp xếp, con trỏ và vị trí cuộn. Các tab bảng trùng tên được ghi thêm kết nối hoặc schema.
+
+Trong khung SQL, phần soạn thảo chiếm hết chiều cao cho tới khi có kết quả. Kéo thanh chia một lần, Raica giữ chiều cao đó cho mọi script, kể cả sau khi mở lại.
+
+Sau khi lưu trên lưới, thông báo và cảnh báo của máy chủ hiện dưới lưới, cả khi lưu bị lỗi.
+
 ## Sửa dữ liệu
 
 1. Bấm đúp vào ô, hoặc bấm `Enter` hay `F2`, rồi gõ giá trị mới.

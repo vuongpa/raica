@@ -13,7 +13,7 @@ A connection of type **Production** shows **Safe run** in the toolbar. Every sta
 - The sessions that wait for your locks. PostgreSQL and MySQL report them.
 - The time left. After 30 seconds Raica rolls back by itself.
 
-**Rollback** has the focus. `Enter`, `Esc`, and the close button all roll back.
+**Rollback** is the default. `Enter`, `Esc`, and the close button all roll back, also after you move to **Commit** with `Tab`. To commit from the keyboard, move to **Commit** and press `Space`.
 
 ![A Safe run of an UPDATE that says it can be undone and shows rows before and after](../images/undo-preview.png)
 

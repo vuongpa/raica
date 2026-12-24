@@ -84,3 +84,5 @@ On macOS use `Cmd` where this page says `Ctrl`, except for `Ctrl+Tab`, `Ctrl+Shi
 | `F5` | Refresh |
 | `Ctrl+H` | Statement history, outside the SQL editor |
 | `Esc` | Close a dialog |
+| `Tab`, `Shift+Tab` in a dialog | Next or previous control |
+| `Space` | Press the focused button, checkbox, or choice |

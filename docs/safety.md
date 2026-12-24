@@ -22,7 +22,7 @@ These apply to a connection marked **Prod**, in its default mode, Safe run.
 | A statement that cannot be rolled back runs only after you confirm it, and no Rollback is offered | `statements_that_cannot_be_rolled_back_run_only_when_confirmed`, `mysql_tables_without_transactions_are_named_before_writing` |
 | If the connection drops while the dialog is open, nothing is committed | `a_connection_lost_during_the_wait_commits_nothing` |
 | If the connection drops during `COMMIT`, Raica says it does not know the outcome and does not run it again | `a_safe_run_commit_cut_off_is_reported_as_unknown`, `a_connection_lost_during_commit_is_reported_as_unknown` |
-| Rollback has the focus; Enter, `Esc` and the close button all roll back | by hand |
+| Enter, `Esc` and the close button roll back, also when `Tab` has moved to Commit; from the keyboard only `Space` on Commit commits | by hand |
 
 With manual commit on Prod, a transaction left idle for 5 minutes is rolled back (the three `*_tries_writes_before_committing_them` tests). The pending row count in the status bar and the warning one minute earlier were checked by hand.
 
@@ -74,6 +74,8 @@ A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, c
 | A write that was cut off at a blank line is confirmed | `a_write_cut_at_a_blank_line_is_confirmed_on_any_connection` |
 | A read-only connection refuses writes, in the app and on the server | `enforces_read_only` |
 | Saving grid edits changes all rows or none when a row no longer matches | `applies_changes_and_rolls_back_conflicts` |
+| A save is rolled back, not reported as done, when a SQLite table skips a new row | `sqlite_a_row_the_table_skips_is_not_reported_as_added` |
+| In a confirmation, Enter never presses the red button | by hand |
 | A grid edit changes the row the grid showed, whatever date format the session uses | `a_grid_save_changes_the_row_it_showed_whatever_the_session_formats` |
 | Losing a connection with uncommitted work is reported, not silently retried | `a_lost_connection_with_pending_work_is_reported` |
 | A connection that went silent, as after sleep or a network drop, is replaced, and uncommitted work on it is reported as lost (PostgreSQL, MySQL) | the four `*_after_the_network_goes_silent` and `*_when_the_network_goes_silent` tests |

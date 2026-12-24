@@ -13,7 +13,7 @@ Kết nối loại **Production** hiện chữ **Safe run** trên thanh công c�
 - Các phiên đang chờ khoá của bạn, có trên PostgreSQL và MySQL.
 - Thời gian còn lại. Sau 30 giây Raica tự rollback.
 
-Con trỏ nằm sẵn ở **Rollback**. `Enter`, `Esc` và nút đóng đều là rollback.
+**Rollback** là mặc định. `Enter`, `Esc` và nút đóng đều là rollback, kể cả khi bạn đã dùng `Tab` sang **Commit**. Muốn commit bằng bàn phím thì sang **Commit** rồi bấm `Space`.
 
 ![Safe run của một câu UPDATE báo là hoàn tác được, kèm dòng trước và sau](../../images/undo-preview.png)
 

@@ -21,6 +21,14 @@ Double-click a table to open it. The **Data** view shows the rows. The **Propert
 
 Click the link in a foreign key cell, or press `Alt+Space`, to open the referenced row. `Ctrl`+click opens it in a new tab. To go the other way, right-click a cell and choose **Referencing tables**. `Alt+Left` and `Alt+Right` go back and forward.
 
+## Get back to where you were
+
+`Alt+Left` returns to a table with the same sort, cursor, and scroll position. Table tabs with the same name add the connection or the schema to their label.
+
+In the SQL editor, the editor takes the whole height until there is a result. Drag the divider once and Raica keeps that editor height for every script, also after a restart.
+
+After a grid save, server notices and warnings show under the grid, also when the save fails.
+
 ## Edit data
 
 1. Double-click a cell, or press `Enter` or `F2`, and type the new value.

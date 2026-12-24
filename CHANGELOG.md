@@ -9,6 +9,16 @@
 - PostgreSQL notices and warnings, and MySQL warnings, show under the result that raised them and in the Safe run dialog.
 - `:name` parameters. Raica asks for each value as text, NULL, or raw, and shows the statement before it runs.
 - `Ctrl+Shift+F` formats SQL. It changes only spacing, line breaks, and keyword case.
+- `Tab` and `Shift+Tab` reach every control in dialogs, and `Space` presses the focused one. `Enter` never presses a red button.
+- An SQL editor with no result takes the whole height, and Raica remembers where you put the divider.
+- Going back in a table restores the sort, the cursor and the scroll position.
+- A new connection is selected and opened in the tree.
+- Tabs for tables with the same name say which connection or schema they belong to, and keep the environment colour when not selected.
+- Fixed: a table tab showed no server notices after a save without Safe run, or after a save that failed.
+- Fixed: on a SQLite table with `ON CONFLICT IGNORE`, a save could report a row added that the table had skipped. The save is now rolled back and says why.
+- Fixed: cancelling the discard question after changing a filter left the new filter in the box.
+- Fixed: a confirmed dialog could stay open when another one had opened above it.
+- Fixed: row counts in the tree could sit under the scroll bar.
 
 ### Pro
 
