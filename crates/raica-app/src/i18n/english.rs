@@ -517,6 +517,26 @@ impl Strings for English {
         )
     }
 
+    fn parameters_title(&self) -> &'static str {
+        "Parameter values"
+    }
+
+    fn parameter_text(&self) -> &'static str {
+        "Text"
+    }
+
+    fn parameter_raw(&self) -> &'static str {
+        "Raw"
+    }
+
+    fn parameters_run(&self) -> &'static str {
+        "Run"
+    }
+
+    fn parameters_explain(&self) -> &'static str {
+        "Explain"
+    }
+
     fn destructive_title(&self) -> &'static str {
         "Destructive statement"
     }

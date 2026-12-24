@@ -162,6 +162,12 @@ impl Strings for Vietnamese {
             Refusal::Undo(reason) => {
                 format!("Không hoàn tác được: {}", self.no_undo(reason))
             }
+            Refusal::AmbiguousParameter(name) => format!(
+                "Raica không biết chắc :{name} có nằm ngoài chuỗi và comment hay không. Viết dấu nháy trong chuỗi thành '' và tránh đặt \\ ngay trước dấu nháy."
+            ),
+            Refusal::NulParameter(name) => {
+                format!("Giá trị của :{name} có ký tự NUL, kiểu chữ của PostgreSQL không lưu được")
+            }
         }
     }
 
@@ -670,6 +676,26 @@ impl Strings for Vietnamese {
 
     fn more_messages(&self, count: u64) -> String {
         format!("… và {} thông báo nữa không được giữ", self.number(count))
+    }
+
+    fn parameters_title(&self) -> &'static str {
+        "Giá trị tham số"
+    }
+
+    fn parameter_text(&self) -> &'static str {
+        "Chữ"
+    }
+
+    fn parameter_raw(&self) -> &'static str {
+        "Nguyên văn"
+    }
+
+    fn parameters_run(&self) -> &'static str {
+        "Chạy"
+    }
+
+    fn parameters_explain(&self) -> &'static str {
+        "Xem plan"
     }
 
     fn destructive_title(&self) -> &'static str {

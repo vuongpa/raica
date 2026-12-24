@@ -36,6 +36,31 @@ pub(crate) fn scan(script: &str, engine: Engine) -> Vec<Token> {
     .collect()
 }
 
+pub(crate) fn other_scans(script: &str, engine: Engine) -> Vec<Vec<Token>> {
+    let others = Escapes::chosen_by_user(engine);
+    if others.is_empty() || !script.contains('\\') {
+        return Vec::new();
+    }
+    [script.to_string(), swallow_backslashes(script)]
+        .iter()
+        .flat_map(|text| {
+            std::iter::once(Escapes::usual(engine))
+                .chain(others.iter().copied())
+                .map(|escapes| {
+                    Lexer {
+                        script: text,
+                        engine,
+                        position: 0,
+                        executable_comment: false,
+                        escapes,
+                        unterminated: false,
+                    }
+                    .collect()
+                })
+        })
+        .collect()
+}
+
 #[derive(Clone, Copy)]
 struct Escapes {
     single: bool,

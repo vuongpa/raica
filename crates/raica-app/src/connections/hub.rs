@@ -10,7 +10,7 @@ use gpui::{App, Context, EventEmitter, Task};
 use raica_domain::{
     CommitMode, ConnectionId, ConnectionProfile, Engine, Error, HistoryEntry, PasswordHome,
     PasswordUpdate, Refusal, Result, SchemaObject, Session, SessionState, TableRef, TableStructure,
-    Transport, UndoId, duplicate_connection, unused_name,
+    Transport, UndoId, duplicate_connection, sql::ParameterValue, unused_name,
 };
 
 use crate::{connections::Catalog, services::Services};
@@ -75,6 +75,7 @@ pub struct ConnectionHub {
     given: HashMap<ConnectionId, String>,
     attempts: u64,
     pub load_error: Option<Error>,
+    pub parameter_values: HashMap<(ConnectionId, String), ParameterValue>,
 }
 
 impl EventEmitter<HubEvent> for ConnectionHub {}
@@ -90,6 +91,7 @@ impl ConnectionHub {
             given: HashMap::new(),
             attempts: 0,
             load_error: None,
+            parameter_values: HashMap::new(),
         }
     }
 

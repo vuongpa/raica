@@ -164,6 +164,11 @@ pub trait Strings: Sync {
     fn copy_sql(&self) -> &'static str;
     fn more_statements(&self, count: u64) -> String;
     fn more_messages(&self, count: u64) -> String;
+    fn parameters_title(&self) -> &'static str;
+    fn parameter_text(&self) -> &'static str;
+    fn parameter_raw(&self) -> &'static str;
+    fn parameters_run(&self) -> &'static str;
+    fn parameters_explain(&self) -> &'static str;
 
     fn destructive_title(&self) -> &'static str;
     fn destructive_prod_title(&self) -> &'static str;

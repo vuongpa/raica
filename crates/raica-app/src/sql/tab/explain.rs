@@ -9,7 +9,7 @@ use raica_domain::{
     sql::{error_in_explained, explain_of, plan_of},
 };
 
-use super::{DEFAULT_FETCH, Running, SqlTab};
+use super::{DEFAULT_FETCH, Running, SqlTab, Then};
 use crate::{
     i18n::{Message, tr},
     sql::{
@@ -39,7 +39,7 @@ impl SqlTab {
             editor.dismiss_completion(cx);
         });
         let engine = self.engine(cx);
-        let segment = {
+        let segments: Vec<Segment> = {
             let state = self.editor.read(cx).state().read(cx);
             plan(
                 &state.value(),
@@ -49,9 +49,23 @@ impl SqlTab {
                 RunScope::Current,
             )
             .into_iter()
-            .next()
+            .take(1)
+            .collect()
         };
-        let Some((segment, statement)) = segment.and_then(|segment| {
+        self.with_values(segments, Then::Explain, window, cx);
+    }
+
+    pub(super) fn explain_segment(
+        &mut self,
+        segments: Vec<Segment>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.running.is_some() {
+            return;
+        }
+        let engine = self.engine(cx);
+        let Some((segment, statement)) = segments.into_iter().next().and_then(|segment| {
             let statement = explain_of(&segment.text, engine)?;
             Some((segment, statement))
         }) else {

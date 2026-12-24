@@ -29,8 +29,10 @@ use raica_ui::{
 
 mod explain;
 mod file;
+mod parameters;
 
 pub use file::read_script;
+use parameters::Then;
 
 use crate::{
     connections::{ConnectionHub, SessionKey, Target},
@@ -83,6 +85,7 @@ fn joined(segments: &[Segment]) -> Option<Segment> {
             text
         },
         cut_before: None,
+        template: None,
     })
 }
 
@@ -477,6 +480,21 @@ impl SqlTab {
             self.notice = Some(Message::text(|strings| strings.nothing_to_run()));
             return cx.notify();
         }
+        self.with_values(segments, Then::Run(placement), window, cx);
+    }
+
+    fn run_segments(
+        &mut self,
+        segments: Vec<Segment>,
+        placement: Placement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.running.is_some() {
+            self.notice = Some(Message::text(|strings| strings.previous_still_running()));
+            return cx.notify();
+        }
+        let engine = self.engine(cx);
         let Some(target) = self.hub.read(cx).profile(self.connection).map(Target::from) else {
             self.notice = Some(Message::error(Error::Refused(Refusal::UnknownConnection)));
             return cx.notify();

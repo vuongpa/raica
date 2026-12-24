@@ -141,6 +141,12 @@ pub enum Refusal {
     TransactionEnded,
     #[error("Undo is not possible: {0}")]
     Undo(NoUndo),
+    #[error(
+        "Raica cannot tell for sure that :{0} is outside quotes and comments. Write a quote inside a string as '' and keep \\ away from the closing quote."
+    )]
+    AmbiguousParameter(String),
+    #[error("The value of :{0} holds a NUL character, which PostgreSQL text cannot store")]
+    NulParameter(String),
 }
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
