@@ -252,13 +252,11 @@ impl CsvImport {
         let mut first = records.next().transpose()?;
         let width = self.first.len();
         let same = first.as_ref().is_some_and(|record| {
-            record.fields.len() == width
-                && (!self.format.header
-                    || record
-                        .fields
-                        .iter()
-                        .map(|field| &field.text)
-                        .eq(&self.first))
+            record
+                .fields
+                .iter()
+                .map(|field| &field.text)
+                .eq(&self.first)
         });
         if !same {
             return Err(Error::Refused(Refusal::CsvChanged));

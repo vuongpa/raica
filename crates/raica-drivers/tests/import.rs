@@ -488,3 +488,16 @@ fn a_long_failed_import_does_not_count_as_idle_time() {
     assert_eq!(bench.plain.state().rows, 1);
     block_on(bench.plain.rollback()).unwrap();
 }
+
+#[test]
+fn a_headerless_file_that_changed_since_the_preview_is_refused() {
+    let mut bench = Bench::new(Engine::Sqlite);
+    let mut import = bench.import("people", &["id", "name"], "2,bob\n");
+    import.format.header = false;
+    fs::write(&import.path, "9,eve\n").unwrap();
+    assert_eq!(
+        bench.safe_import(&import, true),
+        Err(Error::Refused(Refusal::CsvChanged))
+    );
+    assert_eq!(bench.people(), ["1|ann|<null>"]);
+}
