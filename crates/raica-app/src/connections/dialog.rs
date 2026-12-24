@@ -13,8 +13,8 @@ use raica_ui::{
 };
 
 use crate::{
-    connections::{HubEvent, 
-        ConnectionHub, LinkState, claims_local_remotely, copy_command_button,
+    connections::{
+        ConnectionHub, HubEvent, LinkState, claims_local_remotely, copy_command_button,
         draft::{DEFAULT_HOST, ProfileDraft, password_update},
         reconnects, run_once_command, unverified_risk,
     },

@@ -1031,9 +1031,7 @@ impl TableTab {
                             tab.sync_freeze(cx);
                             tab.confirm_irreversible(target, table, changes, window, cx);
                         }
-                        failure => {
-                            tab.saved(&statements, elapsed, Err(failure), None, window, cx)
-                        }
+                        failure => tab.saved(&statements, elapsed, Err(failure), None, window, cx),
                     })
                     .ok();
                     return;
@@ -1065,9 +1063,7 @@ impl TableTab {
                     tab.sync_freeze(cx);
                     cx.notify();
                 }
-                Err(error) => {
-                    tab.saved(&statements, elapsed, Err(error.into()), undo, window, cx)
-                }
+                Err(error) => tab.saved(&statements, elapsed, Err(error.into()), undo, window, cx),
             })
             .ok();
         })

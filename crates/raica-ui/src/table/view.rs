@@ -7,7 +7,8 @@ use gpui::{
     App, Axis, Bounds, ClipboardItem, Context, DragMoveEvent, EntityId, EventEmitter, FocusHandle,
     Focusable, FontFeatures, InteractiveElement, IntoElement, KeyBinding, MouseButton,
     ParentElement, Pixels, Point, Render, ScrollEvent, ScrollStrategy, SharedString, Styled,
-    UniformListScrollHandle, Window, actions, div, prelude::FluentBuilder as _, px, uniform_list, point,
+    UniformListScrollHandle, Window, actions, div, point, prelude::FluentBuilder as _, px,
+    uniform_list,
 };
 use gpui_base::{ElementExt as _, input::Copy};
 
@@ -186,13 +187,16 @@ impl<S: TableSource> DataTable<S> {
         point(self.horizontal.scrolled(), down)
     }
 
-    pub fn restore(&mut self, cursor: CellPosition, scrolled: Point<Pixels>, cx: &mut Context<Self>) {
+    pub fn restore(
+        &mut self,
+        cursor: CellPosition,
+        scrolled: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         self.apply_selection(Selection::cell(cursor), cx);
         let mut vertical = self.vertical.0.borrow_mut();
         vertical.deferred_scroll_to_item = None;
-        vertical
-            .base_handle
-            .set_offset(point(px(0.), scrolled.y));
+        vertical.base_handle.set_offset(point(px(0.), scrolled.y));
         drop(vertical);
         self.restored_left = Some(scrolled.x);
     }

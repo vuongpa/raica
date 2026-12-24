@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use gpui::{
     App, AppContext as _, ClipboardItem, Context, Entity, EventEmitter, Focusable as _,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, WeakEntity, Window, div, Pixels, Point,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render,
+    SharedString, Styled as _, Subscription, WeakEntity, Window, div,
 };
 use raica_domain::{
     Cell, Column, ColumnKind, Engine, ResultSet, RowChange, Sort, TableRef, Totals, pretty_json,

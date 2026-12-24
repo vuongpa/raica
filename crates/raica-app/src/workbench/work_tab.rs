@@ -254,6 +254,9 @@ mod tests {
         assert_eq!(label(std::slice::from_ref(&first)), "orders");
         assert_eq!(label(&[open(there, "shop", "public")]), "orders · local");
         assert_eq!(label(&[open(here, "shop", "old")]), "public.orders");
-        assert_eq!(label(&[open(here, "copy", "public")]), "public.orders · shop");
+        assert_eq!(
+            label(&[open(here, "copy", "public")]),
+            "public.orders · shop"
+        );
     }
 }

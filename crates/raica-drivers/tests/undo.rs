@@ -1518,4 +1518,3 @@ fn sqlite_a_row_the_table_skips_is_not_reported_as_added() {
     assert_eq!(saved, Err(skipped));
     assert_eq!(bench.read("select note from held order by id"), ["kept"]);
 }
-
