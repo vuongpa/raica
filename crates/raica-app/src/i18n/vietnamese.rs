@@ -104,7 +104,7 @@ impl Strings for Vietnamese {
                 self.number(*rows)
             ),
             Refusal::SkippedInsert => {
-                "Bảng đã bỏ qua một dòng mới vì trùng với dòng đang có, đã hoàn tác toàn bộ".into()
+                "Bảng đã bỏ qua một dòng mới, do quy tắc trùng dữ liệu hoặc do trigger, đã hoàn tác toàn bộ".into()
             }
             Refusal::UnsafeFilter => "Bộ lọc WHERE chỉ được là một điều kiện đọc dữ liệu".into(),
             Refusal::OpenTransaction => {

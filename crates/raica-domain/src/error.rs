@@ -78,7 +78,7 @@ pub enum Refusal {
     #[error("One change hit {0} rows instead of exactly 1, everything was rolled back")]
     AmbiguousChange(u64),
     #[error(
-        "The table skipped a new row because it conflicts with an existing one, everything was rolled back"
+        "The table skipped a new row, through a conflict rule or a trigger, everything was rolled back"
     )]
     SkippedInsert,
     #[error("The WHERE filter must be a single read-only condition")]
