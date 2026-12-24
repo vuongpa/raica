@@ -19,6 +19,9 @@
 - Fixed: cancelling the discard question after changing a filter left the new filter in the box.
 - Fixed: a confirmed dialog could stay open when another one had opened above it.
 - Fixed: row counts in the tree could sit under the scroll bar.
+- `raica mcp` lets AI tools such as Claude and Cursor read a database over MCP. It is off for every connection until you tick **Let AI tools read**, and Production asks a second time. Statements the tool runs appear in History, marked as run by AI.
+- `raica --version` and `raica --help` print and exit without opening a window. An unknown argument now exits with an error.
+- Fixed: a function written as a quoted name, such as `select "nextval"('s')`, was taken for a read. It ran without Safe run on Production, and `"set_config"` could lift a read-only PostgreSQL connection.
 
 ### Pro
 

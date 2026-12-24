@@ -13,6 +13,7 @@ These apply to a connection marked **Prod**, in its default mode, Safe run.
 | A Prod connection starts in Safe run | `production_starts_in_safe_run`, `only_production_tries_writes_first_and_confirms_them` |
 | A statement classified as a write is refused by the driver unless it goes through Safe run | `postgres_tries_writes_before_committing_them`, `mysql_tries_writes_before_committing_them`, `sqlite_tries_writes_before_committing_them` |
 | Statements are told apart as reads, writes that can be rolled back, writes that cannot, and transaction control | `separates_what_a_rollback_can_undo_from_what_it_cannot`, `a_script_takes_one_route` |
+| A function known to write or to outlive a rollback is seen also when its name is quoted or qualified | `a_function_that_writes_is_seen_however_its_name_is_written`, `a_lasting_function_is_seen_however_its_name_is_written`, `a_quoted_function_that_outlives_a_rollback_needs_confirming`, `enforces_read_only` |
 | Rollback and the timeout leave no change; Commit applies exactly what ran; a script with a failing statement leaves nothing | the three `*_tries_writes_before_committing_them` tests |
 | Edits made in the data grid go through Safe run too | the three `*_tries_writes_before_committing_them` tests |
 | Cascaded and trigger writes are counted per table (PostgreSQL, SQLite) or listed as not counted (MySQL) | `cascaded_rows_are_counted_or_listed_on_every_engine`, `trigger_writes_are_counted_or_listed_on_every_engine` |
@@ -159,6 +160,24 @@ An `ssh` left behind by a killed app is closed at the next launch. This was chec
 
 The Linux keyring is also tested against a real, private `gnome-keyring-daemon` with `./scripts/keyring-test.sh`. The macOS Keychain code has never been run.
 
+## AI tools
+
+These apply to `raica mcp`. The guide is [Let AI tools read your database](guide/ai-tools.md).
+
+| Promise | Proof |
+|---|---|
+| Only a connection you opened to AI tools can be used, and no password is returned | `only_connections_opened_to_ai_tools_can_be_used` |
+| Writes are refused on every engine, including a second statement after `COMMIT;` or hidden in a comment, writing functions, data-modifying CTEs, `SELECT INTO`, MySQL executable comments, and SQLite `ATTACH` and `PRAGMA` | `postgres_answers_reads_and_refuses_every_write`, `mysql_answers_reads_and_refuses_every_write`, `sqlite_answers_reads_and_refuses_every_write` |
+| The text is checked before it reaches the server: one statement, a query, classified as a read, no row lock, no function known to act outside a transaction | `a_second_statement_is_refused_wherever_it_hides`, `only_query_statements_open_the_door`, `the_classifier_refuses_every_way_to_write_from_a_query`, `row_locks_are_refused`, `functions_that_outlive_a_rollback_are_refused_however_they_are_written` |
+| Without that check, the server or SQLite still refuses a plain write and a second statement | `postgres_read_only_queries_cannot_write_even_without_the_classifier`, `mysql_read_only_queries_cannot_write_even_without_the_classifier`, `sqlite_read_only_queries_cannot_write_or_reach_other_files`, `postgres_read_only_queries_take_one_statement_only`, `mysql_read_only_queries_take_one_statement_only` |
+| Rows, size of an answer, size of a value, and running time are limited | `rows_bytes_and_cells_are_capped`, `a_slow_statement_is_stopped_at_the_time_limit` |
+| No rows are returned when History cannot be written | `nothing_is_returned_when_history_cannot_be_written` |
+| Opening a Production connection to AI tools is asked again when its server changes | `opening_production_to_ai_tools_is_asked_once_per_server` |
+| A duplicate is not open to AI tools, nor is a connection you mark Production in the review of Local connections | `a_duplicate_keeps_the_settings_and_the_password_under_its_own_id`, `marking_a_connection_production_in_the_review_closes_it_to_ai_tools` |
+| Enter does not confirm the Production question | by hand |
+
+On MySQL and MariaDB a read-only transaction does not stop a procedure that commits on its own, `INTO OUTFILE`, or server administration statements. Only the check of the text stops those. MariaDB was checked by hand.
+
 ## What Raica cannot stop
 
 **The connection type is your answer.** Safe run only happens on connections marked Prod. A port forward you set up yourself makes a remote server look like this computer, so Raica will not question marking it Local.
@@ -180,6 +199,8 @@ The Linux keyring is also tested against a real, private `gnome-keyring-daemon` 
 **The list of waiting sessions can be incomplete.** MySQL sessions waiting for a metadata lock are not listed. PostgreSQL hides their SQL from accounts without `pg_read_all_stats`, and MySQL needs access to `performance_schema`.
 
 **Raica reads SQL as text.** Its classification is careful but it is not the server's parser.
+
+**AI tools are not contained by a permission system.** A function or view in your database can act outside a transaction under a name Raica does not know, and a tool reads everything the account can read.
 
 **`prefer` and `require` do not verify the server.** Use `verify-full` or `verify-ca` on networks you do not trust.
 

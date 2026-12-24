@@ -1,4 +1,5 @@
 use super::{
+    calls::calls_any,
     lex::{Kind, readings, tokens},
     split::statements,
 };
@@ -74,13 +75,14 @@ impl Term {
     }
 }
 
-struct Analysis {
+struct Analysis<'a> {
+    statement: &'a str,
     terms: Vec<Term>,
     engine: Engine,
 }
 
-impl Analysis {
-    fn new(statement: &str, engine: Engine) -> Self {
+impl<'a> Analysis<'a> {
+    fn new(statement: &'a str, engine: Engine) -> Self {
         let mut depth = 0usize;
         let terms = tokens(statement, engine)
             .into_iter()
@@ -99,7 +101,11 @@ impl Analysis {
                 term
             })
             .collect();
-        Self { terms, engine }
+        Self {
+            statement,
+            terms,
+            engine,
+        }
     }
 
     fn classify(&self, from: usize) -> Risk {
@@ -151,10 +157,10 @@ impl Analysis {
     }
 
     fn query(&self, head: usize) -> Risk {
+        let called = write_if(calls_any(self.statement, self.engine, &MUTATING_FUNCTIONS));
         (head..self.terms.len())
             .map(|index| self.risk_inside_query(index))
-            .max()
-            .unwrap_or(Risk::Read)
+            .fold(called, Risk::max)
     }
 
     fn risk_inside_query(&self, index: usize) -> Risk {
@@ -173,7 +179,6 @@ impl Analysis {
             "DELETE" | "UPDATE" if follows_bracket => self.rows_change(index),
             "INSERT" | "MERGE" if follows_bracket && !calls => Risk::Write,
             "INTO" => Risk::Write,
-            name if calls && MUTATING_FUNCTIONS.contains(&name) => Risk::Write,
             _ => Risk::Read,
         }
     }
@@ -356,6 +361,51 @@ mod tests {
                 "create trigger t after delete on a begin delete from b; end",
             ],
         );
+    }
+
+    #[test]
+    fn a_function_that_writes_is_seen_however_its_name_is_written() {
+        check(
+            Risk::Write,
+            Engine::Postgres,
+            &[
+                r#"select "nextval"('s')"#,
+                r#"select pg_catalog."nextval"('s')"#,
+                r#"select "pg_catalog"."setval" /* x */ ('s', 1)"#,
+                r#"with a as (select "set_config"('a', 'b', false)) select * from a"#,
+                r#"explain analyze select "nextval"('s')"#,
+                r#"select U&"n\0065xtval"('s')"#,
+                r#"select U&"n!0065xtval" UESCAPE '!' ('s')"#,
+            ],
+        );
+        check(
+            Risk::Write,
+            Engine::Mysql,
+            &[
+                "select `nextval`(s)",
+                "select shop.`setval`(s, 1)",
+                r#"select "nextval"(s)"#,
+            ],
+        );
+        check(
+            Risk::Write,
+            Engine::Sqlite,
+            &[
+                r#"select "load_extension"('x')"#,
+                "select [load_extension]('x')",
+                "select `load_extension`('x')",
+            ],
+        );
+        for engine in Engine::ALL {
+            check(
+                Risk::Read,
+                engine,
+                &[
+                    r#"select "nextval", 'nextval(' from t"#,
+                    r#"select "lower"(a) from "setval""#,
+                ],
+            );
+        }
     }
 
     #[test]

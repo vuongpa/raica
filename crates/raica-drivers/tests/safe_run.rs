@@ -929,3 +929,24 @@ fn statements_that_cannot_be_rolled_back_run_only_when_confirmed() {
         block_on(bench.prod.execute_irreversible(None, &statement, 10)).unwrap();
     }
 }
+
+#[test]
+fn a_quoted_function_that_outlives_a_rollback_needs_confirming() {
+    let bench = Bench::new(Engine::Postgres);
+    exec(&bench.plain, &bench.sql("create sequence {s}.counter"));
+    let used = bench.sql("select is_called::text from {s}.counter");
+    for call in [
+        r#"select "nextval"('{s}.counter')"#,
+        r#"select pg_catalog."nextval"('{s}.counter')"#,
+    ] {
+        let statement = bench.sql(call);
+        let error = block_on(bench.prod.execute(None, &statement, 10)).unwrap_err();
+        assert_eq!(error, Error::Refused(Refusal::NeedsSafeRun), "{call}");
+        let error = refused(bench.start(&[call]));
+        assert_eq!(error, Error::Refused(Refusal::MixedRollback), "{call}");
+    }
+    assert_eq!(texts(&rows(&bench.plain, &used), 0), ["false"]);
+    let confirmed = bench.sql(r#"select "nextval"('{s}.counter')"#);
+    block_on(bench.prod.execute_irreversible(None, &confirmed, 10)).unwrap();
+    assert_eq!(texts(&rows(&bench.plain, &used), 0), ["true"]);
+}

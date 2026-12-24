@@ -7,6 +7,7 @@ mod link;
 mod mysql;
 mod paths;
 mod postgres;
+mod read_only;
 mod runtime;
 mod safe_run;
 mod session;

@@ -1,3 +1,5 @@
+mod assistant;
+mod calls;
 mod dialect;
 mod effect;
 mod explain;
@@ -13,6 +15,7 @@ mod route;
 mod split;
 mod template;
 
+pub use assistant::*;
 pub use dialect::*;
 pub use effect::*;
 pub use explain::*;

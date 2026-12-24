@@ -50,6 +50,15 @@ pub trait Strings: Sync {
     }
 
     fn app_name(&self) -> &'static str;
+    fn command_help(&self) -> &'static str;
+    fn unknown_argument(&self, argument: &str) -> String;
+    fn ai_access_option(&self) -> &'static str;
+    fn ai_access_note(&self) -> &'static str;
+    fn ai_access_needs_saved_password(&self) -> &'static str;
+    fn ai_access_prod_title(&self) -> &'static str;
+    fn ai_access_prod_message(&self) -> &'static str;
+    fn ai_access_allow(&self) -> &'static str;
+    fn history_from_ai(&self) -> &'static str;
     fn error(&self, error: &Error) -> String;
     fn refusal(&self, refusal: &Refusal) -> String;
     fn no_undo(&self, reason: &NoUndo) -> String;

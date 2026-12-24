@@ -18,7 +18,7 @@ GUIDE = ROOT / "docs" / "guide"
 FONTS = ROOT / "crates" / "raica-ui" / "assets" / "fonts"
 REPO = "https://github.com/vuongpa/raica"
 LOGO = ROOT / "design" / "logo" / "raica.svg"
-GUIDE_PAGES = ["README", "install", "connect", "safe-run", "daily-work", "pro", "shortcuts", "privacy", "troubleshooting"]
+GUIDE_PAGES = ["README", "install", "connect", "safe-run", "daily-work", "ai-tools", "pro", "shortcuts", "privacy", "troubleshooting"]
 TEXT = {
     "en": {
         "home": "Home",

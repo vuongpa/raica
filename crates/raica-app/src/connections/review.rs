@@ -23,10 +23,7 @@ impl LocalReview {
             if *environment == profile.environment {
                 continue;
             }
-            let changed = ConnectionProfile {
-                environment: *environment,
-                ..profile.clone()
-            };
+            let changed = reviewed(profile, *environment);
             let save = self.hub.update(cx, |hub, cx| {
                 hub.save_profile(changed, PasswordUpdate::Keep, true, cx)
             });
@@ -41,6 +38,14 @@ impl LocalReview {
                 })
                 .detach();
         }
+    }
+}
+
+fn reviewed(profile: &ConnectionProfile, environment: Environment) -> ConnectionProfile {
+    ConnectionProfile {
+        environment,
+        ai_access: profile.ai_access && environment != Environment::Prod,
+        ..profile.clone()
     }
 }
 
@@ -147,4 +152,21 @@ pub fn open_local_review(
             )
     });
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use raica_domain::{ConnectionProfile, Environment};
+
+    use super::reviewed;
+
+    #[test]
+    fn marking_a_connection_production_in_the_review_closes_it_to_ai_tools() {
+        let open = ConnectionProfile {
+            ai_access: true,
+            ..Default::default()
+        };
+        assert!(!reviewed(&open, Environment::Prod).ai_access);
+        assert!(reviewed(&open, Environment::Dev).ai_access);
+    }
 }

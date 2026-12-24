@@ -328,7 +328,10 @@ fn shop() -> ConnectionProfile {
 fn a_duplicate_keeps_the_settings_and_the_password_under_its_own_id() {
     let scratch = Scratch::new();
     let store = scratch.launch();
-    let original = shop();
+    let original = ConnectionProfile {
+        ai_access: true,
+        ..shop()
+    };
     store.save(&original, &set("s3cret")).unwrap();
     let name = unused_name("shop copy".into(), &store.profiles().unwrap());
     duplicate_connection(&store, &original, name).unwrap();
@@ -336,6 +339,10 @@ fn a_duplicate_keeps_the_settings_and_the_password_under_its_own_id() {
     let copy = saved.iter().find(|found| found.id != original.id).unwrap();
     assert_eq!(copy.name, "shop copy");
     assert_eq!(copy.host, original.host);
+    assert!(
+        !copy.ai_access,
+        "a copy is not open to AI tools until asked"
+    );
     assert_eq!(password(&store, copy.id).as_deref(), Some("s3cret"));
     assert_eq!(password(&store, original.id).as_deref(), Some("s3cret"));
     assert_eq!(scratch.keyring.passwords(), ["s3cret", "s3cret"]);

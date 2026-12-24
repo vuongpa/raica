@@ -33,6 +33,49 @@ impl Strings for English {
         "%d %b %H:%M:%S"
     }
 
+    fn command_help(&self) -> &'static str {
+        "Usage:
+  raica              Open the window
+  raica mcp          Read-only MCP server for AI tools, over stdin and stdout
+  raica --version    Print the version
+  raica --help       Print this help
+
+`raica mcp` can only use connections with \"Let AI tools read\" turned on.
+Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
+    }
+
+    fn unknown_argument(&self, argument: &str) -> String {
+        format!("Unknown argument: {argument}\nRun raica --help to see what raica accepts.")
+    }
+
+    fn ai_access_option(&self) -> &'static str {
+        "Let AI tools read"
+    }
+
+    fn ai_access_note(&self) -> &'static str {
+        "Tools using raica mcp can query it. What they read is sent to the AI tool."
+    }
+
+    fn ai_access_needs_saved_password(&self) -> &'static str {
+        "AI tools cannot use a connection that asks for its password every time."
+    }
+
+    fn ai_access_prod_title(&self) -> &'static str {
+        "Let AI tools read Production?"
+    }
+
+    fn ai_access_prod_message(&self) -> &'static str {
+        "AI tools will be able to query this Production database. The data they read is sent to the AI tool and to whoever runs it. A database account that can only read is the reliable protection."
+    }
+
+    fn ai_access_allow(&self) -> &'static str {
+        "Let AI tools read"
+    }
+
+    fn history_from_ai(&self) -> &'static str {
+        "run by AI"
+    }
+
     fn app_name(&self) -> &'static str {
         "Raica"
     }

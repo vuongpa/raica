@@ -16,7 +16,7 @@ use crate::{
     connections::{
         ConnectionHub, HubEvent, LinkState, claims_local_remotely, copy_command_button,
         draft::{DEFAULT_HOST, ProfileDraft, password_update},
-        reconnects, run_once_command, unverified_risk,
+        opens_production_to_ai, reconnects, run_once_command, unverified_risk,
     },
     dialogs::{self, Confirmation},
     i18n::{Message, tr},
@@ -535,12 +535,43 @@ impl ConnectionForm {
                 cx,
                 move |window, cx| {
                     form.update(cx, |form, cx| {
-                        form.apply(profile.clone(), password.clone(), window, cx)
+                        form.allow_ai_tools(profile.clone(), password.clone(), window, cx)
                     })
                 },
             );
         }
-        self.apply(profile, password, window, cx)
+        self.allow_ai_tools(profile, password, window, cx)
+    }
+
+    fn allow_ai_tools(
+        &mut self,
+        profile: ConnectionProfile,
+        password: PasswordUpdate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !opens_production_to_ai(self.hub.read(cx).profile(profile.id), &profile) {
+            return self.apply(profile, password, window, cx);
+        }
+        let strings = tr(cx);
+        let form = cx.entity();
+        dialogs::confirm(
+            Confirmation {
+                target: Some((&profile).into()),
+                title: strings.ai_access_prod_title().into(),
+                message: strings.ai_access_prod_message().into(),
+                statements: Vec::new(),
+                ok_text: strings.ai_access_allow().into(),
+                danger: true,
+            },
+            window,
+            cx,
+            move |window, cx| {
+                form.update(cx, |form, cx| {
+                    form.apply(profile.clone(), password.clone(), window, cx)
+                })
+            },
+        );
     }
 
     fn apply(
@@ -871,6 +902,31 @@ impl Render for ConnectionForm {
                     });
                 }),
         );
+        let picked = form.clone();
+        fields = fields.unlabeled(
+            Checkbox::new("ai-access")
+                .label(strings.ai_access_option())
+                .checked(self.draft.ai_access)
+                .on_change(move |checked, _, cx| {
+                    picked.update(cx, |form, cx| {
+                        form.draft.ai_access = checked;
+                        cx.notify();
+                    });
+                }),
+        );
+        if self.draft.ai_access {
+            let unusable = networked && self.draft.ask_password;
+            fields = fields.unlabeled(
+                div()
+                    .w_full()
+                    .when(unusable, |this| this.text_color(palette.ink(Tone::Warning)))
+                    .child(if unusable {
+                        strings.ai_access_needs_saved_password()
+                    } else {
+                        strings.ai_access_note()
+                    }),
+            );
+        }
         let tab = if networked { self.tab } else { MAIN_PAGE };
         let driver_page = (tab == DRIVER_PAGE).then(|| {
             let mut page = Form::new()

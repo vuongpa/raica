@@ -21,6 +21,7 @@ impl From<&ConnectionProfile> for Target {
 pub fn reconnects(old: &ConnectionProfile, new: &ConnectionProfile) -> bool {
     let renamed = ConnectionProfile {
         name: new.name.clone(),
+        ai_access: new.ai_access,
         ..old.clone()
     };
     renamed != *new
@@ -35,6 +36,16 @@ pub fn unverified_risk(engine: Engine, environment: Environment, host: &str, ssl
 
 pub fn claims_local_remotely(profile: &ConnectionProfile) -> bool {
     profile.environment == Environment::Local && profile.is_remote()
+}
+
+pub fn opens_production_to_ai(saved: Option<&ConnectionProfile>, next: &ConnectionProfile) -> bool {
+    let already = |saved: &ConnectionProfile| {
+        saved.ai_access
+            && saved.environment == Environment::Prod
+            && saved.engine == next.engine
+            && endpoint(saved) == endpoint(next)
+    };
+    next.ai_access && next.environment == Environment::Prod && !saved.is_some_and(already)
 }
 
 pub fn endpoint(profile: &ConnectionProfile) -> String {
@@ -60,7 +71,36 @@ pub fn endpoint(profile: &ConnectionProfile) -> String {
 mod tests {
     use raica_domain::{ConnectionProfile, Engine, Environment, SshTunnel};
 
-    use super::{claims_local_remotely, endpoint, reconnects};
+    use super::{claims_local_remotely, endpoint, opens_production_to_ai, reconnects};
+
+    #[test]
+    fn opening_production_to_ai_tools_is_asked_once_per_server() {
+        let closed = ConnectionProfile {
+            host: "db".into(),
+            environment: Environment::Prod,
+            ..Default::default()
+        };
+        let open = ConnectionProfile {
+            ai_access: true,
+            ..closed.clone()
+        };
+        assert!(!opens_production_to_ai(None, &closed));
+        assert!(opens_production_to_ai(None, &open));
+        assert!(opens_production_to_ai(Some(&closed), &open));
+        assert!(!opens_production_to_ai(Some(&open), &open));
+        let staging = ConnectionProfile {
+            environment: Environment::Staging,
+            ..open.clone()
+        };
+        assert!(!opens_production_to_ai(None, &staging));
+        assert!(opens_production_to_ai(Some(&staging), &open));
+        let moved = ConnectionProfile {
+            host: "db2".into(),
+            ..open.clone()
+        };
+        assert!(opens_production_to_ai(Some(&open), &moved));
+        assert!(!reconnects(&closed, &open));
+    }
 
     #[test]
     fn only_a_change_to_how_the_session_is_opened_drops_it() {

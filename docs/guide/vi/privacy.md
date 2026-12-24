@@ -13,6 +13,10 @@ strace -f -qq -e trace=connect -o raica.connect raica
 grep AF_INET raica.connect
 ```
 
+## Công cụ AI
+
+Không có gì mở cho công cụ AI cho tới khi bạn bật trên một kết nối. Khi đã bật, những dòng công cụ đọc được sẽ rời khỏi máy bạn qua công cụ đó. Các câu lệnh nó gửi được lưu trong `history.jsonl`. Xem [Cho công cụ AI đọc database](ai-tools.md).
+
 ## File trên máy bạn
 
 Raica lưu file trong `~/.config/raica`, cả trên Linux và macOS, và chỉ tài khoản của bạn đọc được.
