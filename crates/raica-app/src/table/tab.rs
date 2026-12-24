@@ -421,10 +421,23 @@ impl TableTab {
         self.applied_filter = filter;
     }
 
+    fn set_filter_text(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.filter_text(cx) != text {
+            self.filter
+                .update(cx, |input, cx| input.set_value(text, window, cx));
+        }
+    }
+
     pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.guard_discard(window, cx, |tab, window, cx| {
-            let filter =
-                Some(tab.filter_text(cx).trim().to_string()).filter(|filter| !filter.is_empty());
+        let wanted = self.filter_text(cx);
+        self.commit_edit(cx);
+        if self.saving || self.pending(cx) > 0 {
+            let applied = self.applied_filter.clone().unwrap_or_default();
+            self.set_filter_text(applied, window, cx);
+        }
+        self.guard_discard(window, cx, move |tab, window, cx| {
+            tab.set_filter_text(wanted.clone(), window, cx);
+            let filter = Some(wanted.trim().to_string()).filter(|filter| !filter.is_empty());
             let reload = if filter == tab.applied_filter && tab.loaded {
                 Reload::InPlace
             } else {
