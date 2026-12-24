@@ -198,9 +198,43 @@ impl<'a> Analysis<'a> {
             calls_any(self.statement, self.engine, &MUTATING_FUNCTIONS)
                 || advances_mysql_sequence(self.statement, self.engine),
         );
-        (head..self.terms.len())
+        let inside = (head..self.terms.len())
             .map(|index| self.risk_inside_query(index))
-            .fold(called, Risk::max)
+            .fold(called, Risk::max);
+        if self.terms[head].text == "WITH" {
+            inside.max(self.risk_after_recursion(head))
+        } else {
+            inside
+        }
+    }
+
+    fn risk_after_recursion(&self, head: usize) -> Risk {
+        let clause = (head + 1..self.terms.len()).find(|&index| {
+            let term = &self.terms[index];
+            (term.is("SEARCH") || term.is("CYCLE"))
+                && self.terms[index - 1].kind == Kind::Symbol(')')
+        });
+        let Some(clause) = clause else {
+            return Risk::Read;
+        };
+        let depth = self.terms[clause].depth;
+        (clause..self.terms.len())
+            .filter(|&index| self.terms[index].depth == depth && self.starts_rows_change(index))
+            .map(|index| self.rows_change(index))
+            .max()
+            .unwrap_or(Risk::Read)
+    }
+
+    fn starts_rows_change(&self, index: usize) -> bool {
+        let term = &self.terms[index];
+        if term.is("DELETE") {
+            self.terms
+                .get(index + 1)
+                .is_some_and(|next| next.is("FROM"))
+        } else {
+            term.is("UPDATE")
+                && !matches!(self.terms[index - 1].text.as_str(), "FOR" | "KEY")
+        }
     }
 
     fn risk_inside_query(&self, index: usize) -> Risk {
@@ -610,6 +644,27 @@ mod tests {
                 "select array[1, 2] from t where a = any(array[3])",
             ],
         );
+    }
+
+    #[test]
+    fn the_statement_after_a_search_or_cycle_clause_is_judged() {
+        let walk = "with recursive a(x) as (select 1)";
+        for (risk, main) in [
+            (Risk::Destructive, "search depth first by x set o delete from t"),
+            (Risk::Destructive, "cycle x set c using p update t set v = 1"),
+            (
+                Risk::Write,
+                "search depth first by x set o delete from t where id = 1",
+            ),
+            (Risk::Read, "search depth first by x set o select * from a"),
+            (
+                Risk::Read,
+                "cycle x set c using p select * from a for no key update",
+            ),
+        ] {
+            let statement = format!("{walk} {main}");
+            assert_eq!(risk_of(&statement, Engine::Postgres), risk, "{statement}");
+        }
     }
 
     #[test]
