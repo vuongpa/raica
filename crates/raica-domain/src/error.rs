@@ -103,10 +103,12 @@ pub enum Refusal {
         "The transaction with {0} pending statement(s) is no longer open, check the data and press Rollback"
     )]
     TransactionLost(u32),
-    #[error("The connection was lost during COMMIT, check whether the changes were saved")]
+    #[error("The outcome of COMMIT is unknown, check whether the changes were saved")]
     CommitUnknown,
     #[error("This statement would commit {0} pending statement(s), COMMIT or ROLLBACK first")]
     ImplicitCommit(u32),
+    #[error("{0} stays off: with it on, a schema change commits the changes that are waiting")]
+    SettingKeptOff(String),
     #[error("Column {0} holds binary data and cannot be written as SQL")]
     BinaryExport(String),
     #[error("A script named {0} already exists")]

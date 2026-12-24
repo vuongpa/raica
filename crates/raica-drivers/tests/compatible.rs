@@ -1,0 +1,488 @@
+mod support;
+
+use std::{
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
+
+use raica_domain::{
+    CommitMode, ConnectionId, ConnectionProfile, Engine, Environment, Error, Refusal, RowEffect,
+    SafeRun, Session, TransactionState, Work,
+    sql::{Hazard, Risk, hazards, risk_of},
+};
+use support::*;
+
+const HOLD: Duration = Duration::from_secs(20);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Server {
+    Postgres,
+    Cockroach,
+    Mysql,
+    Mariadb,
+    Tidb,
+}
+
+impl Server {
+    fn engine(self) -> Engine {
+        match self {
+            Server::Postgres | Server::Cockroach => Engine::Postgres,
+            Server::Mysql | Server::Mariadb | Server::Tidb => Engine::Mysql,
+        }
+    }
+
+    fn profile(self) -> ConnectionProfile {
+        let (port, user, database) = match self {
+            Server::Postgres => (55433, "postgres", "raica"),
+            Server::Cockroach => (53311, "root", "defaultdb"),
+            Server::Mysql => (53306, "root", "raica"),
+            Server::Mariadb => (53310, "root", "raica"),
+            Server::Tidb => (53312, "root", "test"),
+        };
+        ConnectionProfile {
+            engine: self.engine(),
+            host: "127.0.0.1".into(),
+            port: Some(port),
+            user: user.into(),
+            database: database.into(),
+            ..Default::default()
+        }
+    }
+
+    fn password(self) -> Option<&'static str> {
+        match self {
+            Server::Postgres | Server::Mysql | Server::Mariadb => Some("raica"),
+            Server::Cockroach | Server::Tidb => None,
+        }
+    }
+}
+
+fn one_schema_change_at_a_time(server: Server) -> Option<MutexGuard<'static, ()>> {
+    static COCKROACH: Mutex<()> = Mutex::new(());
+    (server == Server::Cockroach).then(|| COCKROACH.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+struct Bench {
+    _turn: Option<MutexGuard<'static, ()>>,
+    server: Server,
+    schema: String,
+    plain: Arc<dyn Session>,
+    prod: Arc<dyn Session>,
+}
+
+impl Bench {
+    fn new(server: Server) -> Self {
+        let turn = one_schema_change_at_a_time(server);
+        let schema = format!("cp_{}", ConnectionId::new().0.simple());
+        let plain = connect(&server.profile(), server.password()).unwrap();
+        let container = match server.engine() {
+            Engine::Postgres => "schema",
+            _ => "database",
+        };
+        exec(&plain, &format!("create {container} {schema}"));
+        let prod = connect(
+            &ConnectionProfile {
+                environment: Environment::Prod,
+                ..server.profile()
+            },
+            server.password(),
+        )
+        .unwrap();
+        let bench = Self {
+            _turn: turn,
+            server,
+            schema,
+            plain,
+            prod,
+        };
+        exec(
+            &bench.plain,
+            &bench.sql("create table {t} (id int primary key, v int)"),
+        );
+        exec(
+            &bench.plain,
+            &bench.sql("insert into {t} values (1, 1), (2, 2), (3, 3)"),
+        );
+        bench
+    }
+
+    fn sql(&self, template: &str) -> String {
+        template
+            .replace("{t}", &format!("{}.p", self.schema))
+            .replace("{s}", &self.schema)
+    }
+
+    fn connect(&self) -> Arc<dyn Session> {
+        connect(&self.server.profile(), self.server.password()).unwrap()
+    }
+
+    fn values(&self) -> Vec<String> {
+        let found = rows(&self.connect(), &self.sql("select v from {t} order by id"));
+        texts(&found, 0)
+    }
+
+    fn single(&self, statement: &str, column: usize) -> String {
+        texts(&rows(&self.plain, &self.sql(statement)), column)[0].clone()
+    }
+
+    fn risk(&self, statement: &str) -> Risk {
+        risk_of(&self.sql(statement), self.server.engine())
+    }
+
+    fn refused_outside_a_safe_run(&self, statement: &str) {
+        let statement = self.sql(statement);
+        let ran = block_on(self.prod.execute(None, &statement, 10));
+        assert_eq!(
+            ran.map(drop),
+            Err(Error::Refused(Refusal::NeedsSafeRun)),
+            "{statement}"
+        );
+    }
+
+    fn safe_run(&self, statements: &[&str]) -> Result<Arc<dyn SafeRun>, Error> {
+        let script = statements.iter().map(|one| self.sql(one)).collect();
+        block_on(self.prod.safe_run(None, Work::Script(script), 100, HOLD))
+    }
+
+    fn roll_back_after_safe_run(&self, statements: &[&str], effect: RowEffect, rows: u64) {
+        let run = self.safe_run(statements).unwrap();
+        let counted: u64 = run
+            .report()
+            .impacts
+            .iter()
+            .filter(|impact| impact.effect == effect)
+            .map(|impact| impact.rows)
+            .sum();
+        assert_eq!(counted, rows, "{statements:?} {:?}", run.report().impacts);
+        run.decide(false);
+        block_on(run.verdict()).unwrap();
+    }
+
+    fn not_in_a_safe_run(&self, statements: &[&str]) {
+        let error = self.safe_run(statements).map(drop);
+        assert_eq!(
+            error,
+            Err(Error::Refused(Refusal::MixedRollback)),
+            "{statements:?}"
+        );
+    }
+
+    fn manual(&self) -> Arc<dyn Session> {
+        let session = self.connect();
+        block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
+        session
+    }
+
+    fn refused_while_pending(&self, statement: &str) {
+        let session = self.manual();
+        exec(&session, &self.sql("update {t} set v = 9 where id = 1"));
+        let ran = block_on(session.execute(None, &self.sql(statement), 10));
+        assert_eq!(
+            ran.map(drop),
+            Err(Error::Refused(Refusal::ImplicitCommit(1))),
+            "{statement}"
+        );
+        block_on(session.rollback()).unwrap();
+        assert_eq!(self.values(), ["1", "2", "3"], "{statement}");
+    }
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let statement = match self.server.engine() {
+            Engine::Postgres => format!("drop schema {} cascade", self.schema),
+            _ => format!("drop database {}", self.schema),
+        };
+        let _ = block_on(self.plain.execute_irreversible(None, &statement, 1));
+    }
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn mariadb_set_statement_cannot_skip_a_safe_run() {
+    let bench = Bench::new(Server::Mariadb);
+    let delete = "set statement max_statement_time=5 for delete from {t} where id = 1";
+    bench.refused_outside_a_safe_run(delete);
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+    bench.roll_back_after_safe_run(&[delete], RowEffect::Deleted, 1);
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+    let insert = "set statement max_statement_time=5 for insert into {t} values (4, 4)";
+    bench.roll_back_after_safe_run(&[insert], RowEffect::Inserted, 1);
+    for dropped in [
+        "set statement max_statement_time=5 for drop table {t}",
+        "set statement max_statement_time=5, sql_mode='' for truncate table {t}",
+    ] {
+        bench.refused_outside_a_safe_run(dropped);
+        bench.not_in_a_safe_run(&[dropped]);
+        bench.refused_while_pending(dropped);
+        assert_eq!(bench.risk(dropped), Risk::Destructive, "{dropped}");
+    }
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn mariadb_analyze_of_a_write_is_warned_and_stays_pending() {
+    let bench = Bench::new(Server::Mariadb);
+    let session = bench.manual();
+    exec(&session, &bench.sql("analyze delete from {t} where id = 1"));
+    assert_eq!(session.state().transaction.pending_writes(), 1);
+    exec(&session, &bench.sql("analyze update {t} set v = 9"));
+    assert_eq!(session.state().transaction.pending_writes(), 2);
+    block_on(session.rollback()).unwrap();
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+    let delete = bench.sql("analyze format=json delete from {t}");
+    bench.refused_outside_a_safe_run(&delete);
+    assert_eq!(
+        hazards(&delete, Engine::Mysql),
+        [Hazard::DeleteAllRows(bench.sql("{t}"))]
+    );
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn mariadb_a_block_hidden_in_a_comment_is_not_a_read() {
+    let bench = Bench::new(Server::Mariadb);
+    let block = "/*M!100100 begin not atomic delete from {t}; end */";
+    exec(&bench.plain, &bench.sql(block));
+    assert!(bench.values().is_empty());
+    assert_eq!(bench.risk(block), Risk::Destructive);
+}
+
+fn default_role_is_a_write(server: Server, statement: &str) {
+    let bench = Bench::new(server);
+    let update = "update {t} set v = 9 where id = 1";
+    if let Ok(run) = bench.safe_run(&[update, statement]) {
+        run.decide(false);
+        let _ = block_on(run.verdict());
+    }
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+    bench.not_in_a_safe_run(&[update, statement]);
+    bench.refused_outside_a_safe_run(statement);
+    bench.refused_while_pending(statement);
+    assert_eq!(bench.risk(statement), Risk::Write);
+}
+
+#[test]
+fn mysql_set_default_role_cannot_commit_behind_a_safe_run() {
+    default_role_is_a_write(Server::Mysql, "set default role none to root@'%'");
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn mariadb_set_default_role_cannot_commit_behind_a_safe_run() {
+    default_role_is_a_write(Server::Mariadb, "set default role none");
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_cluster_settings_cannot_skip_a_safe_run() {
+    let bench = Bench::new(Server::Cockroach);
+    let shown = "show cluster setting cluster.organization";
+    exec(
+        &bench.plain,
+        "set cluster setting cluster.organization = 'kept'",
+    );
+    for change in [
+        "set cluster setting cluster.organization = 'changed'",
+        "reset cluster setting cluster.organization",
+        "explain analyze set cluster setting cluster.organization = 'changed'",
+    ] {
+        bench.refused_outside_a_safe_run(change);
+        bench.not_in_a_safe_run(&[change]);
+        assert_eq!(bench.risk(change), Risk::Write, "{change}");
+    }
+    assert_eq!(bench.single(shown, 0), "kept");
+    let read_only = connect(
+        &ConnectionProfile {
+            read_only: true,
+            ..bench.server.profile()
+        },
+        bench.server.password(),
+    )
+    .unwrap();
+    let change = "set cluster setting cluster.organization = 'changed'";
+    let refused = block_on(read_only.execute(None, change, 10)).map(drop);
+    assert_eq!(refused, Err(Error::ReadOnly));
+    exec(&bench.plain, "reset cluster setting cluster.organization");
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_a_write_inside_a_query_is_not_a_read() {
+    let bench = Bench::new(Server::Cockroach);
+    let delete = "select * from [delete from {t} where id = 1 returning id]";
+    let update = "select v from [update {t} set v = 9 where id = 2 returning v]";
+    for write in [delete, update] {
+        bench.refused_outside_a_safe_run(write);
+    }
+    let session = bench.connect();
+    let script = bench.sql(&format!("select 1; {delete}"));
+    let ran = block_on(session.execute(None, &bench.sql("select v from {t}"), 10));
+    assert_eq!(ran.map(drop), Ok(()));
+    assert_eq!(session.state().transaction, TransactionState::Idle);
+    assert_eq!(bench.risk(&script), Risk::Write);
+    let every = "select * from [delete from {t} returning id] where id > 1";
+    assert_eq!(bench.risk(every), Risk::Destructive);
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_a_finished_statement_is_never_offered_a_rollback() {
+    let bench = Bench::new(Server::Cockroach);
+    let session = bench.connect();
+    let failed = block_on(session.execute(None, "select nothing_of_that_name", 10));
+    assert!(failed.is_err());
+    assert_eq!(session.state().transaction, TransactionState::Idle);
+    exec(&session, &bench.sql("update {t} set v = 9 where id = 1"));
+    assert_eq!(session.state().transaction, TransactionState::Idle);
+    assert_eq!(bench.values(), ["9", "2", "3"]);
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_explain_analyze_is_judged_by_what_it_runs() {
+    let bench = Bench::new(Server::Cockroach);
+    for (write, risk) in [
+        ("explain analyze upsert into {t} values (1, 9)", Risk::Write),
+        ("explain analyze truncate {t}", Risk::Destructive),
+        (
+            "explain analyze alter table {t} drop column v",
+            Risk::Destructive,
+        ),
+        (
+            "explain analyse (verbose) delete from {t}",
+            Risk::Destructive,
+        ),
+    ] {
+        bench.refused_outside_a_safe_run(write);
+        assert_eq!(bench.risk(write), risk, "{write}");
+    }
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_ddl_never_commits_pending_writes() {
+    let bench = Bench::new(Server::Cockroach);
+    let update = "update {t} set v = 100 where id = 1";
+    let create = "create table {s}.other (a int)";
+    let tables = || bench.single("select count(*) from [show tables from {s}]", 0);
+    let session = bench.connect();
+    for reset in ["reset all", "discard all"] {
+        block_on(session.execute_irreversible(None, reset, 10)).unwrap();
+    }
+    block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
+    exec(&session, &bench.sql(update));
+    exec(&session, &bench.sql(create));
+    block_on(session.rollback()).unwrap();
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+    assert_eq!(tables(), "1");
+    for allow in [
+        "set autocommit_before_ddl = on",
+        "set session autocommit_before_ddl to true",
+        "reset autocommit_before_ddl",
+        "select set_config('autocommit_before_ddl', 'on', false)",
+    ] {
+        let refused = block_on(bench.plain.execute(None, allow, 10)).map(drop);
+        assert_eq!(
+            refused,
+            Err(Error::Refused(Refusal::SettingKeptOff(
+                "autocommit_before_ddl".into()
+            ))),
+            "{allow}"
+        );
+    }
+    assert_eq!(bench.single("show autocommit_before_ddl", 0), "off");
+}
+
+#[test]
+fn a_commit_the_server_cannot_confirm_is_reported_as_unknown() {
+    let bench = Bench::new(Server::Postgres);
+    for statement in [
+        "create function {s}.ambiguous() returns trigger language plpgsql as \
+         $$ begin raise exception 'result is ambiguous' using errcode = '40003'; end $$",
+        "create constraint trigger ambiguous after update on {t} \
+         deferrable initially deferred for each row execute function {s}.ambiguous()",
+    ] {
+        exec(&bench.plain, &bench.sql(statement));
+    }
+    let update = "update {t} set v = 9 where id = 1";
+    let unknown = Err(Error::Refused(Refusal::CommitUnknown));
+    let run = bench.safe_run(&[update]).unwrap();
+    run.decide(true);
+    assert_eq!(block_on(run.verdict()).map(drop), unknown);
+    let session = bench.manual();
+    exec(&session, &bench.sql(update));
+    assert_eq!(block_on(session.commit()), unknown);
+    assert_eq!(session.state().transaction, TransactionState::Idle);
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_desc_analyze_cannot_skip_a_safe_run() {
+    let bench = Bench::new(Server::Tidb);
+    for write in [
+        "desc analyze delete from {t}",
+        "describe analyze update {t} set v = 9",
+        "desc analyze format='brief' delete from {t} where id = 1",
+        "trace delete from {t}",
+    ] {
+        bench.refused_outside_a_safe_run(write);
+    }
+    assert_eq!(bench.risk("trace delete from {t}"), Risk::Destructive);
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_bindings_and_roles_are_not_session_settings() {
+    let bench = Bench::new(Server::Tidb);
+    let query = bench.sql("select v from {t}");
+    exec(
+        &bench.plain,
+        &format!("create global binding for {query} using {query}"),
+    );
+    for change in [
+        format!("set binding disabled for {query}"),
+        "set default role none to root".to_string(),
+    ] {
+        bench.refused_outside_a_safe_run(&change);
+    }
+    let status = bench.single("show global bindings", 3);
+    exec(&bench.plain, &format!("drop global binding for {query}"));
+    assert_eq!(status, "enabled");
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_a_session_setting_never_changes_the_server() {
+    let bench = Bench::new(Server::Tidb);
+    let changed = block_on(bench.plain.execute(None, "set tidb_general_log = 1", 1)).is_ok();
+    let logging = bench.single("select @@global.tidb_general_log", 0);
+    if changed {
+        exec(&bench.plain, "set tidb_general_log = 0");
+    }
+    assert_eq!(logging, "0");
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_read_only_is_never_accepted_and_ignored() {
+    let bench = Bench::new(Server::Tidb);
+    exec(&bench.plain, "set global tidb_enable_noop_functions = on");
+    let looking = connect(
+        &ConnectionProfile {
+            read_only: true,
+            ..bench.server.profile()
+        },
+        bench.server.password(),
+    );
+    let toggled = block_on(bench.connect().set_read_only(true));
+    exec(&bench.plain, "set global tidb_enable_noop_functions = off");
+    for refused in [looking.map(drop), toggled] {
+        let message = refused.unwrap_err().to_string();
+        assert!(message.contains("noop"), "{message}");
+    }
+}
