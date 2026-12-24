@@ -1,3 +1,4 @@
+mod activity;
 mod catalog;
 mod error;
 mod rows;
@@ -19,8 +20,8 @@ use async_trait::async_trait;
 use raica_domain::{
     ColumnValues, ConnectionProfile, Driver, Engine, Error, Impact, NoUndo, Outcome, ReadLimits,
     Refusal, Result, ResultSet, Reversed, RowEffect, RowSink, SchemaObject, ServerMessage,
-    ServerMessages, Session, Severity, SslMode, TableRef, TableStructure, TableSummary, Transport,
-    Uncounted, UndoColumn, UndoTable,
+    ServerMessages, ServerSession, ServerSessions, Session, SessionAction, Severity, SslMode,
+    TableRef, TableStructure, TableSummary, Transport, Uncounted, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, first_word, qualified_name, quote_identifier, risk_of, statements},
 };
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -874,6 +875,19 @@ impl Link for PostgresLink {
             .await
             .and_then(|row| row.try_get::<_, Option<String>>(0))
             .map_err(|error| self.failure(error))
+    }
+
+    async fn server_sessions(&mut self) -> Result<ServerSessions> {
+        activity::list(&self.client)
+            .await
+            .map_err(|error| self.failure(error))
+    }
+
+    async fn end_session(&mut self, seen: &ServerSession, action: SessionAction) -> Result<()> {
+        match activity::end(&self.client, seen, action).await {
+            Ok(ended) => ended,
+            Err(error) => Err(self.failure(error)),
+        }
     }
 
     async fn shield(&mut self) -> Result<()> {

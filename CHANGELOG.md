@@ -22,6 +22,8 @@
 - `raica mcp` lets AI tools such as Claude and Cursor read a database over MCP. It is off for every connection until you tick **Let AI tools read**, and Production asks a second time. Statements the tool runs appear in History, marked as run by AI.
 - `raica --version` and `raica --help` print and exit without opening a window. An unknown argument now exits with an error.
 - Fixed: a function written as a quoted name, such as `select "nextval"('s')`, was taken for a read. It ran without Safe run on Production, and `"set_config"` could lift a read-only PostgreSQL connection.
+- Right-click a table to rename, truncate or drop it. Raica writes the statement in the SQL editor and runs nothing until you do. No `CASCADE`.
+- Sessions and locks for PostgreSQL and MySQL: who is connected, what they run and who blocks whom, with Cancel statement and Terminate session.
 
 ### Pro
 

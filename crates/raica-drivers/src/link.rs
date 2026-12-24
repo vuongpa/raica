@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use raica_domain::{
-    ColumnValues, Engine, Impact, NoUndo, Outcome, Result, Reversed, RowSink, SchemaObject,
-    ServerMessages, TableRef, TableStructure, TableSummary, Transport, Uncounted, UndoColumn,
-    UndoTable, sql::WriteTarget,
+    ColumnValues, Engine, Error, Impact, NoUndo, Outcome, Refusal, Result, Reversed, RowSink,
+    SchemaObject, ServerMessages, ServerSession, ServerSessions, SessionAction, TableRef,
+    TableStructure, TableSummary, Transport, Uncounted, UndoColumn, UndoTable, sql::WriteTarget,
 };
 
 use crate::read_only::Answer;
@@ -160,6 +160,12 @@ pub(crate) trait Link: Send {
     }
     async fn blocked_by(&mut self, _backend: u64) -> Result<Vec<String>> {
         Ok(Vec::new())
+    }
+    async fn server_sessions(&mut self) -> Result<ServerSessions> {
+        Err(Error::Refused(Refusal::UnsupportedEngine(Engine::Sqlite)))
+    }
+    async fn end_session(&mut self, _seen: &ServerSession, _action: SessionAction) -> Result<()> {
+        Err(Error::Refused(Refusal::UnsupportedEngine(Engine::Sqlite)))
     }
 }
 

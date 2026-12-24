@@ -1,7 +1,7 @@
 use raica_domain::{
-    CertificateFault, CsvFault, Environment, Error, ImportFault, ImportNote, NoUndo, PasswordHome,
-    Refusal, RowEffect, Skip, SkipReason, SshFault, SslMode, Totals, Transport, Uncounted,
-    UrlFault, sql::Hazard,
+    CertificateFault, CsvFault, Engine, Environment, Error, ImportFault, ImportNote, NoUndo,
+    PasswordHome, Refusal, RowEffect, Skip, SkipReason, SshFault, SslMode, Totals, Transport,
+    Uncounted, UrlFault, sql::Hazard,
 };
 
 use super::Strings;
@@ -242,6 +242,10 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
             Refusal::NulParameter(name) => {
                 format!("Giá trị của :{name} có ký tự NUL, kiểu chữ của PostgreSQL không lưu được")
             }
+            Refusal::SessionChanged => {
+                "Phiên đã kết thúc hoặc đã chuyển sang câu khác, hãy làm mới và xem lại".into()
+            }
+            Refusal::OwnSession => "Đây là phiên Raica dùng để hiện danh sách này".into(),
         }
     }
 
@@ -1311,6 +1315,118 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
 
     fn view_object(&self) -> &'static str {
         "Xem đối tượng"
+    }
+
+    fn rename_table(&self) -> &'static str {
+        "Đổi tên…"
+    }
+
+    fn truncate_table(&self) -> &'static str {
+        "Xoá hết dòng (truncate)…"
+    }
+
+    fn drop_table(&self) -> &'static str {
+        "Xoá bảng (drop)…"
+    }
+
+    fn sessions_and_locks(&self) -> &'static str {
+        "Phiên và khoá"
+    }
+
+    fn session_columns(&self) -> [&'static str; 9] {
+        [
+            "Phiên",
+            "Người dùng",
+            "Database",
+            "Máy gọi",
+            "Trạng thái",
+            "Thời gian",
+            "Bị chặn bởi",
+            "Đang chặn",
+            "Câu lệnh",
+        ]
+    }
+
+    fn cancel_statement(&self) -> &'static str {
+        "Huỷ câu lệnh"
+    }
+
+    fn terminate_session(&self) -> &'static str {
+        "Kết thúc phiên"
+    }
+
+    fn session_count(&self, sessions: u64) -> String {
+        format!("{} phiên", self.number(sessions))
+    }
+
+    fn sessions_blocked(&self, sessions: u64) -> String {
+        format!("{} phiên đang chờ khoá", self.number(sessions))
+    }
+
+    fn cancel_statement_message(
+        &self,
+        session: u64,
+        user: &str,
+        database: &str,
+        connection: &str,
+    ) -> String {
+        format!(
+            "Huỷ câu lệnh của phiên {session} (người dùng {user}, database {database}) \
+             trên {connection}? Phiên vẫn mở."
+        )
+    }
+
+    fn terminate_session_message(
+        &self,
+        session: u64,
+        user: &str,
+        database: &str,
+        connection: &str,
+    ) -> String {
+        format!(
+            "Kết thúc phiên {session} (người dùng {user}, database {database}) trên {connection}? \
+             Phiên bị ngắt kết nối và transaction đang mở bị rollback."
+        )
+    }
+
+    fn cancel_sent(&self, session: u64) -> String {
+        format!("Đã yêu cầu server huỷ câu lệnh của phiên {session}")
+    }
+
+    fn terminate_sent(&self, session: u64) -> String {
+        format!("Đã yêu cầu server kết thúc phiên {session}")
+    }
+
+    fn sessions_read_only(&self) -> &'static str {
+        "Kết nối này chỉ đọc nên không huỷ được câu lệnh hay kết thúc phiên nào."
+    }
+
+    fn sessions_others_hidden(&self, engine: Engine) -> &'static str {
+        match engine {
+            Engine::Mysql => {
+                "Tài khoản này không có quyền PROCESS nên chỉ thấy phiên của chính nó."
+            }
+            _ => {
+                "Tài khoản này không thuộc pg_read_all_stats nên câu lệnh và trạng thái của người \
+                 dùng khác bị ẩn."
+            }
+        }
+    }
+
+    fn sessions_blockers_unknown(&self, reason: &str) -> String {
+        format!("Không đọc được ai đang chặn ai: {reason}")
+    }
+
+    fn sessions_this_list(&self) -> &'static str {
+        "(Raica, đang đọc danh sách này)"
+    }
+
+    fn lock_holder_without_session(&self) -> &'static str {
+        "không có phiên"
+    }
+
+    fn sessions_stopped(&self) -> &'static str {
+        "Bấm Làm mới để liệt kê các phiên."
     }
 
     fn caret(&self, line: u64, column: u64, statement: u64, total: u64) -> String {

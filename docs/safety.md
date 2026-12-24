@@ -106,6 +106,18 @@ Imported rows cannot be undone, and the safe run says so before Commit.
 | A table without transactions is refused | `mysql_tables_without_transactions_take_no_import` |
 | An import never replaces a row, even in a SQLite table declared `ON CONFLICT REPLACE` | `sqlite_never_replaces_a_row_on_import` |
 
+## Sessions and table changes
+
+| Promise | Proof |
+|---|---|
+| Rename, Truncate and Drop from the tree name the table's schema and add no `CASCADE` | `a_table_change_names_its_schema_and_cascades_nothing`, `postgres_runs_the_statements_the_tree_writes`, `mysql_runs_the_statements_the_tree_writes_in_the_table_s_own_database`, `sqlite_runs_the_statements_the_tree_writes` |
+| They open the statement in the editor without running it, and are absent on read-only connections | by hand |
+| Cancel statement stops only the statement the list showed | `postgres_cancels_only_the_statement_that_was_shown`, `mysql_cancels_only_the_statement_that_was_shown` |
+| Terminate session ends only the session the list showed, never the one asking, and is refused on a read-only session | `postgres_terminates_the_chosen_session_and_no_other`, `mysql_terminates_the_chosen_session_and_no_other` |
+| Both ask first, naming the session and the connection | by hand |
+| The list shows who blocks whom | `postgres_lists_sessions_and_who_blocks_whom`, `mysql_lists_sessions_and_who_blocks_whom`, `mysql_names_who_holds_up_a_change_of_a_table` |
+| An account that cannot see everything is told so | `postgres_says_when_other_sessions_statements_are_hidden`, `mysql_says_when_it_shows_only_your_own_sessions` |
+
 ## Choosing the connection type
 
 | Promise | Proof |

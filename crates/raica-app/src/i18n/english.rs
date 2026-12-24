@@ -1,7 +1,7 @@
 use raica_domain::{
-    CertificateFault, Environment, Error, ImportFault, ImportNote, NoUndo, PasswordHome, Refusal,
-    RowEffect, Skip, SkipReason, SshFault, SslMode, Totals, Transport, Uncounted, UrlFault,
-    sql::Hazard,
+    CertificateFault, Engine, Environment, Error, ImportFault, ImportNote, NoUndo, PasswordHome,
+    Refusal, RowEffect, Skip, SkipReason, SshFault, SslMode, Totals, Transport, Uncounted,
+    UrlFault, sql::Hazard,
 };
 
 use super::Strings;
@@ -1131,6 +1131,121 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
 
     fn view_object(&self) -> &'static str {
         "View object"
+    }
+
+    fn rename_table(&self) -> &'static str {
+        "Rename…"
+    }
+
+    fn truncate_table(&self) -> &'static str {
+        "Truncate…"
+    }
+
+    fn drop_table(&self) -> &'static str {
+        "Drop…"
+    }
+
+    fn sessions_and_locks(&self) -> &'static str {
+        "Sessions and locks"
+    }
+
+    fn session_columns(&self) -> [&'static str; 9] {
+        [
+            "Session",
+            "User",
+            "Database",
+            "Client",
+            "State",
+            "Time",
+            "Blocked by",
+            "Blocks",
+            "Statement",
+        ]
+    }
+
+    fn cancel_statement(&self) -> &'static str {
+        "Cancel statement"
+    }
+
+    fn terminate_session(&self) -> &'static str {
+        "Terminate session"
+    }
+
+    fn session_count(&self, sessions: u64) -> String {
+        self.counted(sessions, "session", "sessions")
+    }
+
+    fn sessions_blocked(&self, sessions: u64) -> String {
+        format!(
+            "{} waiting for a lock",
+            self.counted(sessions, "session is", "sessions are")
+        )
+    }
+
+    fn cancel_statement_message(
+        &self,
+        session: u64,
+        user: &str,
+        database: &str,
+        connection: &str,
+    ) -> String {
+        format!(
+            "Cancel the statement of session {session} (user {user}, database {database}) \
+             on {connection}? The session stays open."
+        )
+    }
+
+    fn terminate_session_message(
+        &self,
+        session: u64,
+        user: &str,
+        database: &str,
+        connection: &str,
+    ) -> String {
+        format!(
+            "Terminate session {session} (user {user}, database {database}) on {connection}? \
+             It is disconnected and its open transaction is rolled back."
+        )
+    }
+
+    fn cancel_sent(&self, session: u64) -> String {
+        format!("Asked the server to cancel the statement of session {session}")
+    }
+
+    fn terminate_sent(&self, session: u64) -> String {
+        format!("Asked the server to end session {session}")
+    }
+
+    fn sessions_read_only(&self) -> &'static str {
+        "This connection is read-only, so no statement can be cancelled and no session ended."
+    }
+
+    fn sessions_others_hidden(&self, engine: Engine) -> &'static str {
+        match engine {
+            Engine::Mysql => {
+                "This account lacks the PROCESS privilege and sees only its own sessions."
+            }
+            _ => {
+                "This account is not a member of pg_read_all_stats, so the statements and states \
+                 of other users are hidden."
+            }
+        }
+    }
+
+    fn sessions_blockers_unknown(&self, reason: &str) -> String {
+        format!("Who blocks whom could not be read: {reason}")
+    }
+
+    fn sessions_this_list(&self) -> &'static str {
+        "(Raica, reading this list)"
+    }
+
+    fn lock_holder_without_session(&self) -> &'static str {
+        "no session"
+    }
+
+    fn sessions_stopped(&self) -> &'static str {
+        "Press Refresh to list the sessions."
     }
 
     fn caret(&self, line: u64, column: u64, statement: u64, total: u64) -> String {

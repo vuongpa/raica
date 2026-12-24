@@ -18,6 +18,31 @@ impl TemplateKind {
     ];
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableChange {
+    Rename,
+    Truncate,
+    Drop,
+}
+
+pub fn table_change_template(engine: Engine, table: &TableRef, change: TableChange) -> String {
+    let target = qualified_name(engine, table);
+    match change {
+        TableChange::Rename => {
+            let renamed = match engine {
+                Engine::Mysql => target.clone(),
+                Engine::Postgres | Engine::Sqlite => quote_identifier(engine, &table.name),
+            };
+            format!("ALTER TABLE {target} RENAME TO {renamed};")
+        }
+        TableChange::Truncate => match engine {
+            Engine::Sqlite => format!("DELETE FROM {target};"),
+            Engine::Postgres | Engine::Mysql => format!("TRUNCATE TABLE {target};"),
+        },
+        TableChange::Drop => format!("DROP TABLE {target};"),
+    }
+}
+
 pub fn statement_template(
     engine: Engine,
     table: &TableRef,
@@ -174,6 +199,47 @@ mod tests {
             write(TemplateKind::Delete),
             "DELETE FROM \"s\".\"t\"\nWHERE \"id\" = 0;"
         );
+    }
+
+    #[test]
+    fn a_table_change_names_its_schema_and_cascades_nothing() {
+        let table = TableRef {
+            schema: "s".into(),
+            name: "t".into(),
+        };
+        let write = |engine, change| table_change_template(engine, &table, change);
+        assert_eq!(
+            write(Engine::Postgres, TableChange::Rename),
+            "ALTER TABLE \"s\".\"t\" RENAME TO \"t\";"
+        );
+        assert_eq!(
+            write(Engine::Mysql, TableChange::Rename),
+            "ALTER TABLE `s`.`t` RENAME TO `s`.`t`;"
+        );
+        assert_eq!(
+            write(Engine::Postgres, TableChange::Truncate),
+            "TRUNCATE TABLE \"s\".\"t\";"
+        );
+        assert_eq!(
+            write(Engine::Sqlite, TableChange::Truncate),
+            "DELETE FROM \"s\".\"t\";"
+        );
+        assert_eq!(
+            write(Engine::Mysql, TableChange::Drop),
+            "DROP TABLE `s`.`t`;"
+        );
+        for engine in [Engine::Postgres, Engine::Mysql, Engine::Sqlite] {
+            for change in [TableChange::Truncate, TableChange::Drop] {
+                assert_eq!(
+                    crate::sql::risk_of(&write(engine, change), engine),
+                    crate::sql::Risk::Destructive
+                );
+            }
+            assert_eq!(
+                crate::sql::risk_of(&write(engine, TableChange::Rename), engine),
+                crate::sql::Risk::Write
+            );
+        }
     }
 
     #[test]

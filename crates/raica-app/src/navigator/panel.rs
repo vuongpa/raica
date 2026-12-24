@@ -5,7 +5,10 @@ use gpui::{
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, WeakEntity,
     Window, div,
 };
-use raica_domain::{ConnectionId, Engine, SchemaObject, TableKind, TableRef, sql::TemplateKind};
+use raica_domain::{
+    ConnectionId, Engine, SchemaObject, TableKind, TableRef,
+    sql::{TableChange, TemplateKind, table_change_template},
+};
 use raica_ui::{
     IconName, InputEvent, InputState, Menu, MenuItem, Panel, TextField, TreeEvent, TreeView,
     theme::{Surface, size},
@@ -51,6 +54,12 @@ pub enum NavigatorEvent {
         object: SchemaObject,
     },
     Selected(ConnectionId),
+    Sessions(ConnectionId, String),
+    Compose {
+        connection: ConnectionId,
+        database: String,
+        content: String,
+    },
     NewScript(ConnectionId, String),
     RecentScript(ConnectionId, String),
     ScriptPicker(ConnectionId, String),
@@ -80,6 +89,8 @@ enum Command {
     Generate(Option<TemplateKind>),
     CopyName,
     CopyFullName,
+    Sessions,
+    Change(TableChange),
 }
 
 pub struct NavigatorPanel {
@@ -376,6 +387,17 @@ impl NavigatorPanel {
                     });
                 }
             }
+            Command::Sessions => cx.emit(NavigatorEvent::Sessions(connection, database)),
+            Command::Change(change) => {
+                if let NodeRef::Table { summary, .. } = node {
+                    let engine = self.hub.read(cx).engine(connection);
+                    cx.emit(NavigatorEvent::Compose {
+                        connection,
+                        database,
+                        content: table_change_template(engine, &summary.table, change),
+                    });
+                }
+            }
             Command::CopyName | Command::CopyFullName => {
                 let name = match node {
                     NodeRef::Table { summary, .. } => {
@@ -452,8 +474,16 @@ fn context_menu(
         NodeRef::Connection(connection) => {
             let hub = owner.hub.read(cx);
             let open = hub.state(&hub.key(connection, "")) != LinkState::Closed;
-            menu.submenu(strings.sql_editor(), editor)
-                .separator()
+            let served = hub.engine(connection) != Engine::Sqlite;
+            let menu = menu.submenu(strings.sql_editor(), editor);
+            let menu = if served {
+                menu.item(
+                    entry(strings.sessions_and_locks(), Command::Sessions).icon(IconName::Lock),
+                )
+            } else {
+                menu
+            };
+            menu.separator()
                 .item(
                     entry(strings.edit_connection_item(), Command::Edit)
                         .icon(IconName::Edit)
@@ -478,6 +508,15 @@ fn context_menu(
             let hub = owner.hub.read(cx);
             let writable = summary.kind == TableKind::Table
                 && !hub.is_read_only(&hub.key(node.connection(), &node.database()));
+            let changes = [
+                (strings.rename_table(), IconName::Edit, TableChange::Rename),
+                (
+                    strings.truncate_table(),
+                    IconName::Remove,
+                    TableChange::Truncate,
+                ),
+                (strings.drop_table(), IconName::Trash, TableChange::Drop),
+            ];
             let templates = [
                 ("SELECT", Some(TemplateKind::Select)),
                 ("INSERT", Some(TemplateKind::Insert)),
@@ -504,10 +543,30 @@ fn context_menu(
             } else {
                 menu
             };
-            menu.separator()
+            let menu = menu
+                .separator()
                 .item(entry(strings.copy(), Command::CopyName).icon(IconName::Copy))
                 .item(entry(strings.copy_full_name(), Command::CopyFullName))
+                .separator();
+            let menu = if writable {
+                changes
+                    .into_iter()
+                    .fold(menu, |menu, (label, icon, change)| {
+                        menu.item(entry(label, Command::Change(change)).icon(icon))
+                    })
+                    .separator()
+            } else {
+                menu
+            };
+            menu.item(refresh)
+        }
+        NodeRef::Database { connection, .. }
+            if owner.hub.read(cx).engine(connection) != Engine::Sqlite =>
+        {
+            menu.submenu(strings.sql_editor(), editor)
+                .item(entry(strings.sessions_and_locks(), Command::Sessions).icon(IconName::Lock))
                 .separator()
+                .item(entry(strings.copy_name(), Command::CopyName).icon(IconName::Copy))
                 .item(refresh)
         }
         NodeRef::Database { .. } | NodeRef::Schema { .. } => menu
