@@ -139,7 +139,12 @@ fn reversible(statement: &str, words: &[String], engine: Engine) -> bool {
                     matches!(word(1), "DATABASE" | "TABLESPACE" | "SUBSCRIPTION")
                 }
                 "COMMIT" | "ROLLBACK" => word(1) == "PREPARED",
-                "COPY" => has("TO"),
+                "COPY" => {
+                    has("TO")
+                        || words
+                            .windows(2)
+                            .any(|pair| pair[0] == "FROM" && pair[1] == "PROGRAM")
+                }
                 "SET" | "RESET" => word(1) == "CLUSTER",
                 _ => false,
             };
