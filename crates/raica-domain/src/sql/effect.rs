@@ -2,6 +2,7 @@ use super::{
     lex::{Kind, readings, tokens},
     risk::{Risk, risk_as},
     split::statements,
+    wrapped::{Shell, unwrap},
 };
 use crate::Engine;
 
@@ -36,9 +37,9 @@ const MYSQL_COMMITTING: [&str; 17] = [
     "UNINSTALL",
 ];
 
-fn mysql_commits(head: &str, second: Option<&str>) -> bool {
+fn mysql_commits(head: &str, second: Option<&str>, third: Option<&str>) -> bool {
     match head {
-        "SET" => second == Some("PASSWORD"),
+        "SET" => second == Some("PASSWORD") || (second, third) == (Some("DEFAULT"), Some("ROLE")),
         "LOAD" => second == Some("INDEX"),
         "RESET" => second != Some("PERSIST"),
         "START" | "STOP" => matches!(second, Some("REPLICA" | "SLAVE")),
@@ -77,6 +78,21 @@ fn agreed(found: &[Effect]) -> Effect {
 }
 
 pub(super) fn read_as(statement: &str, engine: Engine) -> Effect {
+    let wrapped = unwrap(statement, engine);
+    if wrapped.has(Shell::Block) {
+        return Effect::Begin;
+    }
+    let effect = read_bare(wrapped.inner, engine);
+    let writes_around = wrapped.shells.iter().any(|(shell, prefix)| {
+        *shell == Shell::SetStatement && risk_as(prefix, engine) != Risk::Read
+    });
+    match effect {
+        Effect::Read if writes_around => Effect::Write,
+        effect => effect,
+    }
+}
+
+fn read_bare(statement: &str, engine: Engine) -> Effect {
     let words: Vec<String> = tokens(statement, engine)
         .into_iter()
         .filter(|token| token.kind == Kind::Word)
@@ -96,7 +112,11 @@ pub(super) fn read_as(statement: &str, engine: Engine) -> Effect {
         "ROLLBACK" | "ABORT" => Effect::Rollback,
         "PREPARE" if second == Some("TRANSACTION") => Effect::Commit,
         "SET" if engine == Engine::Mysql && has("AUTOCOMMIT") => Effect::ImplicitCommit,
-        _ if engine == Engine::Mysql && mysql_commits(head, second) => Effect::ImplicitCommit,
+        _ if engine == Engine::Mysql
+            && mysql_commits(head, second, words.get(2).map(String::as_str)) =>
+        {
+            Effect::ImplicitCommit
+        }
         _ if risk_as(statement, engine) == Risk::Read => Effect::Read,
         _ => Effect::Write,
     }
@@ -144,6 +164,8 @@ mod tests {
             "set password = 'x'",
             "load index into cache t",
             "reset replica",
+            "set default role none",
+            "set statement max_statement_time = 1 for drop table t",
             "start replica",
             "stop slave",
             "change replication source to source_delay = 1",
@@ -156,6 +178,10 @@ mod tests {
             );
         }
         for statement in [
+            "analyze delete from t",
+            "analyze format=json update t set a = 1",
+            "set statement max_statement_time = 1 for delete from t",
+            "set config tikv a.b = 1",
             "create temporary table t (id int)",
             "reset persist max_connections",
             "load data infile 'x' into table t",

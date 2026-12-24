@@ -15,6 +15,7 @@ mod risk;
 mod route;
 mod split;
 mod template;
+mod wrapped;
 
 pub use assistant::*;
 pub use dialect::*;
@@ -32,3 +33,4 @@ pub use risk::*;
 pub use route::*;
 pub use split::*;
 pub use template::*;
+pub use wrapped::without_set_statement;

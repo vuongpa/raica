@@ -3,7 +3,9 @@ use super::{
     effect::{Effect, read_as},
     hazard::Reader,
     lex::{Kind, readings, tokens},
+    risk::{Risk, risk_as},
     split::statements,
+    wrapped::{Shell, unwrap},
 };
 use crate::{Engine, TableRef};
 
@@ -81,6 +83,30 @@ pub fn safety_of(statement: &str, engine: Engine) -> Safety {
 }
 
 fn safety_as(statement: &str, engine: Engine) -> Safety {
+    let looked_through = match engine {
+        Engine::Mysql => Some(Shell::SetStatement),
+        Engine::Postgres => Some(Shell::Explain),
+        Engine::Sqlite => None,
+    };
+    let wrapped = unwrap(statement, engine);
+    let skipped: Vec<&str> = wrapped
+        .shells
+        .iter()
+        .take_while(|(shell, _)| Some(*shell) == looked_through)
+        .map(|(_, prefix)| *prefix)
+        .collect();
+    let start = skipped.iter().map(|prefix| prefix.len()).sum::<usize>();
+    let writes_around = looked_through == Some(Shell::SetStatement)
+        && skipped
+            .iter()
+            .any(|prefix| risk_as(prefix, engine) != Risk::Read);
+    match bare_safety(&statement[start..], engine) {
+        Safety::Read | Safety::Reversible if writes_around => Safety::Irreversible,
+        safety => safety,
+    }
+}
+
+fn bare_safety(statement: &str, engine: Engine) -> Safety {
     let words = words(statement, engine);
     let head = words.first().map(String::as_str).unwrap_or_default();
     let has = |wanted: &str| words.iter().any(|word| word == wanted);
@@ -113,6 +139,7 @@ fn reversible(statement: &str, words: &[String], engine: Engine) -> bool {
                     matches!(word(1), "DATABASE" | "TABLESPACE" | "SUBSCRIPTION")
                 }
                 "COPY" => has("TO"),
+                "SET" | "RESET" => word(1) == "CLUSTER",
                 _ => false,
             };
             let lasting_call = MAY_ONLY_CALL.contains(&head)
@@ -436,6 +463,65 @@ mod tests {
                 "select lastval(s)",
                 "select next, value from t",
                 "select 'next value for s'",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_wrapper_does_not_change_what_a_rollback_can_undo() {
+        use Safety::{Control, Irreversible, Read, Reversible};
+        check(
+            Engine::Mysql,
+            Reversible,
+            &[
+                "set statement max_statement_time = 1 for delete from t",
+                "set statement max_statement_time = 1 for insert into t values (1)",
+            ],
+        );
+        check(
+            Engine::Mysql,
+            Irreversible,
+            &[
+                "set statement max_statement_time = 1 for drop table t",
+                "set statement max_statement_time = 1 for set global a = 1",
+                "set statement max_statement_time = nextval(s) for delete from t",
+                "analyze delete from t",
+                "desc analyze delete from t",
+                "trace delete from t",
+                "set config tikv a.b = 1",
+                "set binding disabled for select 1",
+                "set default role all to u",
+            ],
+        );
+        check(
+            Engine::Mysql,
+            Control,
+            &[
+                "set statement max_statement_time = 1 for commit",
+                "begin not atomic delete from t",
+            ],
+        );
+        check(
+            Engine::Mysql,
+            Read,
+            &["set statement max_statement_time = 1 for select 1"],
+        );
+        check(
+            Engine::Postgres,
+            Irreversible,
+            &[
+                "set cluster setting a.b = 1",
+                "reset cluster setting a.b",
+                "explain analyze set cluster setting a.b = 1",
+                "explain analyze vacuum t",
+            ],
+        );
+        check(
+            Engine::Postgres,
+            Reversible,
+            &[
+                "explain analyze upsert into t values (1)",
+                "select * from [delete from t returning a]",
             ],
         );
     }
