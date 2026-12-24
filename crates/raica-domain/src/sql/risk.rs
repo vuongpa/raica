@@ -131,7 +131,7 @@ impl<'a> Analysis<'a> {
             "SHOW" | "EXPLAIN" | "DESCRIBE" | "DESC" | "USE" | "HELP" | "FETCH" | "CLOSE"
             | "MOVE" | "LISTEN" | "UNLISTEN" | "DEALLOCATE" => Risk::Read,
             "BEGIN" | "COMMIT" | "END" | "ROLLBACK" | "SAVEPOINT" | "RELEASE" | "ABORT" => {
-                write_if(self.lifts_read_only())
+                write_if(self.lifts_read_only() || self.settles_prepared(head))
             }
             "START" => write_if(!self.has("TRANSACTION") || self.lifts_read_only()),
             "SET" => write_if(
@@ -181,6 +181,12 @@ impl<'a> Analysis<'a> {
             }
             Engine::Sqlite => false,
         }
+    }
+
+    fn settles_prepared(&self, head: usize) -> bool {
+        self.terms
+            .get(head + 1)
+            .is_some_and(|term| term.is("PREPARED"))
     }
 
     fn lifts_read_only(&self) -> bool {
