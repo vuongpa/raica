@@ -1,5 +1,5 @@
 use super::{
-    calls::{advances_mysql_sequence, calls_any},
+    calls::{advances_mysql_sequence, calls_any, escaped_names},
     lex::{Kind, readings, tokens},
     split::statements,
     wrapped::{Shell, unwrap},
@@ -136,6 +136,7 @@ impl<'a> Analysis<'a> {
             "START" => write_if(!self.has("TRANSACTION") || self.lifts_read_only()),
             "SET" => write_if(
                 self.lifts_read_only()
+                    || !escaped_names(self.statement, self.engine).is_empty()
                     || advances_mysql_sequence(self.statement, self.engine)
                     || self.sets_the_server(head)
                     || ["GLOBAL", "PERSIST", "PERSIST_ONLY", "PASSWORD"]

@@ -935,3 +935,39 @@ fn postgres_a_program_run_by_copy_is_not_offered_a_rollback() {
     assert_eq!(bench.values(), ["1", "2", "3"]);
     bench.roll_back_after_safe_run(&["copy {t} from '/dev/null'"], RowEffect::Inserted, 0);
 }
+
+#[test]
+fn postgres_an_escaped_setting_name_cannot_lift_read_only() {
+    let bench = Bench::new(Server::Postgres);
+    let lift = r#"set U&"default_transaction_read\005Fonly" = off"#;
+    let read_only = bench.read_only();
+    let refused = block_on(read_only.execute(None, lift, 10)).map(drop);
+    assert_eq!(refused, Err(Error::ReadOnly));
+}
+
+#[test]
+fn postgres_transaction_settings_still_apply_under_manual_commit() {
+    let bench = Bench::new(Server::Postgres);
+    let session = bench.manual();
+    for statement in [
+        "set transaction isolation level serializable",
+        "set transaction read write",
+        "select * from {t}",
+        "update {t} set v = 9 where id = 1",
+        "savepoint mine",
+        "update {t} set v = 8 where id = 2",
+        "rollback to savepoint mine",
+        "release savepoint mine",
+    ] {
+        bench.reads_freely(&session, statement);
+    }
+    assert_eq!(session.state().transaction.pending_writes(), 3);
+    let broken = block_on(session.execute(None, "select nothing_of_that_name", 10));
+    assert!(broken.is_err());
+    assert_eq!(
+        session.state().transaction,
+        TransactionState::Failed { writes: 3 }
+    );
+    block_on(session.rollback()).unwrap();
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
