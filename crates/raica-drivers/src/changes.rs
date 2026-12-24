@@ -88,6 +88,7 @@ impl Batch {
         table: &TableRef,
         loaded: Option<Option<String>>,
     ) -> Result<()> {
+        link.refuse_other_charset().await?;
         let unwritable = link.unwritable_columns(table).await?;
         if let Some(column) = self
             .written

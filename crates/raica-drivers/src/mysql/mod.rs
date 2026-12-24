@@ -42,17 +42,23 @@ const SAFE_RUN_LIMITS: &str = "SET SESSION innodb_lock_wait_timeout = 5, \
     SESSION lock_wait_timeout = 5, SESSION wait_timeout = 45";
 const KEY_SETTINGS: &str =
     "SELECT CONCAT_WS(' ', @@SESSION.time_zone, @@SESSION.character_set_results)";
-const UNSAFE_SETTINGS: &str = "SELECT @@SESSION.character_set_client <> 'utf8mb4' \
+const OTHER_CHARSET: &str = "SELECT @@SESSION.character_set_client <> 'utf8mb4' \
     OR @@SESSION.character_set_connection <> 'utf8mb4' \
-    OR NOT (@@SESSION.character_set_results <=> 'utf8mb4') \
-    OR FIND_IN_SET('NO_BACKSLASH_ESCAPES', @@SESSION.sql_mode) > 0";
+    OR NOT (@@SESSION.character_set_results <=> 'utf8mb4')";
+const PLAIN_BACKSLASHES: &str =
+    "SELECT FIND_IN_SET('NO_BACKSLASH_ESCAPES', @@SESSION.sql_mode) > 0";
 const OVERLAPS: [i32; 8] = [900, 1800, 2700, 3600, 4500, 5400, 6300, 7200];
 const NON_TRANSACTIONAL: &str = "SELECT t.TABLE_NAME FROM information_schema.TABLES t \
     JOIN information_schema.ENGINES e ON e.ENGINE = t.ENGINE \
     WHERE e.TRANSACTIONS = 'NO' AND t.TABLE_SCHEMA = COALESCE(NULLIF(?, ''), DATABASE()) \
     AND t.TABLE_NAME = ?";
-const EXACT: &str = "SET SESSION time_zone = '+00:00', \
-    SESSION sql_mode = CONCAT_WS(',', NULLIF(@@SESSION.sql_mode, ''), 'NO_AUTO_VALUE_ON_ZERO')";
+const SETTINGS_BEFORE_EXACT: &str = "SELECT @@SESSION.time_zone, @@SESSION.sql_mode, \
+    @@SESSION.character_set_client, @@SESSION.character_set_results, \
+    @@SESSION.collation_connection";
+const EXACT: &str = "SET NAMES utf8mb4, SESSION time_zone = '+00:00', \
+    SESSION sql_mode = CONCAT_WS(',', \
+    NULLIF(REPLACE(@@SESSION.sql_mode, 'NO_BACKSLASH_ESCAPES', ''), ''), \
+    'NO_AUTO_VALUE_ON_ZERO')";
 const BLOCKED: &str = "SELECT DISTINCT waiting.trx_mysql_thread_id, \
     LEFT(COALESCE(waiting.trx_query, ''), 300) \
     FROM performance_schema.data_lock_waits w \
@@ -278,12 +284,14 @@ fn syntax_error_line(error: &MysqlError) -> Option<usize> {
     line.parse::<usize>().ok()?.checked_sub(1)
 }
 
+type Settings = (String, String, String, Option<String>, String);
+
 struct MysqlLink {
     connection: Conn,
     read_only: bool,
     broken: bool,
     limits_before: Option<(u64, u64, u64)>,
-    inexact: Option<(String, String)>,
+    inexact: Option<Settings>,
     mode_before_import: Option<String>,
     heard: ServerMessages,
 }
@@ -297,6 +305,18 @@ impl MysqlLink {
             }
             _ if error.is_fatal() => Error::Connection(describe(&error)),
             _ => Error::Query(describe(&error)),
+        }
+    }
+
+    async fn refuse_setting(&mut self, found: &str) -> Result<()> {
+        let changed: Option<bool> = self
+            .connection
+            .query_first(found)
+            .await
+            .map_err(|error| self.failure(error))?;
+        match changed {
+            Some(false) => Ok(()),
+            _ => Err(Error::Refused(Refusal::SessionSettings)),
         }
     }
 
@@ -512,20 +532,17 @@ impl Link for MysqlLink {
             .map_err(|error| self.failure(error))
     }
 
+    async fn refuse_other_charset(&mut self) -> Result<()> {
+        self.refuse_setting(OTHER_CHARSET).await
+    }
+
     async fn refuse_inexact_keys(
         &mut self,
         table: &TableRef,
         keys: &[ColumnValues],
         loaded_here: bool,
     ) -> Result<()> {
-        let changed: Option<bool> = self
-            .connection
-            .query_first(UNSAFE_SETTINGS)
-            .await
-            .map_err(|error| self.failure(error))?;
-        if changed != Some(false) {
-            return Err(Error::Refused(Refusal::SessionSettings));
-        }
+        self.refuse_setting(PLAIN_BACKSLASHES).await?;
         if keys.is_empty() {
             return Ok(());
         }
@@ -605,7 +622,14 @@ impl Link for MysqlLink {
         ] {
             self.command(&step).await?;
         }
-        let answered = self.read("EXECUTE raica_read", answer.limits.rows).await;
+        let answered = rows::read_sent_as(
+            &mut self.connection,
+            statement,
+            "EXECUTE raica_read",
+            answer.limits.rows,
+        )
+        .await
+        .map_err(|error| self.failure(error));
         let rolled_back = self.command("ROLLBACK").await;
         if let Outcome::Rows(set) = answered? {
             answer.take_all(set);
@@ -769,7 +793,7 @@ impl Link for MysqlLink {
         if self.inexact.is_none() {
             self.inexact = self
                 .connection
-                .query_first("SELECT @@SESSION.time_zone, @@SESSION.sql_mode")
+                .query_first(SETTINGS_BEFORE_EXACT)
                 .await
                 .map_err(|error| self.failure(error))?;
         }
@@ -777,13 +801,21 @@ impl Link for MysqlLink {
     }
 
     async fn leave_exact(&mut self) -> Result<()> {
-        let Some((zone, mode)) = self.inexact.take() else {
+        let Some((zone, mode, client, results, collation)) = self.inexact.take() else {
             return Ok(());
         };
+        let results = results.map_or_else(
+            || "NULL".to_string(),
+            |results| text_literal(Engine::Mysql, &results),
+        );
         self.command(&format!(
-            "SET SESSION time_zone = {}, SESSION sql_mode = {}",
+            "SET SESSION time_zone = {}, SESSION sql_mode = {}, \
+             SESSION character_set_client = {}, SESSION character_set_results = {results}, \
+             SESSION collation_connection = {}",
             text_literal(Engine::Mysql, &zone),
-            text_literal(Engine::Mysql, &mode)
+            text_literal(Engine::Mysql, &mode),
+            text_literal(Engine::Mysql, &client),
+            text_literal(Engine::Mysql, &collation)
         ))
         .await
     }

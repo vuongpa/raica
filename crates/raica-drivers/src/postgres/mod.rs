@@ -44,6 +44,7 @@ const PARSEABLE: &str = "SET LOCAL DateStyle = 'ISO'; SET LOCAL IntervalStyle = 
     SET LOCAL extra_float_digits = 3; ";
 const SESSION_FORMATS: &str = "SET standard_conforming_strings = on; SET DateStyle = 'ISO'; \
     SET IntervalStyle = 'postgres'; SET extra_float_digits = 3";
+const SENDS_UTF8: &str = "SELECT current_setting('client_encoding') = 'UTF8'";
 const KEY_SETTINGS: &str =
     "SELECT current_setting('client_encoding') || ' ' || current_setting('lc_monetary')";
 const READ_ONLY_DEFAULT: &str = "SET default_transaction_read_only = on";
@@ -559,6 +560,18 @@ impl Link for PostgresLink {
 
     fn take_messages(&mut self) -> ServerMessages {
         std::mem::take(&mut self.heard.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    async fn refuse_other_charset(&mut self) -> Result<()> {
+        let row = self
+            .client
+            .query_one(SENDS_UTF8, &[])
+            .await
+            .map_err(|error| self.failure(error))?;
+        match row.get(0) {
+            true => Ok(()),
+            false => Err(Error::Refused(Refusal::SessionSettings)),
+        }
     }
 
     async fn key_settings(&mut self) -> Result<String> {

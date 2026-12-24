@@ -733,10 +733,7 @@ fn postgres_a_new_row_is_added_as_typed_or_not_at_all_after_client_encoding_chan
         }],
     ));
     run(&session, &["reset client_encoding"]);
-    assert_eq!(
-        added.err(),
-        Some(Error::Refused(Refusal::SessionSettings))
-    );
+    assert_eq!(added.err(), Some(Error::Refused(Refusal::SessionSettings)));
     assert_eq!(
         texts(&rows(&session, "select id from accents"), 0),
         Vec::<String>::new()

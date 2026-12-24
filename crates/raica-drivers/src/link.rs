@@ -79,6 +79,9 @@ pub(crate) trait Link: Send {
     async fn non_transactional(&mut self, _tables: &[TableRef]) -> Result<Option<String>> {
         Ok(None)
     }
+    async fn refuse_other_charset(&mut self) -> Result<()> {
+        Ok(())
+    }
     async fn key_settings(&mut self) -> Result<String> {
         Ok(String::new())
     }

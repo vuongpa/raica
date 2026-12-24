@@ -230,6 +230,8 @@ pub enum NoUndo {
     TableChanged,
     #[error("row {0} would not read back as it was")]
     ReadBack(String),
+    #[error("a session setting changes how text is sent to the server")]
+    SessionSettings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

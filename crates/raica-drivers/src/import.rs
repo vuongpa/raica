@@ -20,7 +20,9 @@ pub(crate) fn head(engine: Engine, import: &CsvImport) -> String {
     insert_head(engine, &import.table, &columns)
 }
 
-pub(crate) fn refuse_unwritable(import: &CsvImport, unwritable: &[String]) -> Result<()> {
+pub(crate) async fn admit(link: &mut dyn Link, import: &CsvImport) -> Result<()> {
+    link.refuse_other_charset().await?;
+    let unwritable = link.unwritable_columns(&import.table).await?;
     match import
         .columns
         .iter()

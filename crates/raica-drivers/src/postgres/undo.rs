@@ -7,6 +7,7 @@ use tokio_postgres::{Client, Error, SimpleQueryMessage, types::ToSql};
 use crate::undo::literal;
 
 pub(super) const EXACT: &str = "SAVEPOINT raica_exact; \
+    SET LOCAL client_encoding = 'UTF8'; \
     SET LOCAL DateStyle = 'ISO, YMD'; \
     SET LOCAL IntervalStyle = 'postgres'; \
     SET LOCAL TimeZone = 'UTC'; \
@@ -164,19 +165,19 @@ pub(super) async fn table(
 }
 
 pub(super) async fn texts(client: &Client, sql: &str) -> Result<Vec<Vec<Option<String>>>, Error> {
-    Ok(client
+    client
         .simple_query(sql)
         .await?
         .iter()
         .filter_map(|message| match message {
             SimpleQueryMessage::Row(row) => Some(
                 (0..row.len())
-                    .map(|index| row.get(index).map(str::to_string))
+                    .map(|index| Ok(row.try_get(index)?.map(str::to_string)))
                     .collect(),
             ),
             _ => None,
         })
-        .collect())
+        .collect()
 }
 
 pub(super) fn literals(row: Vec<Option<String>>, columns: &[UndoColumn]) -> Vec<String> {

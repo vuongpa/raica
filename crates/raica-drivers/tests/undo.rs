@@ -1531,7 +1531,14 @@ fn mysql_undo_puts_text_back_whatever_character_set_the_session_uses() {
     let snapshot = "select id, hex(doc), hex(mood), hex(name) from {s}.v order by id";
     let before = bench.read(snapshot);
     let changed = [
-        update("1", &[("doc", Some("[1]")), ("mood", Some("a\\b")), ("name", Some("z"))]),
+        update(
+            "1",
+            &[
+                ("doc", Some("[1]")),
+                ("mood", Some("a\\b")),
+                ("name", Some("z")),
+            ],
+        ),
         delete("2"),
     ];
     for setting in ["set names latin1", "set sql_mode = 'NO_BACKSLASH_ESCAPES'"] {
@@ -1539,13 +1546,27 @@ fn mysql_undo_puts_text_back_whatever_character_set_the_session_uses() {
         bench.session_settings(&bench.prod, &[setting]);
         assert_eq!(bench.undo(&capture, true), (2, Vec::new()), "{setting}");
         assert_eq!(bench.read(snapshot), before, "{setting}");
-        bench.session_settings(&bench.prod, &["set names utf8mb4", "set sql_mode = default"]);
+        bench.session_settings(
+            &bench.prod,
+            &["set names utf8mb4", "set sql_mode = default"],
+        );
     }
     bench.session_settings(&bench.prod, &["set names latin1"]);
+    assert_eq!(
+        bench.refused("delete from {s}.v where id > 0"),
+        NoUndo::SessionSettings
+    );
+    bench.session_settings(
+        &bench.prod,
+        &["set names utf8mb4", "set sql_mode = 'NO_BACKSLASH_ESCAPES'"],
+    );
     let capture = bench.commit("delete from {s}.v where id > 0");
-    bench.session_settings(&bench.prod, &["set names utf8mb4"]);
     assert_eq!(bench.undo(&capture, true), (2, Vec::new()));
-    assert_eq!(bench.read(snapshot), before, "captured under latin1");
+    assert_eq!(
+        bench.read(snapshot),
+        before,
+        "captured with plain backslashes"
+    );
 }
 
 #[test]

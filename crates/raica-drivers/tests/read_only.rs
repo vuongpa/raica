@@ -478,7 +478,7 @@ fn mysql_read_only_queries_show_floats_in_full() {
     let server = server(Engine::Mysql, "raica");
     let result = read(
         &server,
-        "select cast(16777216 as float), cast(16777200 as float), cast(0.1 as float)",
+        "-- sizes\n(select cast(16777216 as float), cast(16777200 as float), cast(0.1 as float))",
     )
     .unwrap();
     let shown: Vec<&str> = result.rows[0]

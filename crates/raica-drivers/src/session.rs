@@ -17,7 +17,7 @@ use raica_domain::{
 
 use crate::{
     changes::{Batch, Job},
-    import::refuse_unwritable,
+    import,
     lease::{Core, Lease, Part, parts},
     ledger::Ledger,
     link::Connector,
@@ -195,14 +195,7 @@ impl ManagedSession {
             if let Some(table) = lease.conclude(shielded, lasting).await? {
                 return Err(Error::Refused(Refusal::NotTransactional(table)));
             }
-            write(
-                &core,
-                &mut lease,
-                state.commit_mode,
-                Job::Import(&import),
-                &import.table,
-            )
-            .await
+            write(&core, &mut lease, state.commit_mode, Job::Import(&import)).await
         })
         .await
     }
@@ -238,14 +231,7 @@ impl ManagedSession {
             let admitted = batch.admit(lease.link()?.as_mut(), &table, loaded).await;
             lease.conclude(shielded, admitted).await?;
             lease.link()?.take_messages();
-            let written = write(
-                &core,
-                &mut lease,
-                state.commit_mode,
-                Job::Changes(&batch),
-                &table,
-            )
-            .await;
+            let written = write(&core, &mut lease, state.commit_mode, Job::Changes(&batch)).await;
             let messages = lease
                 .link()
                 .map(|link| link.take_messages())
@@ -279,13 +265,11 @@ async fn write(
     lease: &mut Lease<'_>,
     commit_mode: CommitMode,
     job: Job<'_>,
-    table: &TableRef,
 ) -> Result<u64> {
     if let Job::Import(import) = &job {
         let shielded = lease.shield().await?;
-        let unwritable = lease.link()?.unwritable_columns(table).await;
-        let unwritable = lease.conclude(shielded, unwritable).await?;
-        refuse_unwritable(import, &unwritable)?;
+        let admitted = import::admit(lease.link()?.as_mut(), import).await;
+        lease.conclude(shielded, admitted).await?;
     }
     if let Some(refusal) = core.ledger.refusal() {
         return Err(refusal);

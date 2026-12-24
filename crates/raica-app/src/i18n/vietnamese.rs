@@ -298,6 +298,9 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
                 "đây không phải máy chủ hoặc database mà câu lệnh đã chạy".into()
             }
             NoUndo::TableChanged => "bảng đã đổi cấu trúc từ lúc chạy câu lệnh".into(),
+            NoUndo::SessionSettings => {
+                "một thiết lập phiên làm chữ gửi lên máy chủ bị hiểu khác đi".into()
+            }
             NoUndo::ReadBack(row) => {
                 format!("dòng {row} ghi lại sẽ không đọc ra đúng như cũ")
             }

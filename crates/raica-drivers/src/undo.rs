@@ -330,6 +330,13 @@ pub(crate) async fn prepare(lease: &mut Lease<'_>, scripts: &[Vec<Part>]) -> Res
         Ok(write) => write,
         Err(refused) => return Ok(Prepared::Refused(refused)),
     };
+    match lease.link()?.refuse_other_charset().await {
+        Ok(()) => {}
+        Err(Error::Refused(Refusal::SessionSettings)) => {
+            return Ok(Prepared::Refused(NoUndo::SessionSettings));
+        }
+        Err(error) => return Err(error),
+    }
     lease.link()?.run(MARK).await?;
     let read = read_old(
         lease.link()?.as_mut(),

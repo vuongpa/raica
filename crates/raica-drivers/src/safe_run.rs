@@ -193,8 +193,7 @@ async fn rehearse(
         batch.admit(lease.link()?.as_mut(), table, loaded).await?;
     }
     if let Plan::Import(import) = &request.plan {
-        let unwritable = lease.link()?.unwritable_columns(&import.table).await?;
-        import::refuse_unwritable(import, &unwritable)?;
+        import::admit(lease.link()?.as_mut(), import).await?;
     }
     let backend = lease.link()?.backend().await?;
     if let Err(error) = lease.link()?.begin_safe_run().await {
