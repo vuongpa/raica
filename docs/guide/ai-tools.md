@@ -65,7 +65,7 @@ For an SSH tunnel that uses an SSH agent, pass `SSH_AUTH_SOCK` the same way.
 | `describe_table` | The columns, keys, and indexes of one table or view |
 | `run_query` | The rows of one reading statement |
 
-A query returns 100 rows, or up to 1,000 when the tool asks. An answer holds at most 128 KiB, and a single value at most 4 KiB. A statement is stopped after 15 seconds.
+A query returns 100 rows, or up to 1,000 when the tool asks. An answer holds at most 128 KiB, and a single value at most 4 KiB. A statement is stopped after 15 seconds. A SQLite query may hold at most 256 MiB of memory and a single value of 16 MiB. If a statement cannot be interrupted, `raica mcp` answers that after 45 seconds and exits, and the tool has to start it again.
 
 ## How Raica holds it to reading
 
@@ -73,7 +73,7 @@ A statement has to pass all of these:
 
 1. The text must be one statement that starts with `SELECT`, `WITH`, `VALUES`, `TABLE`, `SHOW`, `EXPLAIN`, `DESCRIBE`, or `DESC`.
 2. Raica must classify it as a read. Row locks such as `FOR UPDATE` are refused.
-3. Functions that act outside a transaction are refused by name, such as `pg_terminate_backend`, `dblink`, `nextval`, `load_file`, and `get_lock`.
+3. Functions that act outside a transaction are refused by name, such as `pg_terminate_backend`, `dblink`, `nextval`, `load_file`, and `get_lock`. On MySQL and MariaDB, any statement containing `/*!`, `/*M!`, `outfile`, or `dumpfile` is refused, also inside quoted text.
 4. It runs on a connection of its own, in a read-only transaction that is always rolled back. A SQLite file is opened read-only.
 
 The checks do not all cover the same things. On MySQL and MariaDB a read-only transaction does not stop a procedure that commits by itself, or `INTO OUTFILE`. Only the first three checks stop those.

@@ -188,9 +188,13 @@ These apply to `raica mcp`. The guide is [Let AI tools read your database](guide
 |---|---|
 | Only a connection you opened to AI tools can be used, and no password is returned | `only_connections_opened_to_ai_tools_can_be_used` |
 | Writes are refused on every engine, including a second statement after `COMMIT;` or hidden in a comment, writing functions, data-modifying CTEs, `SELECT INTO`, MySQL executable comments, and SQLite `ATTACH` and `PRAGMA` | `postgres_answers_reads_and_refuses_every_write`, `mysql_answers_reads_and_refuses_every_write`, `sqlite_answers_reads_and_refuses_every_write` |
+| Comments, escape strings and MySQL executable comments cannot hide a function or a file write from that check | `a_comment_the_server_does_not_see_hides_nothing`, `a_skipped_version_comment_ends_where_the_server_ends_it`, `a_postgres_escape_string_continued_on_the_next_line_hides_nothing`, `functions_that_change_the_server_behind_a_rollback_are_refused` |
 | The text is checked before it reaches the server: one statement, a query, classified as a read, no row lock, no function known to act outside a transaction | `a_second_statement_is_refused_wherever_it_hides`, `only_query_statements_open_the_door`, `the_classifier_refuses_every_way_to_write_from_a_query`, `row_locks_are_refused`, `functions_that_outlive_a_rollback_are_refused_however_they_are_written` |
 | Without that check, the server or SQLite still refuses a plain write and a second statement | `postgres_read_only_queries_cannot_write_even_without_the_classifier`, `mysql_read_only_queries_cannot_write_even_without_the_classifier`, `sqlite_read_only_queries_cannot_write_or_reach_other_files`, `postgres_read_only_queries_take_one_statement_only`, `mysql_read_only_queries_take_one_statement_only` |
 | Rows, size of an answer, size of a value, and running time are limited | `rows_bytes_and_cells_are_capped`, `a_slow_statement_is_stopped_at_the_time_limit` |
+| Large answers are not held in memory whole, and a statement SQLite cannot interrupt ends `raica mcp` after 45 seconds | `large_answers_do_not_grow_the_server`, `a_statement_that_cannot_be_interrupted_does_not_outlive_the_time_limit` |
+| A request line over 1 MiB, or one that is not text, is refused and the server goes on | `a_line_too_long_or_not_text_is_refused_and_the_server_goes_on` |
+| Listing and describing a SQLite file does not rewrite it | `looking_at_a_sqlite_file_does_not_rewrite_it` |
 | A MySQL `FLOAT` is returned in full | `mysql_read_only_queries_show_floats_in_full` |
 | No rows are returned when History cannot be written | `nothing_is_returned_when_history_cannot_be_written` |
 | Opening a Production connection to AI tools is asked again when its server changes | `opening_production_to_ai_tools_is_asked_once_per_server` |
@@ -198,6 +202,8 @@ These apply to `raica mcp`. The guide is [Let AI tools read your database](guide
 | Enter does not confirm the Production question | by hand |
 
 On MySQL and MariaDB a read-only transaction does not stop a procedure that commits on its own, `INTO OUTFILE`, or server administration statements. Only the check of the text stops those. MariaDB was checked by hand.
+
+One PostgreSQL row can be up to 1 GB, and `raica mcp` holds such a row whole before it cuts the values, so a statement built to return one can make it use about 2 GB for that moment.
 
 ## What Raica cannot stop
 
