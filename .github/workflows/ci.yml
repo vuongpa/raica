@@ -46,6 +46,13 @@ jobs:
       - run: scripts/tls-servers.sh up
       - run: scripts/ssh-server.sh up
       - run: cargo test --workspace --locked
+      - name: Start MariaDB, CockroachDB and TiDB
+        run: |
+          docker run -d --name raica-mariadb -e MARIADB_ROOT_PASSWORD=raica -e MARIADB_DATABASE=raica -p 127.0.0.1:53310:3306 mariadb:11.8
+          docker run -d --name raica-cockroach -p 127.0.0.1:53311:26257 cockroachdb/cockroach:v26.4.3 start-single-node --insecure --cache=256MiB --max-sql-memory=256MiB
+          docker run -d --name raica-tidb -p 127.0.0.1:53312:4000 pingcap/tidb:v8.5.8
+          timeout 180 sh -c 'until docker exec raica-mariadb mariadb -h127.0.0.1 -uroot -praica -e "select 1" && docker exec raica-cockroach ./cockroach sql --insecure -e "select 1" && mysql -h127.0.0.1 -P53312 -uroot -e "select 1"; do sleep 3; done'
+      - run: cargo test -p raica-drivers --test compatible --locked -- --ignored
       - run: scripts/keyring-test.sh
       - run: scripts/package.sh
 

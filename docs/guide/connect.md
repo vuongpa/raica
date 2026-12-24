@@ -24,6 +24,16 @@ If the password contains `#`, `?`, or `/`, write it percent-encoded, for example
 4. Choose the **Connection type**. You cannot save a connection without it.
 5. Choose **Test connection**, then **Finish**. Raica saves the connection and connects.
 
+## MariaDB, CockroachDB, and TiDB
+
+Choose **MySQL** for MariaDB and TiDB, and **PostgreSQL** for CockroachDB. These servers have statements of their own that write, and Raica holds them back on Production like any other write.
+
+| Server | What to expect |
+|---|---|
+| MariaDB | `SET STATEMENT … FOR` and `ANALYZE` are judged by the statement they run |
+| CockroachDB | Safe run does not work yet, so a Production connection cannot write rows. The tree may not list tables. Raica keeps `autocommit_before_ddl` off, so a schema change does not commit your pending changes |
+| TiDB | A read-only connection is refused, because TiDB cannot enforce it. A plain `SET` cannot change a setting of the whole server |
+
 ## Choose the connection type
 
 The type decides how much Raica protects you. It is your answer, so choose the one that matches the data.

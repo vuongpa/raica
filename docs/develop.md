@@ -28,6 +28,22 @@ docker run -d --rm --name raica-pg -e POSTGRES_PASSWORD=raica -e POSTGRES_DB=rai
 docker run -d --rm --name raica-mysql -e MYSQL_ROOT_PASSWORD=raica -e MYSQL_DATABASE=raica -p 127.0.0.1:53306:3306 mysql:8.4
 ```
 
+### Test compatible servers
+
+The tests for MariaDB, CockroachDB and TiDB are skipped unless you ask for them. Start the servers you want to test. On a machine with little memory, start one at a time.
+
+```bash
+docker run -d --rm --name raica-mariadb -e MARIADB_ROOT_PASSWORD=raica -e MARIADB_DATABASE=raica -p 127.0.0.1:53310:3306 mariadb:11.8
+docker run -d --rm --name raica-cockroach -p 127.0.0.1:53311:26257 cockroachdb/cockroach:v26.4.3 start-single-node --insecure --cache=256MiB --max-sql-memory=256MiB
+docker run -d --rm --name raica-tidb -p 127.0.0.1:53312:4000 pingcap/tidb:v8.5.8
+```
+
+Then run the tests of that server, for example:
+
+```bash
+cargo test -p raica-drivers --test compatible -- --include-ignored mariadb_
+```
+
 The TLS tests need a PostgreSQL and a MySQL server with certificates from a throwaway authority, on `127.0.0.1:55434` and `127.0.0.1:53307`. The script generates the certificates under `target/tls-test` and needs Docker and `openssl`:
 
 ```bash
