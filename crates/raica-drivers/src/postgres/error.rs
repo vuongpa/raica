@@ -1,6 +1,6 @@
 use std::error::Error as _;
 
-use raica_domain::{Error, ErrorAt};
+use raica_domain::{Error, ErrorAt, Refusal};
 use tokio_postgres::error::{ErrorPosition, SqlState};
 
 fn describe(error: &tokio_postgres::Error) -> String {
@@ -30,6 +30,8 @@ pub(super) fn connection(error: tokio_postgres::Error) -> Error {
 pub(super) fn query(error: tokio_postgres::Error, read_only: bool) -> Error {
     if read_only && error.code() == Some(&SqlState::READ_ONLY_SQL_TRANSACTION) {
         Error::ReadOnly
+    } else if error.code() == Some(&SqlState::T_R_STATEMENT_COMPLETION_UNKNOWN) {
+        Error::Refused(Refusal::CommitUnknown)
     } else if error.is_closed() {
         connection(error)
     } else {

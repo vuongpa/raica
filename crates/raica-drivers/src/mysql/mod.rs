@@ -34,6 +34,9 @@ const IMPORT_MODE: &str = "SET SESSION sql_mode = CONCAT_WS(',', \
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
 const READ_ONLY_VIOLATION: u16 = 1792;
 const PARSE_ERROR: u16 = 1064;
+const UNKNOWN_VARIABLE: u16 = 1193;
+const SERVER_SETTINGS_NEED_GLOBAL: &str = "SET SESSION tidb_enable_legacy_instance_scope = OFF";
+const NO_IGNORED_CLAUSES: &str = "SET SESSION tidb_enable_noop_functions = OFF";
 const SYNTAX_ERROR: u16 = 1149;
 const NAME_THAT_TRIPS_THE_SKIP: &str = "NotValidForName";
 const CHANGES_NOT_UNDONE: u16 = 1196;
@@ -197,11 +200,22 @@ impl MysqlConnector {
         }
     }
 
-    async fn configure(&self, connection: &mut Conn) -> std::result::Result<(), MysqlError> {
+    async fn configure(&self, connection: &mut Conn) -> std::result::Result<bool, MysqlError> {
         connection.query_drop("SET NAMES utf8mb4").await?;
         connection
             .query_drop("SET SESSION sql_mode = REPLACE(@@sql_mode, 'NO_BACKSLASH_ESCAPES', '')")
-            .await
+            .await?;
+        let version: Option<String> = connection.query_first("SELECT VERSION()").await?;
+        let tidb = version.is_some_and(|version| version.contains("TiDB"));
+        if tidb {
+            for setting in [SERVER_SETTINGS_NEED_GLOBAL, NO_IGNORED_CLAUSES] {
+                match connection.query_drop(setting).await {
+                    Err(MysqlError::Server(server)) if server.code == UNKNOWN_VARIABLE => {}
+                    applied => applied?,
+                }
+            }
+        }
+        Ok(tidb)
     }
 }
 
@@ -229,7 +243,7 @@ impl Connector for MysqlConnector {
             None => self.options.clone(),
         };
         let (mut connection, options) = self.dial(options, tls).await.map_err(failed)?;
-        self.configure(&mut connection).await.map_err(failed)?;
+        let tidb = self.configure(&mut connection).await.map_err(failed)?;
         let transport = Some(self.transport(&options));
         let interrupter = Arc::new(MysqlInterrupter {
             options,
@@ -237,6 +251,7 @@ impl Connector for MysqlConnector {
         });
         let link = Box::new(MysqlLink {
             connection,
+            tidb,
             read_only: false,
             broken: false,
             limits_before: None,
@@ -291,6 +306,7 @@ type Settings = (String, String, String, Option<String>, String);
 
 struct MysqlLink {
     connection: Conn,
+    tidb: bool,
     read_only: bool,
     broken: bool,
     limits_before: Option<(u64, u64, u64)>,
@@ -889,6 +905,9 @@ impl Link for MysqlLink {
     }
 
     async fn set_read_only(&mut self, read_only: bool) -> Result<()> {
+        if self.tidb && read_only {
+            self.command(NO_IGNORED_CLAUSES).await?;
+        }
         let access = if read_only { "ONLY" } else { "WRITE" };
         self.command(&format!("SET SESSION TRANSACTION READ {access}"))
             .await?;
