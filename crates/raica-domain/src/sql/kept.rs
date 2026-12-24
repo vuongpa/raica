@@ -22,9 +22,11 @@ pub const MYSQL_CHARACTER_SET: Kept = Kept {
               collation_connection = @raica_collation",
 };
 pub const POSTGRES_ENCODING: Kept = Kept {
-    save: "SELECT set_config('raica.client_encoding', current_setting('client_encoding'), false)",
+    save: "SELECT set_config('raica.client_encoding', current_setting('client_encoding'), false) \
+           AS client_encoding_saved",
     restore: "SELECT set_config('client_encoding', coalesce(nullif(current_setting(\
-              'raica.client_encoding', true), ''), current_setting('client_encoding')), false)",
+              'raica.client_encoding', true), ''), current_setting('client_encoding')), false) \
+              AS client_encoding_restored",
 };
 
 const EVERY_KEPT: [(Engine, Kept); 4] = [
