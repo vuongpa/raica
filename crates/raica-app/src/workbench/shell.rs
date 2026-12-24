@@ -1321,7 +1321,12 @@ impl Workbench {
 
     fn tab_strip(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let hub = self.hub.read(cx);
-        let tabs: Vec<_> = self.tabs.iter().map(|tab| tab.header(hub, cx)).collect();
+        let open: Vec<_> = self.tabs.iter().filter_map(|tab| tab.table(cx)).collect();
+        let tabs: Vec<_> = self
+            .tabs
+            .iter()
+            .map(|tab| tab.header(hub, &open, cx))
+            .collect();
         let shell = cx.entity();
         let select = shell.clone();
         let close = shell.clone();

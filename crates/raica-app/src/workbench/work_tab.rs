@@ -10,6 +10,32 @@ use crate::{
     workbench::environment_tone,
 };
 
+pub type ShownTable = (ConnectionId, String, TableRef, TableKind);
+
+fn table_label(shown: &ShownTable, open: &[ShownTable], connection: &str) -> String {
+    let (id, database, table, _) = shown;
+    let twins: Vec<&ShownTable> = open
+        .iter()
+        .filter(|(other, at, twin, _)| {
+            twin.name == table.name && (other, at, twin) != (id, database, table)
+        })
+        .collect();
+    let mut label = table.name.clone();
+    if twins.iter().any(|(other, ..)| other == id) {
+        label = format!("{}.{label}", table.schema);
+    }
+    if twins.iter().any(|(other, ..)| other != id) {
+        label = format!("{label} · {connection}");
+    }
+    if twins
+        .iter()
+        .any(|(other, at, twin, _)| other == id && at != database && twin.schema == table.schema)
+    {
+        label = format!("{label} · {database}");
+    }
+    label
+}
+
 pub enum WorkTab {
     Sql(Entity<SqlTab>),
     Table(Entity<TableTab>),
@@ -65,7 +91,7 @@ impl WorkTab {
         }
     }
 
-    pub fn table(&self, cx: &App) -> Option<(ConnectionId, String, TableRef, TableKind)> {
+    pub fn table(&self, cx: &App) -> Option<ShownTable> {
         match self {
             WorkTab::Sql(_) | WorkTab::Pro(_) => None,
             WorkTab::Table(tab) => {
@@ -163,7 +189,7 @@ impl WorkTab {
         })
     }
 
-    pub fn header(&self, hub: &ConnectionHub, cx: &App) -> Tab {
+    pub fn header(&self, hub: &ConnectionHub, open: &[ShownTable], cx: &App) -> Tab {
         let connection = self.connection(cx);
         let profile = hub.profile(connection);
         let name = profile
@@ -186,18 +212,48 @@ impl WorkTab {
                 }
             }
             WorkTab::Table(tab) => {
+                let label = self
+                    .table(cx)
+                    .map(|shown| table_label(&shown, open, &name))
+                    .unwrap_or_default();
                 let tab = tab.read(cx);
                 let icon = if tab.kind == TableKind::Table {
                     IconName::Table
                 } else {
                     IconName::View
                 };
-                Tab::new(tab.table.name.clone())
+                Tab::new(label)
                     .icon(icon)
                     .tooltip(format!("{name} · {}.{}", tab.table.schema, tab.table.name))
                     .dirty(tab.pending(cx) > 0)
             }
         };
         tab.tone(tone)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use raica_domain::{ConnectionId, TableKind, TableRef};
+
+    use super::{ShownTable, table_label};
+
+    fn open(connection: ConnectionId, database: &str, schema: &str) -> ShownTable {
+        let table = TableRef {
+            schema: schema.into(),
+            name: "orders".into(),
+        };
+        (connection, database.into(), table, TableKind::Table)
+    }
+
+    #[test]
+    fn tabs_of_the_same_table_name_say_what_sets_them_apart() {
+        let (here, there) = (ConnectionId::new(), ConnectionId::new());
+        let first = open(here, "shop", "public");
+        let label = |others: &[ShownTable]| table_label(&first, others, "local");
+        assert_eq!(label(std::slice::from_ref(&first)), "orders");
+        assert_eq!(label(&[open(there, "shop", "public")]), "orders · local");
+        assert_eq!(label(&[open(here, "shop", "old")]), "public.orders");
+        assert_eq!(label(&[open(here, "copy", "public")]), "public.orders · shop");
     }
 }

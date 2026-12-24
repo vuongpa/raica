@@ -216,9 +216,11 @@ fn render_tab(
     } else {
         theme.palette.tab
     };
-    let tone = tab.tone.filter(|_| selected).map(|tone| theme.tone(tone));
-    let background = tone.map_or(style.background, |tone| solid_background(tone.tint));
-    let line = tone.map(|tone| tone.solid).or(style.line);
+    let marked = tab.tone.map(|tone| theme.tone(tone));
+    let background = marked
+        .filter(|_| selected)
+        .map_or(style.background, |tone| solid_background(tone.tint));
+    let line = marked.map(|tone| tone.solid).or(style.line);
     let title = if tab.dirty {
         SharedString::from(format!("*{}", tab.label))
     } else {
