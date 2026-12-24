@@ -34,6 +34,7 @@ pub(crate) struct StoredWorkspace {
     theme: Option<ThemeChoice>,
     language: Language,
     local_reviewed: bool,
+    editor_height: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -108,6 +109,7 @@ impl StoredWorkspace {
             }),
             language: self.language,
             local_reviewed: self.local_reviewed,
+            editor_height: self.editor_height,
         })
     }
 }

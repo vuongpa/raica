@@ -53,6 +53,7 @@ pub struct Workbench {
     pub(super) theme: ThemeChoice,
     pub(super) language: Language,
     local_reviewed: bool,
+    editor_height: Option<u32>,
     last_view: TableView,
     focus: FocusHandle,
     restored: bool,
@@ -119,6 +120,7 @@ impl Workbench {
             theme: ThemeChoice::default(),
             language: Language::default(),
             local_reviewed: false,
+            editor_height: None,
             last_view: TableView::default(),
             focus,
             restored: false,
@@ -240,6 +242,7 @@ impl Workbench {
         i18n::apply(self.language, cx);
         self.persisted = workspace.clone();
         self.local_reviewed = workspace.local_reviewed;
+        self.editor_height = workspace.editor_height;
         let mut active = 0;
         for (index, saved) in workspace.tabs.into_iter().enumerate() {
             if let Some(tab) = self.build_saved_tab(saved, window, cx) {
@@ -326,6 +329,7 @@ impl Workbench {
             theme: self.theme,
             language: self.language,
             local_reviewed: self.local_reviewed,
+            editor_height: self.editor_height,
         }
     }
 
@@ -345,6 +349,16 @@ impl Workbench {
             self.local_reviewed = true;
             self.schedule_persist(cx);
         }
+    }
+
+    fn remember_editor_height(&mut self, height: u32, cx: &mut Context<Self>) {
+        self.editor_height = Some(height);
+        for tab in &self.tabs {
+            if let WorkTab::Sql(tab) = tab {
+                tab.update(cx, |tab, _| tab.set_editor_height(Some(height)));
+            }
+        }
+        self.schedule_persist(cx);
     }
 
     fn schedule_persist(&mut self, cx: &mut Context<Self>) {
@@ -389,10 +403,15 @@ impl Workbench {
         };
         let hub = self.hub.clone();
         let tab = cx.new(|cx| SqlTab::new(hub, database, info, content, window, cx));
+        let height = self.editor_height;
+        tab.update(cx, |tab, _| tab.set_editor_height(height));
         self.subscriptions.push(
             cx.subscribe_in(&tab, window, |shell, tab, event, window, cx| {
                 match event {
                     SqlTabEvent::Retargeted => shell.schedule_persist(cx),
+                    SqlTabEvent::Resized(height) => {
+                        shell.remember_editor_height(f32::from(*height).round() as u32, cx)
+                    }
                     SqlTabEvent::OpenTable(summary) => {
                         let (connection, database) = {
                             let tab = tab.read(cx);

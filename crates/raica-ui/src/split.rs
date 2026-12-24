@@ -49,11 +49,14 @@ impl ParentElement for Pane {
     }
 }
 
+type Resized = Rc<dyn Fn(&[Pixels], &mut Window, &mut App)>;
+
 #[derive(IntoElement)]
 pub struct Split {
     id: ElementId,
     axis: Axis,
     panes: Vec<Pane>,
+    on_resize: Option<Resized>,
 }
 
 impl Split {
@@ -62,6 +65,7 @@ impl Split {
             id: id.into(),
             axis: Axis::Horizontal,
             panes: Vec::new(),
+            on_resize: None,
         }
     }
 
@@ -70,7 +74,16 @@ impl Split {
             id: id.into(),
             axis: Axis::Vertical,
             panes: Vec::new(),
+            on_resize: None,
         }
+    }
+
+    pub fn on_resize(
+        mut self,
+        handler: impl Fn(&[Pixels], &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_resize = Some(Rc::new(handler));
+        self
     }
 
     pub fn pane(mut self, pane: Pane) -> Self {
@@ -117,6 +130,13 @@ impl RenderOnce for Split {
                     .into_any_element(),
             )
         }));
+        let group = match self.on_resize {
+            Some(handler) => group.on_resize(move |state, window, cx| {
+                let sizes = state.read(cx).sizes().clone();
+                handler(&sizes, window, cx);
+            }),
+            None => group,
+        };
         self.panes.into_iter().fold(group, |group, pane| {
             let panel = resizable_panel()
                 .visible(!pane.hidden)

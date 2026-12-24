@@ -9,8 +9,9 @@ use std::{
 
 use gpui::{
     App, AppContext as _, AsyncWindowContext, ClickEvent, Context, Entity, EventEmitter,
-    Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Task, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render,
+    SharedString, Styled as _, Subscription, Task, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use raica_domain::{
     CommitMode, ConnectionId, Engine, Error, Execution, Failure, Outcome, Refusal, Result,
@@ -62,6 +63,7 @@ const EDITOR_HEIGHT: f32 = 172.;
 pub enum SqlTabEvent {
     Retargeted,
     OpenTable(TableSummary),
+    Resized(Pixels),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,6 +211,7 @@ pub struct SqlTab {
     produced: u64,
     shown: usize,
     show_results: bool,
+    editor_height: Option<Pixels>,
     running: Option<Running>,
     notice: Option<Message>,
     unsaved: bool,
@@ -257,6 +260,7 @@ impl SqlTab {
             produced: 0,
             shown: 0,
             show_results: true,
+            editor_height: None,
             running: None,
             notice: None,
             unsaved: false,
@@ -1157,6 +1161,10 @@ impl SqlTab {
         cx.notify();
     }
 
+    pub fn set_editor_height(&mut self, height: Option<u32>) {
+        self.editor_height = height.map(|height| px(height as f32));
+    }
+
     pub fn toggle_results(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_results = !self.show_results;
         if !self.show_results {
@@ -1585,6 +1593,25 @@ impl Render for SqlTab {
             .size_full()
             .child(self.rail(cx))
             .child(div().flex_1().min_w_0().h_full().child(self.editor.clone()));
+        let answered = !self.results.is_empty() || self.running.is_some() || self.notice.is_some();
+        let body = if self.show_results && answered {
+            let resized = cx.entity();
+            Split::vertical(("sql-split", cx.entity_id()))
+                .on_resize(move |sizes, _, cx| {
+                    if let Some(height) = sizes.first().copied() {
+                        resized.update(cx, |_, cx| cx.emit(SqlTabEvent::Resized(height)));
+                    }
+                })
+                .pane(
+                    Pane::new()
+                        .size(self.editor_height.unwrap_or(px(EDITOR_HEIGHT)))
+                        .child(editor),
+                )
+                .pane(Pane::new().child(results))
+                .into_any_element()
+        } else {
+            editor.into_any_element()
+        };
         div()
             .size_full()
             .on_action(
@@ -1593,10 +1620,6 @@ impl Render for SqlTab {
             .on_action(
                 cx.listener(|tab, _: &keymap::FormatScript, window, cx| tab.format(window, cx)),
             )
-            .child(
-                Split::vertical(("sql-split", cx.entity_id()))
-                    .pane(Pane::new().size(px(EDITOR_HEIGHT)).child(editor))
-                    .pane(Pane::new().visible(self.show_results).child(results)),
-            )
+            .child(body)
     }
 }

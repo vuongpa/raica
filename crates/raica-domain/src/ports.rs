@@ -359,6 +359,7 @@ pub struct Workspace {
     pub theme: ThemeChoice,
     pub language: Language,
     pub local_reviewed: bool,
+    pub editor_height: Option<u32>,
 }
 
 pub trait WorkspaceStore: Send + Sync {

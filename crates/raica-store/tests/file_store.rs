@@ -153,6 +153,7 @@ fn round_trips_the_workspace_and_reports_corruption() {
         theme: ThemeChoice::Light,
         language: Language::Vietnamese,
         local_reviewed: true,
+        editor_height: Some(320),
     };
     store.store(&workspace).unwrap();
     assert_eq!(store.load().unwrap(), workspace);
@@ -163,6 +164,7 @@ fn round_trips_the_workspace_and_reports_corruption() {
     .unwrap();
     assert_eq!(store.load().unwrap().language, Language::English);
     assert_eq!(store.load().unwrap().theme, ThemeChoice::Dark);
+    assert_eq!(store.load().unwrap().editor_height, None);
     fs::write(
         scratch.0.join("nested/workspace.json"),
         r#"{"tabs":[],"active":0,"dark_theme":false}"#,
