@@ -2,6 +2,7 @@
 name = "raica-app"
 edition.workspace = true
 version.workspace = true
+license = "Apache-2.0 AND Elastic-2.0"
 
 [[bin]]
 name = "raica"

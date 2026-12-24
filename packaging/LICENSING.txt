@@ -1,0 +1,10 @@
+Raica has two licenses.
+
+The free part of Raica is open source under the Apache License 2.0.
+See raica-LICENSE.
+
+The Pro features (schema compare, data compare and slow queries), whose source
+is in crates/raica-app/src/pro, are source-available under the Elastic License
+2.0. They are not open source. See raica-pro-LICENSE.
+
+Source code: https://github.com/vuongpa/raica
