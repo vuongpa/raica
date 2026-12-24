@@ -127,7 +127,7 @@ pub(crate) trait Link: Send {
         statement: &str,
         table: &UndoTable,
         values: &ColumnValues,
-    ) -> Result<Option<Vec<String>>>;
+    ) -> Result<(u64, Option<Vec<String>>)>;
     async fn unfaithful_column(
         &mut self,
         _table: &UndoTable,

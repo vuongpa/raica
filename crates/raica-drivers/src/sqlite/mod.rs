@@ -260,7 +260,7 @@ impl Link for SqliteLink {
         statement: &str,
         table: &UndoTable,
         _values: &ColumnValues,
-    ) -> Result<Option<Vec<String>>> {
+    ) -> Result<(u64, Option<Vec<String>>)> {
         let keys = keys_of(table);
         let named = keys
             .columns
@@ -270,7 +270,8 @@ impl Link for SqliteLink {
             .join(", ");
         let sql = format!("{statement} RETURNING {named}");
         let mut rows = self.exact_rows(&sql, &keys.columns).await?;
-        Ok(rows.pop().filter(|_| rows.is_empty()))
+        let added = rows.len() as u64;
+        Ok((added, rows.pop().filter(|_| rows.is_empty())))
     }
 
     async fn set_read_only(&mut self, read_only: bool) -> Result<()> {

@@ -675,7 +675,7 @@ impl Link for PostgresLink {
         statement: &str,
         table: &UndoTable,
         _values: &ColumnValues,
-    ) -> Result<Option<Vec<String>>> {
+    ) -> Result<(u64, Option<Vec<String>>)> {
         let sql = format!("{statement} RETURNING ctid");
         let places: Vec<String> = undo::texts(&self.client, &sql)
             .await
@@ -683,8 +683,9 @@ impl Link for PostgresLink {
             .into_iter()
             .filter_map(|row| row.into_iter().next().flatten())
             .collect();
-        if places.len() != 1 {
-            return Ok(None);
+        let added = places.len() as u64;
+        if added != 1 {
+            return Ok((added, None));
         }
         let keys = keys_of(table);
         let selection = selection(Engine::Postgres, &keys);
@@ -694,7 +695,7 @@ impl Link for PostgresLink {
         let left = self.leave_exact().await;
         let mut rows = rows?;
         left?;
-        Ok(rows.pop())
+        Ok((added, rows.pop()))
     }
 
     async fn enter_exact(&mut self) -> Result<()> {

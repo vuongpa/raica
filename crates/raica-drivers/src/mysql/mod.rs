@@ -569,7 +569,7 @@ impl Link for MysqlLink {
         statement: &str,
         table: &UndoTable,
         values: &ColumnValues,
-    ) -> Result<Option<Vec<String>>> {
+    ) -> Result<(u64, Option<Vec<String>>)> {
         let keys = keys_of(table);
         let numbered = undo::numbered_column(&mut self.connection, &table.table)
             .await
@@ -602,7 +602,7 @@ impl Link for MysqlLink {
                 .is_empty(),
             None => false,
         };
-        let (_, generated) = self.change(statement).await?;
+        let (added, generated) = self.change(statement).await?;
         let named: Option<Vec<(String, String)>> = keys
             .columns
             .iter()
@@ -615,10 +615,10 @@ impl Link for MysqlLink {
             })
             .collect();
         let Some(named) = named.filter(|_| generated.is_some() || !taken) else {
-            return Ok(None);
+            return Ok((added, None));
         };
         let mut rows = self.exact_rows(&matching(&named), &keys.columns).await?;
-        Ok(rows.pop().filter(|_| rows.is_empty()))
+        Ok((added, rows.pop().filter(|_| rows.is_empty())))
     }
 
     async fn unfaithful_column(

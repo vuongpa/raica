@@ -103,6 +103,9 @@ impl Strings for Vietnamese {
                 "Một thay đổi đụng {} dòng thay vì đúng 1 dòng, đã hoàn tác toàn bộ",
                 self.number(*rows)
             ),
+            Refusal::SkippedInsert => {
+                "Bảng đã bỏ qua một dòng mới vì trùng với dòng đang có, đã hoàn tác toàn bộ".into()
+            }
             Refusal::UnsafeFilter => "Bộ lọc WHERE chỉ được là một điều kiện đọc dữ liệu".into(),
             Refusal::OpenTransaction => {
                 "Phiên này đang mở một transaction, hãy COMMIT hoặc ROLLBACK trước khi lưu".into()

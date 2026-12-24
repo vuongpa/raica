@@ -15,6 +15,7 @@ struct Step {
 }
 
 pub(crate) struct Batch {
+    engine: Engine,
     steps: Vec<Step>,
     written: Vec<String>,
 }
@@ -63,7 +64,11 @@ impl Batch {
             .map(|change| step(engine, table, change))
             .collect::<Result<_>>()?;
         let written = changes.iter().flat_map(written_columns).cloned().collect();
-        Ok(Self { steps, written })
+        Ok(Self {
+            engine,
+            steps,
+            written,
+        })
     }
 
     pub fn len(&self) -> u32 {
@@ -98,13 +103,20 @@ impl Batch {
                 return Err(Error::Cancelled);
             }
             let affected = match change {
-                RowChange::Insert { values } => match undo {
-                    Some(table) => {
-                        new_keys.push(link.insert_row(statement, table, values).await?);
-                        1
+                RowChange::Insert { values } => {
+                    let added = match undo {
+                        Some(table) => {
+                            let (added, key) = link.insert_row(statement, table, values).await?;
+                            new_keys.push(key);
+                            added
+                        }
+                        None => link.run(statement).await?,
+                    };
+                    if added == 0 && self.engine == Engine::Sqlite {
+                        return Err(Error::Conflict(Refusal::SkippedInsert));
                     }
-                    None => link.run(statement).await?,
-                },
+                    added
+                }
                 RowChange::Update { .. } | RowChange::Delete { .. } => {
                     match link.run(statement).await? {
                         1 => 1,

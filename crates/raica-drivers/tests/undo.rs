@@ -1490,3 +1490,32 @@ fn a_grid_insert_by_an_account_without_table_wide_select_is_still_saved() {
     assert!(matches!(saved, Ok(Reversibility::Refused(_))), "{saved:?}");
     assert_eq!(stored, ["new"]);
 }
+
+#[test]
+fn sqlite_a_row_the_table_skips_is_not_reported_as_added() {
+    let bench = Bench::new(Engine::Sqlite);
+    bench.setup(&[
+        "create table held (id integer primary key on conflict ignore, note text)",
+        "insert into held values (1, 'kept')",
+    ]);
+    let target = TableRef {
+        schema: bench.schema.clone(),
+        name: "held".into(),
+    };
+    let changes = vec![
+        insert(&[("id", Some("2")), ("note", Some("new"))]),
+        insert(&[("id", Some("1")), ("note", Some("typed"))]),
+    ];
+    let work = Work::Changes {
+        table: target.clone(),
+        changes: changes.clone(),
+    };
+    let rehearsed = block_on(bench.plain.safe_run(None, work, 10, HOLD))
+        .map(|run| run.report().executions[0].outcome.clone());
+    let skipped = Error::Conflict(Refusal::SkippedInsert);
+    assert_eq!(rehearsed, Err(skipped.clone()));
+    let saved = block_on(bench.plain.apply(&target, &changes));
+    assert_eq!(saved, Err(skipped));
+    assert_eq!(bench.read("select note from held order by id"), ["kept"]);
+}
+
