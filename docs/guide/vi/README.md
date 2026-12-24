@@ -6,6 +6,7 @@ Raica là chương trình làm việc với database PostgreSQL, MySQL, MariaDB 
 - [Kết nối database](connect.md). Dán URL, nhập kết nối, SSH tunnel, TLS, mật khẩu.
 - [Safe run và hoàn tác](safe-run.md). Chuyện gì xảy ra trước và sau khi bạn ghi vào production.
 - [Việc hằng ngày](daily-work.md). Xem bảng, lọc, sửa dữ liệu, viết SQL, xuất file, lịch sử.
+- [Công cụ AI](ai-tools.md). Cho Claude hoặc Cursor đọc database, và chỉ đọc.
 - [Phím tắt](shortcuts.md).
 - [Riêng tư và an toàn](privacy.md). Kết nối mạng, file trên máy bạn, giới hạn.
 - [Gỡ lỗi và hỏi đáp](troubleshooting.md).

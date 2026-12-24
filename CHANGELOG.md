@@ -5,6 +5,8 @@
 - PostgreSQL notices and warnings, and MySQL warnings, show under the result that raised them and in the Safe run dialog.
 - `:name` parameters. Raica asks for each value as text, NULL, or raw, and shows the statement before it runs.
 - `Ctrl+Shift+F` formats SQL. It changes only spacing, line breaks, and keyword case.
+- `raica mcp` lets AI tools such as Claude and Cursor read a database over MCP. It is off for every connection until you tick **Let AI tools read**, and Production asks a second time. Statements the tool runs appear in History, marked as run by AI.
+- `raica --version` and `raica --help` print and exit without opening a window. An unknown argument now exits with an error.
 
 ## 0.3.0
 

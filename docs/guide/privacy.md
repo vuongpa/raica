@@ -13,6 +13,10 @@ strace -f -qq -e trace=connect -o raica.connect raica
 grep AF_INET raica.connect
 ```
 
+## AI tools
+
+Nothing is open to AI tools until you turn it on for a connection. When you do, the rows the tool reads leave your computer through that tool. The statements it sends are kept in `history.jsonl`. See [Let AI tools read your database](ai-tools.md).
+
 ## Files on your computer
 
 Raica keeps its files in `~/.config/raica`, on Linux and macOS. It writes them so that only your account can read them.
