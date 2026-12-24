@@ -20,6 +20,8 @@ licenses() {
   install -m 644 "$root/LICENSE" "$1/raica-LICENSE"
   install -m 644 "$root/crates/raica-ui/assets/LICENSE-LUCIDE" "$1/lucide-LICENSE"
   install -m 644 "$root/design/logo/sources/noto-LICENSE" "$1/noto-emoji-LICENSE"
+  python3 -I "$root/scripts/crate-licenses.py" >"$1/crate-licenses.txt"
+  chmod 644 "$1/crate-licenses.txt"
   install -m 644 "$fonts/LICENSE" "$fonts/NOTICE" "$fonts/"*.txt "$1/fonts/"
 }
 

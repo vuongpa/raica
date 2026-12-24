@@ -250,4 +250,6 @@ Raica is licensed under [Apache 2.0](LICENSE). Bundled assets keep their own lic
 | Meslo Wide 105 and Ubuntu Sans derivative fonts | [license files](crates/raica-ui/assets/fonts) |
 | Otter artwork from [Noto Emoji](https://github.com/googlefonts/noto-emoji) | [Apache 2.0](design/logo/sources/noto-LICENSE) |
 
+Every package also carries `crate-licenses.txt`, which lists the Rust crates built into Raica with their license texts.
+
 Raica is not affiliated with DBeaver.
