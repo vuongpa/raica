@@ -24,6 +24,16 @@ Mật khẩu có ký tự `#`, `?` hoặc `/` thì phải mã hoá kiểu percen
 4. Chọn **Loại kết nối**. Chưa chọn thì không lưu được.
 5. Bấm **Kiểm tra kết nối**, rồi **Hoàn tất**. Raica lưu và kết nối luôn.
 
+## MariaDB, CockroachDB và TiDB
+
+Chọn **MySQL** cho MariaDB và TiDB, chọn **PostgreSQL** cho CockroachDB. Các server này có câu lệnh ghi riêng, và Raica giữ chúng lại trên Production như mọi câu ghi khác.
+
+| Server | Cần biết |
+|---|---|
+| MariaDB | `SET STATEMENT … FOR` và `ANALYZE` được xét theo câu lệnh chúng chạy |
+| CockroachDB | Safe run chưa chạy được, nên kết nối Production chưa ghi được dòng nào. Cây có thể không liệt kê được bảng. Raica luôn tắt `autocommit_before_ddl`, nên câu đổi cấu trúc không commit các thay đổi đang chờ |
+| TiDB | Kết nối chỉ đọc bị từ chối, vì TiDB không ép được. Câu `SET` thường không đổi được thiết lập của cả server |
+
 ## Chọn loại kết nối
 
 Loại kết nối quyết định Raica giữ tay bạn chặt tới đâu. Đây là câu trả lời của bạn, nên chọn đúng với dữ liệu thật.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: on MariaDB, CockroachDB and TiDB, connected through the MySQL or PostgreSQL choice, some statements that write were taken for reads or session settings and ran without Safe run or a warning: MariaDB `SET STATEMENT … FOR` and `ANALYZE` of a write; CockroachDB `SET CLUSTER SETTING`, `RESET CLUSTER SETTING`, `EXPLAIN ANALYZE` of a write or a table change, and `[DELETE …]` inside a query; TiDB `SET CONFIG`, `SET BINDING`, `DESC ANALYZE` of a write, and instance settings changed with a plain `SET`. `SET DEFAULT ROLE`, on MySQL and MariaDB too, committed pending work behind Safe run. On CockroachDB a schema change no longer commits the changes waiting before it, a statement that already committed is no longer offered Rollback, and a `SELECT` no longer fails. A commit the server cannot confirm is reported as unknown. A TiDB server set to ignore read-only now refuses a read-only connection instead of accepting and ignoring it.
+
 ## 0.4.0
 
 - Settings (`Ctrl+,` or the gear button): theme, language, accent colour, fonts and text sizes, density, corners, the object tree, the SQL editor, the data grid, and the window. Changes show at once, and older workspace files still open.

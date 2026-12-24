@@ -2,7 +2,7 @@
 
 Raica is built so that damaging production data by accident is hard. It is not a permission system. The only thing that reliably stops a write is a database account that is not allowed to make it.
 
-Every promise below names the test that proves it. `cargo test --workspace` runs them against real PostgreSQL, MySQL and SQLite, as described in [Build and develop Raica](develop.md#run-the-tests). Promises marked "by hand" have no automated test and were checked on screen.
+Every promise below names the test that proves it. `cargo test --workspace` runs them against real PostgreSQL, MySQL and SQLite, as described in [Build and develop Raica](develop.md#run-the-tests). The tests whose names start with `mariadb_`, `cockroach_` or `tidb_` need those servers and [run separately](develop.md#test-compatible-servers). Promises marked "by hand" have no automated test and were checked on screen.
 
 ## Production writes
 
@@ -126,6 +126,22 @@ Imported rows cannot be undone, and the safe run says so before Commit.
 | Both ask first, naming the session and the connection | by hand |
 | The list shows who blocks whom | `postgres_lists_sessions_and_who_blocks_whom`, `mysql_lists_sessions_and_who_blocks_whom`, `mysql_names_who_holds_up_a_change_of_a_table` |
 | An account that cannot see everything is told so | `postgres_says_when_other_sessions_statements_are_hidden`, `mysql_says_when_it_shows_only_your_own_sessions` |
+
+## Compatible servers
+
+MariaDB and TiDB are reached through the MySQL choice, CockroachDB through the PostgreSQL choice.
+
+| Promise | Proof |
+|---|---|
+| A statement wrapped in another is judged by what it runs: MariaDB `SET STATEMENT … FOR` and `ANALYZE`, CockroachDB and TiDB `EXPLAIN ANALYZE`, TiDB `DESC ANALYZE` and `TRACE` | `mariadb_set_statement_cannot_skip_a_safe_run`, `mariadb_analyze_of_a_write_is_warned_and_stays_pending`, `mariadb_a_block_hidden_in_a_comment_is_not_a_read`, `cockroach_explain_analyze_is_judged_by_what_it_runs`, `tidb_desc_analyze_cannot_skip_a_safe_run` |
+| A write inside the square brackets of a CockroachDB query is a write | `cockroach_a_write_inside_a_query_is_not_a_read` |
+| A `SET` or `RESET` that reaches past the session is a write | `cockroach_cluster_settings_cannot_skip_a_safe_run`, `tidb_bindings_and_roles_are_not_session_settings`, `a_set_that_reaches_past_the_session_is_a_write` (`SET CONFIG`, by the text check only) |
+| `SET DEFAULT ROLE`, which commits pending work on MySQL and MariaDB, never runs behind a Safe run or a pending change | `mysql_set_default_role_cannot_commit_behind_a_safe_run`, `mariadb_set_default_role_cannot_commit_behind_a_safe_run` |
+| A schema change on CockroachDB does not commit the changes waiting before it | `cockroach_ddl_never_commits_pending_writes` |
+| A statement CockroachDB already committed is not offered Rollback | `cockroach_a_finished_statement_is_never_offered_a_rollback` |
+| A plain `SET` on TiDB cannot change a setting of the whole server | `tidb_a_session_setting_never_changes_the_server` |
+| A TiDB server set to ignore `READ ONLY` refuses a read-only connection instead | `tidb_read_only_is_never_accepted_and_ignored` |
+| A commit the server cannot confirm is reported as unknown | `a_commit_the_server_cannot_confirm_is_reported_as_unknown` |
 
 ## Choosing the connection type
 
