@@ -36,18 +36,41 @@
 
 ## 0.3.1
 
-**Upgrade if you edit PostgreSQL tables in the data grid.** In 0.3.0, saving an edit or a deletion could change a different row from the one you selected, and still report one row.
+**Upgrade if you edit rows in the data grid.** In 0.3.0, saving an edit or a deletion could change a different row from the one you selected, and still report one row.
 
-It happens on a table whose key holds:
+It could happen when the key of the table held:
 
-- a `timestamptz`, while `DateStyle` is German, SQL or Postgres and the time zone has an abbreviation that PostgreSQL reads as another zone. With `Asia/Kolkata`, `IST` is read back as Israel time.
-- a `real` or `double precision`, while `extra_float_digits` is 0 or lower, the default before PostgreSQL 12.
+- on PostgreSQL, a `timestamptz` while `DateStyle` is German, SQL or Postgres and the time zone has an abbreviation that PostgreSQL reads as another zone. With `Asia/Kolkata`, `IST` is read back as Israel time.
+- on PostgreSQL, a `real` or `double precision` while `extra_float_digits` is 0 or lower, or anything below 3 before PostgreSQL 12.
+- on PostgreSQL, text outside plain ASCII after `client_encoding` was changed.
+- on MySQL and MariaDB, a `FLOAT`. 16777216 and 16777200 were both shown as 16777200.
+- on MySQL and MariaDB, a `TIMESTAMP` in the hour that repeats when the clocks of the session's time zone go back, or any `TIMESTAMP` after `SET time_zone`.
+- on MySQL and MariaDB, text after `SET NAMES` with another character set, or with a backslash after `NO_BACKSLASH_ESCAPES` was set.
+- on SQLite, both the number 1 and the text '1' in a column without a type, or text that is not valid UTF-8.
 
-The server, database or role can set these, so you may have them without typing them. If you saved such a table with 0.3.0, check the rows you edited and the rows close to them in time or value.
+The server, database or role can set the PostgreSQL ones, so you may have them without typing them. If you saved such rows with 0.3.0, check the rows you edited and the rows whose keys are close to theirs.
 
-The grid now reads dates in ISO form and floats in full, whatever the session says.
+### Grid
 
-**Not fixed yet, on MySQL:** the same can happen on a table keyed by a `FLOAT`, or by a `TIMESTAMP` in the hour that repeats when the clocks of the session's time zone go back. Do not edit or delete those rows in the grid.
+- A save or deletion changes the row that was shown, or changes nothing and says why.
+- PostgreSQL dates are read in ISO form and floats in full. A MySQL `FLOAT` is shown in full.
+- A row is refused when its key cannot name one row: a `TIMESTAMP` in a repeated hour, two SQLite keys that look the same, or text that could not be decoded. Change it with a SQL statement.
+- A save is refused after a change to a session setting that decides how keys are read: `time_zone`, the character set, `NO_BACKSLASH_ESCAPES`, `client_encoding` or `lc_monetary`. Set it back and reload the table.
+- A MySQL table keyed by a `TIMESTAMP` has to be reloaded after you disconnect.
+
+### SQL results and exports
+
+- PostgreSQL connections now start with `DateStyle` ISO, `IntervalStyle` postgres and `extra_float_digits` 3, whatever the server, database or role sets. Exported dates and floats load back as they were.
+- MySQL `FLOAT` values are no longer rounded.
+- An infinite SQLite `REAL` is shown and exported as `9e999`, not as `inf`, which loaded back as text.
+
+### Not fixed yet
+
+- MySQL and MariaDB: in autocommit, a script with several statements, and the result of `CALL`, still show `FLOAT` rounded. Run the query on its own before you export it.
+- MySQL and MariaDB: the two moments of a repeated hour are exported as the same `TIMESTAMP` text, so both load back as the earlier one.
+- PostgreSQL: after your own `SET` or `RESET` of `DateStyle` or `extra_float_digits`, a script with several statements, or a query inside your own transaction, follows it. A single query in autocommit and Export all rows do not.
+- CSV, TSV, JSON and Markdown write binary values as `<N bytes>`, not the bytes. SQL `INSERT` export refuses them.
+- SQLite: exports of a column without a declared type do not keep the difference between the number 1 and the text '1'.
 
 ## 0.3.0
 

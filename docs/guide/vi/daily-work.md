@@ -38,6 +38,8 @@ Sau khi lưu trên lưới, thông báo và cảnh báo của máy chủ hiện 
 
 Lưu là ghi tất cả hoặc không ghi gì. View và kết quả truy vấn không sửa được. Bảng không có khoá chính chỉ thêm dòng được.
 
+Raica cũng từ chối lưu khi giá trị khoá đang hiện không chỉ đúng được một dòng, ví dụ `TIMESTAMP` của MySQL trong giờ bị lặp lại khi đồng hồ lùi. Hãy sửa dòng đó bằng câu lệnh SQL. Nếu bạn đã đổi thiết lập phiên như múi giờ hay bộ ký tự sau khi tải bảng, hãy đặt lại rồi tải lại bảng.
+
 ## Nhập file CSV
 
 1. Bấm chuột phải vào bảng, chọn **Nhập CSV**, hoặc bấm **Nhập** dưới lưới của bảng.

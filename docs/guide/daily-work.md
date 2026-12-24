@@ -38,6 +38,8 @@ After a grid save, server notices and warnings show under the grid, also when th
 
 A save writes all changes or none. You cannot edit views and query results. In a table without a primary key you can only add rows.
 
+Raica also refuses a save when the value shown for a key cannot name one row, such as a MySQL `TIMESTAMP` in the hour that repeats when clocks go back. Change that row with a SQL statement. If you changed a session setting such as the time zone or character set after the table loaded, set it back and reload the table.
+
 ## Import a CSV file
 
 1. Right-click a table and choose **Import CSV**, or choose **Import** under its grid.

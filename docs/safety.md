@@ -78,6 +78,9 @@ A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, c
 | A save is rolled back, not reported as done, when a SQLite table skips a new row | `sqlite_a_row_the_table_skips_is_not_reported_as_added` |
 | In a confirmation, Enter never presses the red button | by hand |
 | A grid edit changes the row the grid showed, whatever date format the session uses | `a_grid_save_changes_the_row_it_showed_whatever_the_session_formats` |
+| A grid save or deletion changes the row that was shown, or nothing | `postgres_a_grid_save_changes_the_shown_row_or_nothing`, `mysql_a_grid_save_changes_the_shown_row_or_nothing`, `sqlite_a_grid_save_changes_the_shown_row_or_nothing` |
+| A key that cannot name one row, or a session setting that would read it differently, stops the save | `mysql_a_timestamp_key_in_a_repeated_hour_is_refused`, `mysql_a_save_is_refused_when_the_session_reads_keys_differently`, `postgres_a_save_is_refused_when_the_session_reads_keys_differently` |
+| Exported dates and floating point numbers load back unchanged | `postgres_exported_values_load_back_unchanged`, `mysql_exported_floats_load_back_unchanged`, `sqlite_exported_reals_load_back_unchanged` |
 | Losing a connection with uncommitted work is reported, not silently retried | `a_lost_connection_with_pending_work_is_reported` |
 | A connection that went silent, as after sleep or a network drop, is replaced, and uncommitted work on it is reported as lost (PostgreSQL, MySQL) | the four `*_after_the_network_goes_silent` and `*_when_the_network_goes_silent` tests |
 | Cancel drops what is waiting for the connection first; the statement running ahead of it is stopped only by cancelling again | `cancelling_what_is_waiting_leaves_the_running_statement_alone` |
