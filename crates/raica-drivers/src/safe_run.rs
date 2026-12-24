@@ -9,7 +9,7 @@ use raica_domain::{
     Capture, CsvImport, Engine, Error, Execution, Failure, NoUndo, Outcome, Refusal, Result,
     Reversibility, RowChange, RunReport, SafeRun, ServerMessages, TableRef, TransactionState,
     Verdict, Work,
-    sql::{Effect, Safety, safety_of, write_targets},
+    sql::{Effect, Safety, left_changed, safety_of, write_targets},
 };
 use tokio::{
     sync::{oneshot, watch},
@@ -201,14 +201,28 @@ async fn rehearse(
         return Err(error);
     }
     lease.link()?.take_messages();
-    match attempt(lease, request, heard).await {
+    let mut succeeded = 0;
+    match attempt(lease, request, heard, &mut succeeded).await {
         Ok(report) => Ok((report, backend)),
         Err(error) => {
             if let Ok(link) = lease.link() {
                 heard.append(link.take_messages());
             }
             abandon(lease).await;
+            restore_settings(lease, &request.plan, succeeded).await;
             Err(error)
+        }
+    }
+}
+
+async fn restore_settings(lease: &mut Lease<'_>, plan: &Plan, succeeded: usize) {
+    let engine = lease.core().engine;
+    let statements: Vec<&str> = plan.scripts().map(|part| part.text.as_str()).collect();
+    for restore in left_changed(engine, &statements, succeeded) {
+        if let Ok(link) = lease.link()
+            && link.run(restore).await.is_err()
+        {
+            lease.drop_link();
         }
     }
 }
@@ -217,6 +231,7 @@ async fn attempt(
     lease: &mut Lease<'_>,
     request: &Request,
     heard: &mut ServerMessages,
+    succeeded: &mut usize,
 ) -> Result<RunReport> {
     let engine = lease.core().engine;
     let mut executions = Vec::new();
@@ -233,6 +248,7 @@ async fn attempt(
                 *heard = ServerMessages::default();
                 for part in script {
                     let next = run_part(lease, part, request.max_rows, heard).await?;
+                    *succeeded += 1;
                     if part.effect != Effect::Read {
                         ran.push(Ran {
                             statement: part.text.clone(),

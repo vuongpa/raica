@@ -6,8 +6,9 @@ use std::{
 
 use futures::executor::block_on;
 use raica_domain::{
-    ConnectionId, ConnectionProfile, Engine, Error, Outcome, Refusal, Session, TableRef,
-    sql::script_statements,
+    CommitMode, ConnectionId, ConnectionProfile, Engine, Environment, Error, Outcome, Refusal,
+    SAFE_RUN_HOLD, Session, TableRef, Work,
+    sql::{left_changed, script_statements},
 };
 use raica_drivers::registry;
 
@@ -1006,6 +1007,177 @@ fn postgres_data_script_changes_the_rows_it_names_whatever_the_session_settings(
         &table(t, "word"),
         &writer,
         (0, 2, 0),
+    );
+    assert_eq!(session_settings(&writer), "LATIN1");
+}
+
+fn session_settings(session: &Db) -> String {
+    let query = match session.engine() {
+        Engine::Postgres => "SHOW client_encoding",
+        Engine::Mysql => {
+            "SELECT CONCAT_WS(' ', @@time_zone, @@sql_mode, @@character_set_client, \
+             @@character_set_results, @@collation_connection)"
+        }
+        Engine::Sqlite => unreachable!(),
+    };
+    let Outcome::Rows(rows) = run(session, query) else {
+        panic!("no rows");
+    };
+    rows.rows[0][0].as_text().unwrap_or_default().to_string()
+}
+
+fn script_that_fails_midway(
+    source: &Db,
+    target: &Db,
+    source_schema: &str,
+    target_schema: &str,
+    writer: &Db,
+) -> String {
+    let (plan, comparison) = compare(
+        source,
+        &table(source_schema, "moment"),
+        target,
+        &table(target_schema, "moment"),
+    );
+    let script = data::script(&plan, &comparison, Ticks::default()).expect("script");
+    run(
+        writer,
+        &format!(
+            "INSERT INTO {target_schema}.moment SELECT * FROM {source_schema}.moment WHERE note = 'é added'"
+        ),
+    );
+    script
+}
+
+fn fails_and_leaves_the_session_as_it_was(
+    writer_profile: ConnectionProfile,
+    owner: &Db,
+    schemas: (&str, &str),
+    settings: &[&str],
+    reader_session: impl Fn() -> Db,
+) {
+    let (source_schema, target_schema) = schemas;
+    let source = reader(reader_session());
+    let target = reader(reader_session());
+    for (environment, commit_mode) in [
+        (Environment::Local, CommitMode::Auto),
+        (Environment::Local, CommitMode::Manual),
+        (Environment::Prod, CommitMode::Safe),
+    ] {
+        let writer = connect(
+            ConnectionProfile {
+                environment,
+                ..writer_profile.clone()
+            },
+            Some("raica"),
+        );
+        for setting in settings {
+            run(&writer, setting);
+        }
+        if commit_mode == CommitMode::Manual {
+            block_on(writer.set_commit_mode(commit_mode)).expect("manual commit");
+        }
+        let began = session_settings(&writer);
+        run(
+            owner,
+            &format!("DELETE FROM {target_schema}.moment WHERE note = 'é added'"),
+        );
+        run(
+            owner,
+            &format!("UPDATE {target_schema}.moment SET note = 'old'"),
+        );
+        let script =
+            script_that_fails_midway(&source, &target, source_schema, target_schema, owner);
+        let engine = writer.engine();
+        if environment == Environment::Prod {
+            let work = Work::Script(vec![script.clone()]);
+            let opened = block_on(writer.safe_run_reporting(None, work, 100, SAFE_RUN_HOLD));
+            assert!(opened.is_err(), "{script}");
+        } else {
+            let statements: Vec<&str> = script_statements(&script, engine)
+                .into_iter()
+                .map(|range| &script[range])
+                .collect();
+            let ran = statements
+                .iter()
+                .position(|statement| {
+                    block_on(writer.execute_irreversible(None, statement, 0)).is_err()
+                })
+                .expect("a statement fails");
+            for restore in left_changed(engine, &statements, ran) {
+                let restored = block_on(writer.execute(None, restore, 0));
+                let aborted = engine == Engine::Postgres && commit_mode == CommitMode::Manual;
+                assert_eq!(restored.is_err(), aborted, "{restore}: {restored:?}");
+            }
+        }
+        if commit_mode == CommitMode::Manual {
+            block_on(writer.rollback()).expect("rollback");
+        }
+        assert_eq!(
+            session_settings(&writer),
+            began,
+            "{commit_mode:?}\n{script}"
+        );
+    }
+}
+
+#[test]
+fn a_mysql_data_script_that_fails_midway_leaves_the_session_as_it_began() {
+    let owner = mysql();
+    let (s, t) = ("raica_pro_w_src", "raica_pro_w_tgt");
+    let mut statements = vec!["SET time_zone = '+00:00'".to_string()];
+    for database in [s, t] {
+        statements.push(format!(
+            "CREATE TABLE {database}.moment (at timestamp PRIMARY KEY, note text) \
+             CHARACTER SET utf8mb4"
+        ));
+    }
+    statements.push(format!(
+        "INSERT INTO {s}.moment VALUES ('2026-01-01 07:00:00', 'é a\\\\b'), \
+         ('2026-03-01 07:00:00', 'é added')"
+    ));
+    statements.push(format!(
+        "INSERT INTO {t}.moment VALUES ('2026-01-01 07:00:00', 'old')"
+    ));
+    let _scratch = mysql_databases(&owner, s, t, &statements);
+    fails_and_leaves_the_session_as_it_was(
+        mysql_profile("root"),
+        &owner,
+        (s, t),
+        &[
+            "SET time_zone = '+07:00'",
+            "SET NAMES latin1",
+            "SET sql_mode = 'NO_BACKSLASH_ESCAPES'",
+        ],
+        mysql,
+    );
+}
+
+#[test]
+fn a_postgres_data_script_that_fails_midway_leaves_the_session_as_it_began() {
+    let owner = postgres();
+    let (s, t) = ("raica_pro_w_src", "raica_pro_w_tgt");
+    let columns = "(at timestamptz PRIMARY KEY, note text)";
+    let _scratch = postgres_schemas(
+        &owner,
+        s,
+        t,
+        &[
+            format!("CREATE TABLE {s}.moment {columns}"),
+            format!("CREATE TABLE {t}.moment {columns}"),
+            format!(
+                "INSERT INTO {s}.moment VALUES ('2026-01-01 07:00:00+00', 'é'), \
+                 ('2026-03-01 07:00:00+00', 'é added')"
+            ),
+            format!("INSERT INTO {t}.moment VALUES ('2026-01-01 07:00:00+00', 'old')"),
+        ],
+    );
+    fails_and_leaves_the_session_as_it_was(
+        postgres_profile("raica", "postgres"),
+        &owner,
+        (s, t),
+        &["SET client_encoding = 'latin1'"],
+        postgres,
     );
 }
 

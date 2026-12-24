@@ -66,6 +66,7 @@ A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, c
 | More than 10,000 differences give counts and no script | `more_than_ten_thousand_changes_get_a_count_and_no_script` |
 | Slow queries enables nothing on the server | `postgres_slow_queries_say_what_is_missing_and_enable_nothing` |
 | A data script changes the rows it names, whatever the time zone, character set or quoting rules of the session that runs it | `postgres_data_script_changes_the_rows_it_names_whatever_the_session_settings`, `mysql_data_script_changes_the_rows_it_names_whatever_the_session_settings` |
+| A data script run as a whole that stops midway leaves the session time zone, `sql_mode`, and character set as they were | `a_mysql_data_script_that_fails_midway_leaves_the_session_as_it_began`, `a_postgres_data_script_that_fails_midway_leaves_the_session_as_it_began`; the editor's own loop by hand |
 | A SQLite compare stops at text that could not be written back as it is | `sqlite_data_compare_refuses_text_it_could_not_write_back` |
 | These screens connect read-only and open scripts in the editor without running them | by hand |
 

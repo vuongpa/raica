@@ -18,8 +18,8 @@ use raica_domain::{
     SAFE_RUN_HOLD, ScriptFile, ScriptId, ScriptInfo, ServerMessages, Session, Sort, TableSummary,
     Totals, UndoId, Verdict, Work,
     sql::{
-        Risk, Route, Safety, can_filter, can_rerun, narrow_filter, repeated_column, result_query,
-        risk_of, route, safety_of, script_statements, value_filter,
+        Risk, Route, Safety, can_filter, can_rerun, left_changed, narrow_filter, repeated_column,
+        result_query, risk_of, route, safety_of, script_statements, value_filter,
     },
 };
 use raica_ui::{
@@ -102,6 +102,38 @@ fn writes(segments: &[Segment], engine: Engine) -> usize {
         })
         .filter(|statement| safety_of(statement, engine) != Safety::Read)
         .count()
+}
+
+async fn restore_settings(
+    this: &WeakEntity<SqlTab>,
+    session: Arc<dyn Session>,
+    engine: Engine,
+    statements: Vec<String>,
+    succeeded: usize,
+    cx: &mut AsyncWindowContext,
+) {
+    let written: Vec<&str> = statements.iter().map(String::as_str).collect();
+    let left = left_changed(engine, &written, succeeded);
+    let Ok(database) = this.read_with(cx, |tab, _| tab.database.clone()) else {
+        return;
+    };
+    for restore in left {
+        let worker = session.clone();
+        let database = database.clone();
+        let restored = cx
+            .background_executor()
+            .spawn(async move { worker.execute(Some(&database), restore, 0).await })
+            .await;
+        if let Err(error) = restored
+            && engine == Engine::Mysql
+        {
+            this.update(cx, |tab, cx| {
+                tab.notice = Some(Message::error(error));
+                cx.notify();
+            })
+            .ok();
+        }
+    }
 }
 
 async fn rehearse(
@@ -583,6 +615,7 @@ impl SqlTab {
         cx: &mut Context<Self>,
     ) {
         let key = self.key(cx);
+        let engine = self.engine(cx);
         let session = self.hub.update(cx, |hub, cx| hub.session(&key, cx));
         let cancelled = Arc::new(AtomicBool::new(false));
         let stop = cancelled.clone();
@@ -622,6 +655,11 @@ impl SqlTab {
                 .ok();
                 return;
             }
+            let statements: Vec<String> = segments
+                .iter()
+                .map(|segment| segment.text.clone())
+                .collect();
+            let mut succeeded = 0;
             for segment in segments {
                 if stop.load(Ordering::SeqCst) {
                     break;
@@ -644,6 +682,7 @@ impl SqlTab {
                     })
                     .await;
                 let failed = result.is_err();
+                succeeded += usize::from(!failed);
                 let delivered = this.update_in(cx, |tab, window, cx| {
                     tab.finish(segment, slot.take(), started.elapsed(), result, window, cx)
                 });
@@ -651,6 +690,7 @@ impl SqlTab {
                     break;
                 }
             }
+            restore_settings(&this, session, engine, statements, succeeded, cx).await;
             this.update(cx, |tab, cx| {
                 tab.running = None;
                 cx.notify();

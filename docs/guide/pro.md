@@ -31,6 +31,7 @@ The script makes the target like the source. A change that loses data, such as a
 - A column is left out, with the reason, when it is missing on one side, has a different type, is generated, or cannot be written back exactly. Rows the script inserts do not fill those columns, so the server uses the default or rejects the row.
 - With more than 10,000 differences Raica shows the counts and writes no script.
 - The script compares against what was read. If the target changes in between, compare again.
+- A data script may set the time zone, `sql_mode`, or character set of your session while it runs, and puts them back at the end. If it stops midway while run as a whole, Raica puts them back. If you run it statement by statement and stop early, run the restoring lines at the end yourself.
 - In PostgreSQL, inserting explicit keys does not move the sequence forward.
 
 ## Slow queries

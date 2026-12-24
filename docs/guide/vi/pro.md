@@ -31,6 +31,7 @@ Script làm đích giống nguồn. Thay đổi làm mất dữ liệu, như xo�
 - Một cột bị bỏ ra, kèm lý do, khi một bên không có, khi kiểu khác nhau, khi là cột generated, hoặc khi không ghi lại chính xác được. Dòng do script insert không có các cột đó, nên server dùng giá trị mặc định hoặc từ chối dòng đó.
 - Khi có hơn 10.000 khác biệt, Raica chỉ hiện số lượng và không sinh script.
 - Script dựa trên dữ liệu lúc đọc. Nếu đích đổi trong lúc đó, hãy so sánh lại.
+- Script dữ liệu có thể đặt múi giờ, `sql_mode` hoặc bộ mã của phiên trong lúc chạy, và trả lại ở cuối. Nếu chạy cả script mà nó dừng giữa chừng, Raica trả lại thay bạn. Nếu bạn chạy từng câu rồi dừng sớm, hãy tự chạy các dòng trả lại ở cuối.
 - Với PostgreSQL, insert khoá có sẵn không làm sequence chạy tiếp.
 
 ## Query chậm

@@ -1,6 +1,9 @@
 use raica_domain::{
     Engine,
-    sql::{qualified_name, quote_identifier, text_literal},
+    sql::{
+        MYSQL_CHARACTER_SET, MYSQL_SQL_MODE, MYSQL_TIME_ZONE, POSTGRES_ENCODING, qualified_name,
+        quote_identifier, text_literal,
+    },
 };
 
 use super::{Comparison, Form, Plan, RowDifference, Values};
@@ -130,11 +133,8 @@ fn kept_as_meant(
         Engine::Mysql => {
             if timed {
                 around(
-                    &[
-                        "SET @raica_time_zone = @@time_zone",
-                        "SET time_zone = '+00:00'",
-                    ],
-                    "SET time_zone = @raica_time_zone",
+                    &[MYSQL_TIME_ZONE.save, "SET time_zone = '+00:00'"],
+                    MYSQL_TIME_ZONE.restore,
                 );
             }
             if escaped || inserted_zero {
@@ -145,27 +145,20 @@ fn kept_as_meant(
                     }
                     false => "SET sql_mode = REPLACE(@@sql_mode, 'NO_BACKSLASH_ESCAPES', '')",
                 };
-                around(
-                    &["SET @raica_sql_mode = @@sql_mode", wanted],
-                    "SET sql_mode = @raica_sql_mode",
-                );
+                around(&[MYSQL_SQL_MODE.save, wanted], MYSQL_SQL_MODE.restore);
             }
             if beyond_ascii {
                 around(
-                    &[
-                        "SET @raica_client = @@character_set_client, \
-                         @raica_results = @@character_set_results, \
-                         @raica_collation = @@collation_connection",
-                        "SET NAMES utf8mb4",
-                    ],
-                    "SET character_set_client = @raica_client, \
-                     character_set_results = @raica_results, \
-                     collation_connection = @raica_collation",
+                    &[MYSQL_CHARACTER_SET.save, "SET NAMES utf8mb4"],
+                    MYSQL_CHARACTER_SET.restore,
                 );
             }
         }
         Engine::Postgres if beyond_ascii => {
-            statements.insert(0, "SET client_encoding = 'UTF8'".to_string());
+            around(
+                &[POSTGRES_ENCODING.save, "SET client_encoding = 'UTF8'"],
+                POSTGRES_ENCODING.restore,
+            );
         }
         Engine::Postgres | Engine::Sqlite => {}
     }
