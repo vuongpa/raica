@@ -34,6 +34,21 @@
 
 - The Pro features are under the Elastic License 2.0, which is source-available and not open source. The rest stays Apache 2.0.
 
+## 0.3.1
+
+**Upgrade if you edit PostgreSQL tables in the data grid.** In 0.3.0, saving an edit or a deletion could change a different row from the one you selected, and still report one row.
+
+It happens on a table whose key holds:
+
+- a `timestamptz`, while `DateStyle` is German, SQL or Postgres and the time zone has an abbreviation that PostgreSQL reads as another zone. With `Asia/Kolkata`, `IST` is read back as Israel time.
+- a `real` or `double precision`, while `extra_float_digits` is 0 or lower, the default before PostgreSQL 12.
+
+The server, database or role can set these, so you may have them without typing them. If you saved such a table with 0.3.0, check the rows you edited and the rows close to them in time or value.
+
+The grid now reads dates in ISO form and floats in full, whatever the session says.
+
+**Not fixed yet, on MySQL:** the same can happen on a table keyed by a `FLOAT`, or by a `TIMESTAMP` in the hour that repeats when the clocks of the session's time zone go back. Do not edit or delete those rows in the grid.
+
 ## 0.3.0
 
 ### Before you upgrade
