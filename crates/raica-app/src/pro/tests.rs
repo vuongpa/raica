@@ -1,4 +1,8 @@
-use std::{fs, path::PathBuf, sync::Arc};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{Arc, atomic::Ordering},
+};
 
 use futures::executor::block_on;
 use raica_domain::{
@@ -759,19 +763,29 @@ fn data_compare_refuses_a_table_without_a_primary_key() {
 fn a_stopped_data_compare_reports_no_result() {
     let file = File::new();
     let writer = file.open();
-    run(&writer, "CREATE TABLE t (id int PRIMARY KEY)");
-    run(&writer, "INSERT INTO t VALUES (1), (2), (3)");
+    run(&writer, "CREATE TABLE t (id integer PRIMARY KEY)");
+    run(
+        &writer,
+        "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 200000) \
+         INSERT INTO t SELECT x FROM n",
+    );
     let (source, target) = (reader(file.open()), reader(file.open()));
     let t = table("main", "t");
     let plan = block_on(data::prepare(source.as_ref(), &t, target.as_ref(), &t))
         .expect("facts")
         .expect("plan");
-    let stopped = Run::default();
-    stopped
-        .stop
-        .store(true, std::sync::atomic::Ordering::Relaxed);
-    let outcome = data::compare(&source, &target, &plan, &stopped);
+    let running = Run::default();
+    let watched = running.clone();
+    let stopper = std::thread::spawn(move || {
+        while watched.read.load(Ordering::Relaxed) == 0 {
+            std::thread::yield_now();
+        }
+        watched.stop.store(true, Ordering::Relaxed);
+    });
+    let outcome = data::compare(&source, &target, &plan, &running);
+    stopper.join().expect("stopper");
     assert!(matches!(outcome, Err(Problem::Server(_))), "{outcome:?}");
+    assert!(running.read.load(Ordering::Relaxed) < 400_000);
 }
 
 #[test]
