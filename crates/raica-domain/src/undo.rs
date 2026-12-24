@@ -162,6 +162,8 @@ pub fn shown(column: &UndoColumn, literal: &str) -> String {
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum NoUndo {
+    #[error("rows imported from a file cannot be undone")]
+    Import,
     #[error("only a single statement can be undone")]
     Script,
     #[error("only a plain UPDATE or DELETE on one table can be undone")]

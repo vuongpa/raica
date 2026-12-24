@@ -6,12 +6,12 @@ use gpui::{
     WeakEntity, Window, div, prelude::FluentBuilder as _,
 };
 use raica_domain::{
-    Cell, CommitMode, ConnectionId, Engine, Error, Outcome, PageRequest, Refusal, Result,
-    ResultSet, RowChange, SAFE_RUN_HOLD, Sort, TableKind, TableRef, TableStructure, Totals, UndoId,
-    Verdict, Work,
+    Cell, CommitMode, ConnectionId, CsvImport, Engine, Error, Outcome, PageRequest, Refusal,
+    Result, ResultSet, RowChange, RowsDone, SAFE_RUN_HOLD, Sort, TableKind, TableRef,
+    TableStructure, Totals, UndoId, Verdict, Work,
     sql::{
-        TemplateKind, change_statement, full_query, key_filter, narrow_filter, stable_order,
-        value_filter,
+        TemplateKind, change_statement, full_query, insert_head, key_filter, narrow_filter,
+        stable_order, value_filter,
     },
 };
 use raica_ui::{
@@ -27,11 +27,15 @@ use crate::{
     grid::{DataGrid, EditAccess, GridEvent, Lock, Narrowing, Shown},
     i18n::{self, Message, Strings, tr},
     keymap, safe_run,
-    table::properties::{Properties, general},
+    table::{
+        import,
+        properties::{Properties, general},
+    },
 };
 
 pub const DEFAULT_FETCH: u64 = 200;
 const FETCH_ALL_LIMIT: u64 = 100_000;
+const PROGRESS: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reload {
@@ -82,6 +86,7 @@ pub struct TableTab {
     loading: Option<Task<()>>,
     saving: bool,
     rehearsing: bool,
+    importing: Option<RowsDone>,
     replacing: bool,
     loaded: bool,
     has_more: bool,
@@ -93,12 +98,32 @@ pub struct TableTab {
     back: Vec<Location>,
     forward: Vec<Location>,
     pending_export: Option<Format>,
+    pending_import: bool,
     pending_last: bool,
     read_only: bool,
     _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<TableTabEvent> for TableTab {}
+
+fn file_name(import: &CsvImport) -> String {
+    import
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn import_failure(error: &Error, strings: &dyn Strings) -> String {
+    let detail = strings.error(error);
+    let unknown =
+        error.lost_connection() || matches!(error, Error::Refused(Refusal::CommitUnknown));
+    if unknown {
+        strings.csv_unknown(&detail)
+    } else {
+        strings.csv_failed(&detail)
+    }
+}
 
 fn save_failure(error: &Error, strings: &dyn Strings) -> String {
     let detail = strings.error(error);
@@ -173,6 +198,7 @@ impl TableTab {
             loading: None,
             saving: false,
             rehearsing: false,
+            importing: None,
             replacing: false,
             loaded: false,
             has_more: false,
@@ -184,6 +210,7 @@ impl TableTab {
             back: Vec::new(),
             forward: Vec::new(),
             pending_export: None,
+            pending_import: false,
             pending_last: false,
             read_only: false,
             _subscriptions: subscriptions,
@@ -297,20 +324,22 @@ impl TableTab {
         }
     }
 
+    pub fn import_csv(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.view = TableView::Data;
+        if self.loaded && self.loading.is_none() {
+            self.choose_import(window, cx);
+        } else {
+            self.pending_import = true;
+        }
+    }
+
     fn engine(&self, cx: &App) -> Engine {
         self.hub.read(cx).engine(self.connection)
     }
 
     fn is_read_only(&self, cx: &App) -> bool {
         let hub = self.hub.read(cx);
-        let key = hub.key(self.connection, &self.database);
-        hub.session_state(&key).map_or_else(
-            || {
-                hub.profile(self.connection)
-                    .is_some_and(|profile| profile.read_only)
-            },
-            |state| state.read_only,
-        )
+        hub.is_read_only(&hub.key(self.connection, &self.database))
     }
 
     fn follow_read_only(&mut self, cx: &mut Context<Self>) {
@@ -541,6 +570,7 @@ impl TableTab {
 
     fn fail(&mut self, reload: Reload, error: Error, cx: &mut Context<Self>) {
         self.pending_export = None;
+        self.pending_import = false;
         self.pending_last = false;
         if reload == Reload::FromTop {
             self.loaded = false;
@@ -592,6 +622,9 @@ impl TableTab {
         });
         if let Some(format) = self.pending_export.take() {
             self.export(format, window, cx);
+        }
+        if std::mem::take(&mut self.pending_import) {
+            self.choose_import(window, cx);
         }
         if std::mem::take(&mut self.pending_last) {
             self.grid.update(cx, |grid, cx| grid.select_last(cx));
@@ -681,10 +714,14 @@ impl TableTab {
     }
 
     pub fn is_busy(&self) -> bool {
-        self.loading.is_some() || self.rehearsing
+        self.loading.is_some() || self.is_writing_stoppable()
     }
 
-    fn stop_rehearsal(&mut self, cx: &mut Context<Self>) {
+    fn is_writing_stoppable(&self) -> bool {
+        self.rehearsing || self.importing.is_some()
+    }
+
+    fn stop_writing(&mut self, cx: &mut Context<Self>) {
         let key = self.key(cx);
         self.hub.update(cx, |hub, cx| match hub.opened(&key) {
             Some(session) => {
@@ -697,8 +734,8 @@ impl TableTab {
     }
 
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
-        if self.rehearsing {
-            return self.stop_rehearsal(cx);
+        if self.is_writing_stoppable() {
+            return self.stop_writing(cx);
         }
         if self.loading.is_none() {
             return cx.propagate();
@@ -716,6 +753,7 @@ impl TableTab {
         self.replacing = false;
         self.sync_freeze(cx);
         self.pending_export = None;
+        self.pending_import = false;
         self.pending_last = false;
         self.notice = Some(Message::text(|strings| strings.cancelled()));
         cx.notify();
@@ -1017,6 +1055,257 @@ impl TableTab {
                 })
             },
         );
+    }
+
+    fn choose_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.kind != TableKind::Table || self.is_read_only(cx) {
+            return;
+        }
+        self.guard_discard(window, cx, |tab, window, cx| {
+            let Some(target) = tab.hub.read(cx).profile(tab.connection).map(Target::from) else {
+                return;
+            };
+            let grid = tab.grid.read(cx);
+            let access = grid.access(cx);
+            let columns = grid
+                .snapshot(cx)
+                .columns
+                .into_iter()
+                .enumerate()
+                .filter(|(index, _)| access.cell(true, *index).is_none())
+                .map(|(_, column)| column.name)
+                .collect();
+            let entity = cx.entity();
+            import::open(
+                target,
+                tab.table.clone(),
+                columns,
+                window,
+                cx,
+                move |import, window, cx| {
+                    entity.update(cx, |tab, cx| tab.confirm_import(import, window, cx));
+                },
+            );
+        });
+    }
+
+    fn import_statement(&self, import: &CsvImport, cx: &App) -> String {
+        let columns: Vec<&str> = import
+            .columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect();
+        format!(
+            "{} VALUES (…)",
+            insert_head(self.engine(cx), &import.table, &columns)
+        )
+    }
+
+    fn confirm_import(&mut self, import: CsvImport, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving {
+            return;
+        }
+        let Some(target) = self.hub.read(cx).profile(self.connection).map(Target::from) else {
+            return;
+        };
+        let key = self.key(cx);
+        if self.hub.read(cx).commit_mode(&key) == CommitMode::Safe {
+            return self.rehearse_import(target, import, window, cx);
+        }
+        if !target.environment.policy().confirm_data_save {
+            return self.apply_import(import, window, cx);
+        }
+        let entity = cx.entity();
+        let strings = tr(cx);
+        let table = format!("{}.{}", self.table.schema, self.table.name);
+        let environment = target.environment.label().to_uppercase();
+        dialogs::confirm(
+            Confirmation {
+                title: strings.csv_guarded_title(&environment).into(),
+                message: strings
+                    .csv_guarded_message(&file_name(&import), &table)
+                    .into(),
+                statements: vec![self.import_statement(&import, cx)],
+                ok_text: strings.csv_import_to(&environment).into(),
+                danger: true,
+                target: Some(target),
+            },
+            window,
+            cx,
+            move |window, cx| {
+                entity.update(cx, |tab, cx| {
+                    tab.apply_import(import.clone(), window, cx);
+                })
+            },
+        );
+    }
+
+    fn watch_import(&mut self, done: RowsDone, cx: &mut Context<Self>) {
+        self.importing = Some(done);
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(PROGRESS).await;
+                let running = this.update(cx, |tab, cx| {
+                    cx.notify();
+                    tab.importing.is_some()
+                });
+                if !running.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn apply_import(&mut self, import: CsvImport, window: &mut Window, cx: &mut Context<Self>) {
+        let key = self.key(cx);
+        let session = self.hub.update(cx, |hub, cx| hub.session(&key, cx));
+        self.start_saving(cx);
+        self.watch_import(import.done.clone(), cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let started = Instant::now();
+            let running = import.clone();
+            let imported = async {
+                let session = session.await?;
+                cx.background_executor()
+                    .spawn(async move { session.import(&running).await })
+                    .await
+            }
+            .await;
+            let elapsed = started.elapsed().as_millis() as u64;
+            this.update_in(cx, |tab, window, cx| {
+                tab.imported(&import, elapsed, imported, window, cx)
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn rehearse_import(
+        &mut self,
+        target: Target,
+        import: CsvImport,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = self.key(cx);
+        let session = self.hub.update(cx, |hub, cx| hub.session(&key, cx));
+        let statements = vec![self.import_statement(&import, cx)];
+        let engine = self.engine(cx);
+        let work = Work::Import(import.clone());
+        self.start_saving(cx);
+        self.watch_import(import.done.clone(), cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let started = Instant::now();
+            let opened = async {
+                let session = session.await?;
+                cx.background_executor()
+                    .spawn(async move { session.safe_run(None, work, 0, SAFE_RUN_HOLD).await })
+                    .await
+            }
+            .await;
+            this.update(cx, |tab, cx| {
+                tab.importing = None;
+                cx.notify();
+            })
+            .ok();
+            let run = match opened {
+                Ok(run) => run,
+                Err(error) => {
+                    let elapsed = started.elapsed().as_millis() as u64;
+                    this.update_in(cx, |tab, window, cx| {
+                        tab.imported(&import, elapsed, Err(error), window, cx)
+                    })
+                    .ok();
+                    return;
+                }
+            };
+            let rows = run
+                .report()
+                .executions
+                .iter()
+                .map(|execution| match execution.outcome {
+                    Outcome::Affected(rows) => rows,
+                    Outcome::Rows(_) => 0,
+                })
+                .sum();
+            let decision = safe_run::decide(target, engine, statements, run, None, cx).await;
+            let elapsed = started.elapsed().as_millis() as u64;
+            this.update_in(cx, |tab, window, cx| match decision.verdict {
+                Ok(Verdict::Committed) => tab.imported(&import, elapsed, Ok(rows), window, cx),
+                Ok(verdict) => {
+                    tab.saving = false;
+                    tab.record_import(&import, elapsed, None, Some(Error::RolledBack), cx);
+                    tab.notice = Some(safe_run::announce(verdict, window, cx));
+                    tab.sync_freeze(cx);
+                    cx.notify();
+                }
+                Err(error) => tab.imported(&import, elapsed, Err(error), window, cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn record_import(
+        &mut self,
+        import: &CsvImport,
+        elapsed: u64,
+        rows: Option<u64>,
+        failure: Option<Error>,
+        cx: &mut Context<Self>,
+    ) {
+        let columns: Vec<&str> = import
+            .columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect();
+        let rows = rows.map_or_else(String::new, |rows| format!(", {rows} rows"));
+        let statement = format!(
+            "-- Import CSV {} into {}.{} ({}){rows}",
+            file_name(import),
+            import.table.schema,
+            import.table.name,
+            columns.join(", "),
+        )
+        .replace(['\r', '\n'], " ");
+        self.hub.update(cx, |hub, cx| {
+            hub.record(
+                self.connection,
+                statement,
+                elapsed,
+                failure.map(|error| error.to_string()),
+                None,
+                cx,
+            );
+            cx.notify();
+        });
+    }
+
+    fn imported(
+        &mut self,
+        import: &CsvImport,
+        elapsed: u64,
+        outcome: Result<u64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.saving = false;
+        self.importing = None;
+        let rows = outcome.as_ref().ok().copied();
+        self.record_import(import, elapsed, rows, outcome.as_ref().err().cloned(), cx);
+        match outcome {
+            Ok(rows) => {
+                let strings = tr(cx);
+                window.toast(Toast::success(strings.csv_imported(rows)), cx);
+                self.load(Reload::InPlace, window, cx);
+            }
+            Err(error) => {
+                self.error = Some(Message::new(move |strings| import_failure(&error, strings)));
+            }
+        }
+        self.sync_freeze(cx);
+        cx.notify();
     }
 
     fn follow(
@@ -1374,7 +1663,9 @@ impl TableTab {
             |total| strings.total_rows(total).into(),
         );
         let count_owner = owner.clone();
-        let status = if loading {
+        let status = if let Some(done) = &self.importing {
+            strings.csv_importing(done.rows())
+        } else if loading {
             strings.loading().to_string()
         } else {
             format!(
@@ -1387,14 +1678,14 @@ impl TableTab {
                 strings.duration(Duration::from_millis(self.elapsed_ms))
             )
         };
-        let stop = self.rehearsing.then(|| {
+        let stop = self.is_writing_stoppable().then(|| {
             worded(
                 "stop-safe-run",
                 IconName::Close,
                 strings.stop(),
                 strings.stop(),
                 true,
-                |tab, _, cx| tab.stop_rehearsal(cx),
+                |tab, _, cx| tab.stop_writing(cx),
             )
         });
         let cancel_owner = owner.clone();
@@ -1427,6 +1718,16 @@ impl TableTab {
                         |tab, window, cx| tab.preview(window, cx),
                     ))
                     .child(separator())
+                    .when(self.kind == TableKind::Table, |this| {
+                        this.child(worded(
+                            "import-csv",
+                            IconName::Upload,
+                            strings.import_short(),
+                            strings.csv_title(),
+                            self.loaded && !self.saving,
+                            |tab, window, cx| tab.import_csv(window, cx),
+                        ))
+                    })
                     .child(button(
                         "add-row",
                         IconName::Plus,

@@ -5,9 +5,10 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    Catalog, CommitMode, ConnectionProfile, Engine, Error, Execution, Outcome, PageRequest,
-    Refusal, Result, ResultSet, RowChange, RowSink, SafeRun, SchemaObject, Session, SessionState,
-    TableRef, TableStructure, TableSummary, TransactionControl, TransactionState, Transport, Work,
+    Catalog, CommitMode, ConnectionProfile, CsvImport, Engine, Error, Execution, Outcome,
+    PageRequest, Refusal, Result, ResultSet, RowChange, RowSink, SafeRun, SchemaObject, Session,
+    SessionState, TableRef, TableStructure, TableSummary, TransactionControl, TransactionState,
+    Transport, Work,
     sql::{
         Effect, Risk, Safety, can_rerun, count_query, first_word, page_query, risk_of, safety_of,
         statements, write_targets,
@@ -15,7 +16,8 @@ use raica_domain::{
 };
 
 use crate::{
-    changes::Batch,
+    changes::{Batch, Job},
+    import::refuse_unwritable,
     lease::{Core, Lease, Part, parts},
     ledger::Ledger,
     link::Connector,
@@ -157,22 +159,42 @@ impl ManagedSession {
         .await
     }
 
+    async fn load(&self, import: &CsvImport) -> Result<u64> {
+        let (core, ticket) = self.begin();
+        let import = import.clone();
+        on_runtime(async move {
+            let mut lease = core.lease(ticket).await?;
+            let state = writable(&core)?;
+            if state.commit_mode == CommitMode::Safe {
+                return Err(Error::Refused(Refusal::NeedsSafeRun));
+            }
+            let shielded = lease.shield().await?;
+            let lasting = lease
+                .link()?
+                .non_transactional(std::slice::from_ref(&import.table))
+                .await;
+            if let Some(table) = lease.conclude(shielded, lasting).await? {
+                return Err(Error::Refused(Refusal::NotTransactional(table)));
+            }
+            write(
+                &core,
+                &mut lease,
+                state.commit_mode,
+                Job::Import(&import),
+                &import.table,
+            )
+            .await
+        })
+        .await
+    }
+
     async fn save(&self, table: &TableRef, changes: &[RowChange], confirmed: bool) -> Result<u64> {
         let (core, ticket) = self.begin();
         let batch = Batch::plan(core.engine, table, changes)?;
         let table = table.clone();
         on_runtime(async move {
             let mut lease = core.lease(ticket).await?;
-            if let Some(refusal) = core.ledger.refusal() {
-                return Err(refusal);
-            }
-            let state = core.ledger.state();
-            if state.read_only {
-                return Err(Error::ReadOnly);
-            }
-            if matches!(state.transaction, TransactionState::Failed { .. }) {
-                return Err(Error::Refused(Refusal::FailedTransaction));
-            }
+            let state = writable(&core)?;
             if batch.len() == 0 {
                 return Ok(0);
             }
@@ -191,19 +213,56 @@ impl ManagedSession {
             let unwritable = lease.link()?.unwritable_columns(&table).await;
             let unwritable = lease.conclude(shielded, unwritable).await?;
             batch.refuse_unwritable(&unwritable)?;
-            if let Some(refusal) = core.ledger.refusal() {
-                return Err(refusal);
-            }
-            let joins = core.ledger.is_open() || state.commit_mode == CommitMode::Manual;
-            let result = if joins {
-                lease.write_joined(&batch).await
-            } else {
-                lease.write_alone(&batch).await
-            };
-            lease.settle(result)
+            write(
+                &core,
+                &mut lease,
+                state.commit_mode,
+                Job::Changes(&batch),
+                &table,
+            )
+            .await
         })
         .await
     }
+}
+
+fn writable(core: &Core) -> Result<SessionState> {
+    if let Some(refusal) = core.ledger.refusal() {
+        return Err(refusal);
+    }
+    let state = core.ledger.state();
+    if state.read_only {
+        return Err(Error::ReadOnly);
+    }
+    if matches!(state.transaction, TransactionState::Failed { .. }) {
+        return Err(Error::Refused(Refusal::FailedTransaction));
+    }
+    Ok(state)
+}
+
+async fn write(
+    core: &Core,
+    lease: &mut Lease<'_>,
+    commit_mode: CommitMode,
+    job: Job<'_>,
+    table: &TableRef,
+) -> Result<u64> {
+    if let Job::Import(import) = &job {
+        let shielded = lease.shield().await?;
+        let unwritable = lease.link()?.unwritable_columns(table).await;
+        let unwritable = lease.conclude(shielded, unwritable).await?;
+        refuse_unwritable(import, &unwritable)?;
+    }
+    if let Some(refusal) = core.ledger.refusal() {
+        return Err(refusal);
+    }
+    let joins = core.ledger.is_open() || commit_mode == CommitMode::Manual;
+    let result = if joins {
+        lease.write_joined(&job).await
+    } else {
+        lease.write_alone(&job).await
+    };
+    lease.settle(result)
 }
 
 async fn guard(lease: &mut Lease<'_>, parts: &[Part], sent: &str, confirmed: bool) -> Result<()> {
@@ -558,6 +617,10 @@ impl Session for ManagedSession {
 
     async fn apply_irreversible(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64> {
         self.save(table, changes, true).await
+    }
+
+    async fn import(&self, import: &CsvImport) -> Result<u64> {
+        self.load(import).await
     }
 
     async fn cancel(&self) -> Result<()> {

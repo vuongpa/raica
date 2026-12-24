@@ -1,9 +1,11 @@
 use raica_domain::{
-    Cell, Engine, Error, Refusal, Result, RowChange, TableRef, UndoTable, sql::change_statement,
+    Cell, CsvImport, Engine, Error, Refusal, Result, RowChange, TableRef, UndoTable,
+    sql::change_statement,
 };
 
 use crate::{
     cancellation::Running,
+    import,
     link::{Link, Ran},
 };
 
@@ -15,6 +17,35 @@ struct Step {
 pub(crate) struct Batch {
     steps: Vec<Step>,
     written: Vec<String>,
+}
+
+pub(crate) enum Job<'a> {
+    Changes(&'a Batch),
+    Import(&'a CsvImport),
+}
+
+impl Job<'_> {
+    pub fn statements(&self) -> u32 {
+        match self {
+            Job::Changes(batch) => batch.len(),
+            Job::Import(_) => 1,
+        }
+    }
+
+    pub async fn write(
+        &self,
+        link: &mut dyn Link,
+        running: &Running<'_>,
+        engine: Engine,
+    ) -> Result<u64> {
+        match self {
+            Job::Changes(batch) => batch
+                .write(link, running, None)
+                .await
+                .map(|written| total(&written.ran)),
+            Job::Import(import) => import::write(link, running, engine, import).await,
+        }
+    }
 }
 
 pub(crate) struct Written {

@@ -73,6 +73,12 @@ pub(crate) trait Link: Send {
     async fn non_transactional(&mut self, _tables: &[TableRef]) -> Result<Option<String>> {
         Ok(None)
     }
+    async fn begin_import(&mut self) -> Result<()> {
+        Ok(())
+    }
+    async fn end_import(&mut self) -> Result<()> {
+        Ok(())
+    }
     async fn begin_safe_run(&mut self) -> Result<()>;
     async fn count_safe_run(&mut self, ran: &[Ran]) -> Result<Counted>;
     async fn roll_back_safe_run(&mut self) -> Result<bool> {

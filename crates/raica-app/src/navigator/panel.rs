@@ -34,6 +34,11 @@ pub enum NavigatorEvent {
         kind: TableKind,
         format: Format,
     },
+    Import {
+        connection: ConnectionId,
+        database: String,
+        table: TableRef,
+    },
     Generate {
         connection: ConnectionId,
         database: String,
@@ -71,6 +76,7 @@ enum Command {
     ViewData,
     ViewDefinition,
     Export(Format),
+    Import,
     Generate(Option<TemplateKind>),
     CopyName,
     CopyFullName,
@@ -347,6 +353,15 @@ impl NavigatorPanel {
                     });
                 }
             }
+            Command::Import => {
+                if let NodeRef::Table { summary, .. } = node {
+                    cx.emit(NavigatorEvent::Import {
+                        connection,
+                        database,
+                        table: summary.table,
+                    });
+                }
+            }
             Command::Generate(template) => {
                 if let NodeRef::Table { summary, .. } = node {
                     cx.emit(NavigatorEvent::Generate {
@@ -455,7 +470,10 @@ fn context_menu(
                 .separator()
                 .item(refresh)
         }
-        NodeRef::Table { .. } => {
+        NodeRef::Table { ref summary, .. } => {
+            let hub = owner.hub.read(cx);
+            let writable = summary.kind == TableKind::Table
+                && !hub.is_read_only(&hub.key(node.connection(), &node.database()));
             let templates = [
                 ("SELECT", Some(TemplateKind::Select)),
                 ("INSERT", Some(TemplateKind::Insert)),
@@ -470,13 +488,19 @@ fn context_menu(
             let export = Menu::new()
                 .item(entry(strings.export_csv(), Command::Export(Format::Csv)))
                 .item(entry(strings.export_json(), Command::Export(Format::Json)));
-            menu.item(entry(strings.view_object(), Command::ViewObject).shortcut("F4"))
+            let menu = menu
+                .item(entry(strings.view_object(), Command::ViewObject).shortcut("F4"))
                 .item(entry(strings.open_data(), Command::ViewData).icon(IconName::Table))
                 .separator()
                 .submenu(strings.sql_editor(), editor)
                 .submenu(strings.generate_sql(), templates)
-                .submenu(strings.export_data(), export)
-                .separator()
+                .submenu(strings.export_data(), export);
+            let menu = if writable {
+                menu.item(entry(strings.csv_import(), Command::Import).icon(IconName::Upload))
+            } else {
+                menu
+            };
+            menu.separator()
                 .item(entry(strings.copy(), Command::CopyName).icon(IconName::Copy))
                 .item(entry(strings.copy_full_name(), Command::CopyFullName))
                 .separator()

@@ -14,7 +14,7 @@ use tokio::{
 
 use crate::{
     cancellation::{Cancellation, Running},
-    changes::{Batch, total},
+    changes::Job,
     ledger::Ledger,
     link::{Connector, Link, LinkTransaction, Opened},
     runtime::runtime,
@@ -428,16 +428,17 @@ impl<'a> Lease<'a> {
         self.settle(result)
     }
 
-    pub async fn write_alone(&mut self, batch: &Batch) -> Result<u64> {
+    pub async fn write_alone(&mut self, job: &Job<'_>) -> Result<u64> {
         self.run("BEGIN").await?;
+        let engine = self.core.engine;
         let link = self
             .slot
             .as_mut()
             .ok_or(Error::Refused(Refusal::Disconnected))?;
-        let written = batch.write(link.as_mut(), &self.running, None).await;
+        let written = job.write(link.as_mut(), &self.running, engine).await;
         self.running.pause();
         match written {
-            Ok(written) => self.commit_own().await.map(|()| total(&written.ran)),
+            Ok(total) => self.commit_own().await.map(|()| total),
             Err(error) => {
                 self.roll_back().await;
                 Err(error)
@@ -445,7 +446,7 @@ impl<'a> Lease<'a> {
         }
     }
 
-    pub async fn write_joined(&mut self, batch: &Batch) -> Result<u64> {
+    pub async fn write_joined(&mut self, job: &Job<'_>) -> Result<u64> {
         let opened = !self.core.ledger.is_open();
         if opened {
             self.run("BEGIN").await?;
@@ -453,14 +454,12 @@ impl<'a> Lease<'a> {
         }
         let mut written = self.run("SAVEPOINT raica_apply").await.map(|_| 0);
         if written.is_ok() {
+            let engine = self.core.engine;
             let link = self
                 .slot
                 .as_mut()
                 .ok_or(Error::Refused(Refusal::Disconnected))?;
-            written = batch
-                .write(link.as_mut(), &self.running, None)
-                .await
-                .map(|written| total(&written.ran));
+            written = job.write(link.as_mut(), &self.running, engine).await;
         }
         self.running.pause();
         if written.is_ok()
@@ -470,7 +469,7 @@ impl<'a> Lease<'a> {
         }
         match written {
             Ok(total) => {
-                self.core.ledger.wrote(batch.len());
+                self.core.ledger.wrote(job.statements());
                 self.core.ledger.add_rows(total);
                 Ok(total)
             }

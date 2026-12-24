@@ -158,6 +158,34 @@ pub(super) fn literal(engine: Engine, cell: &Cell) -> String {
     }
 }
 
+pub fn insert_head(engine: Engine, table: &TableRef, columns: &[&str]) -> String {
+    let columns = columns
+        .iter()
+        .map(|column| quote_identifier(engine, column))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let verb = match engine {
+        Engine::Sqlite => "INSERT OR ABORT",
+        Engine::Postgres | Engine::Mysql => "INSERT",
+    };
+    format!("{verb} INTO {} ({columns})", qualified_name(engine, table))
+}
+
+pub fn insert_rows<'a>(
+    engine: Engine,
+    head: &str,
+    rows: impl Iterator<Item = &'a [Cell]>,
+) -> String {
+    let rows = rows
+        .map(|cells| {
+            let values: Vec<String> = cells.iter().map(|cell| literal(engine, cell)).collect();
+            format!("({})", values.join(", "))
+        })
+        .collect::<Vec<_>>()
+        .join(",\n");
+    format!("{head} VALUES\n{rows}")
+}
+
 pub fn text_literal(engine: Engine, value: &str) -> String {
     let quoted = value.replace('\'', "''");
     match engine {

@@ -2,7 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 
-use crate::{Capture, Execution, NoUndo, Result, RowChange, Skipped, TableRef};
+use crate::{Capture, CsvImport, Execution, NoUndo, Result, RowChange, Skipped, TableRef};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Work {
@@ -12,6 +12,7 @@ pub enum Work {
         changes: Vec<RowChange>,
     },
     Undo(Arc<Capture>),
+    Import(CsvImport),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

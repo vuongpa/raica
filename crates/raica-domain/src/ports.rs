@@ -6,9 +6,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    Cell, Column, CommitMode, ConnectionId, ConnectionProfile, Engine, Error, Execution, Language,
-    PageRequest, Refusal, Result, ResultSet, RowChange, SafeRun, SchemaObject, SessionState,
-    TableKind, TableRef, TableStructure, TableSummary, Transport, UndoId, UndoRecord, Work,
+    Cell, Column, CommitMode, ConnectionId, ConnectionProfile, CsvImport, Engine, Error, Execution,
+    Language, PageRequest, Refusal, Result, ResultSet, RowChange, SafeRun, SchemaObject,
+    SessionState, TableKind, TableRef, TableStructure, TableSummary, Transport, UndoId, UndoRecord,
+    Work,
 };
 
 #[async_trait]
@@ -72,6 +73,7 @@ pub trait Session: Catalog + TransactionControl {
     async fn count_rows(&self, request: &PageRequest) -> Result<u64>;
     async fn apply(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64>;
     async fn apply_irreversible(&self, table: &TableRef, changes: &[RowChange]) -> Result<u64>;
+    async fn import(&self, import: &CsvImport) -> Result<u64>;
     async fn cancel(&self) -> Result<()>;
 }
 

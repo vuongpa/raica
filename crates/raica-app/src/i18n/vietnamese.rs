@@ -1,7 +1,7 @@
 use raica_domain::{
-    CertificateFault, Environment, Error, ImportFault, ImportNote, NoUndo, PasswordHome, Refusal,
-    RowEffect, Skip, SkipReason, SshFault, SslMode, Totals, Transport, Uncounted, UrlFault,
-    sql::Hazard,
+    CertificateFault, CsvFault, Environment, Error, ImportFault, ImportNote, NoUndo, PasswordHome,
+    Refusal, RowEffect, Skip, SkipReason, SshFault, SslMode, Totals, Transport, Uncounted,
+    UrlFault, sql::Hazard,
 };
 
 use super::Strings;
@@ -75,6 +75,24 @@ impl Strings for Vietnamese {
                 format!("Hết thời gian chờ kết nối ({seconds} giây)")
             }
             Refusal::Disconnected => "Mất kết nối".into(),
+            Refusal::CsvLine { line, fault } => {
+                let fault = match fault {
+                    CsvFault::UnterminatedQuote => "có dấu nháy mở mà không đóng".into(),
+                    CsvFault::TextAfterQuote => "còn chữ sau dấu nháy đóng".into(),
+                    CsvFault::NotUtf8 => "nội dung không phải UTF-8".into(),
+                    CsvFault::TooLong => "dòng dài hơn 16 MiB".into(),
+                    CsvFault::NulCharacter => {
+                        "có ký tự NUL, PostgreSQL không lưu được".to_string()
+                    }
+                    CsvFault::FieldCount { expected, found } => {
+                        format!("có {found} giá trị trong khi cần {expected}")
+                    }
+                };
+                format!("Dòng {line}: {fault}")
+            }
+            Refusal::ImportRow { line, message } => format!("Dòng {line}: {message}"),
+            Refusal::CsvChanged => "File đã khác lúc xem trước, hãy chọn lại".into(),
+            Refusal::NotAFile => "Hãy chọn một file".into(),
             Refusal::BitColumn(column) => {
                 format!("Cột {column} kiểu BIT chưa sửa được từ lưới, hãy dùng câu lệnh SQL")
             }
@@ -167,6 +185,7 @@ impl Strings for Vietnamese {
 
     fn no_undo(&self, reason: &NoUndo) -> String {
         match reason {
+            NoUndo::Import => "không hoàn tác được các dòng nhập từ file".into(),
             NoUndo::Script => "chỉ hoàn tác được khi chạy đúng một câu".into(),
             NoUndo::Statement => {
                 "chỉ hoàn tác được UPDATE hoặc DELETE đơn giản trên một bảng".into()
@@ -1500,6 +1519,102 @@ impl Strings for Vietnamese {
 
     fn duplicate_of(&self, name: &str) -> String {
         format!("{name} (bản sao)")
+    }
+
+    fn csv_import(&self) -> &'static str {
+        "Nhập CSV…"
+    }
+
+    fn csv_title(&self) -> &'static str {
+        "Nhập file CSV"
+    }
+
+    fn csv_into(&self, table: &str) -> String {
+        format!("Vào bảng {table}")
+    }
+
+    fn csv_file(&self) -> &'static str {
+        "File"
+    }
+
+    fn csv_delimiter(&self) -> &'static str {
+        "Dấu phân cách"
+    }
+
+    fn csv_tab(&self) -> &'static str {
+        "Tab"
+    }
+
+    fn csv_header(&self) -> &'static str {
+        "Dòng đầu là tên cột"
+    }
+
+    fn csv_null(&self) -> &'static str {
+        "NULL là"
+    }
+
+    fn csv_empty_value(&self) -> &'static str {
+        "giá trị rỗng"
+    }
+
+    fn csv_column(&self, number: u64) -> String {
+        format!("Cột {number}")
+    }
+
+    fn csv_file_column(&self) -> &'static str {
+        "Cột trong file"
+    }
+
+    fn csv_first_value(&self) -> &'static str {
+        "Giá trị đầu"
+    }
+
+    fn csv_table_column(&self) -> &'static str {
+        "Cột trong bảng"
+    }
+
+    fn csv_skip(&self) -> &'static str {
+        "Bỏ qua"
+    }
+
+    fn csv_preview(&self, rows: u64) -> String {
+        format!("Xem trước {}", self.rows(rows))
+    }
+
+    fn csv_empty(&self) -> &'static str {
+        "File không có dòng dữ liệu nào"
+    }
+
+    fn csv_no_columns(&self) -> &'static str {
+        "Hãy chọn ít nhất một cột để ghi"
+    }
+
+    fn csv_guarded_title(&self, environment: &str) -> String {
+        format!("Nhập vào {environment}?")
+    }
+
+    fn csv_guarded_message(&self, file: &str, table: &str) -> String {
+        format!("Mọi dòng của {file} sẽ được thêm vào {table} trong một transaction.")
+    }
+
+    fn csv_import_to(&self, environment: &str) -> String {
+        format!("Nhập vào {environment}")
+    }
+
+    fn csv_importing(&self, rows: u64) -> String {
+        format!("Đang nhập, đã gửi {}", self.rows(rows))
+    }
+
+    fn csv_imported(&self, rows: u64) -> String {
+        format!("Đã nhập {}", self.rows(rows))
+    }
+
+    fn csv_failed(&self, detail: &str) -> String {
+        format!("Chưa nhập gì, không có dòng nào được ghi: {detail}")
+    }
+
+    fn csv_unknown(&self, detail: &str) -> String {
+        format!("Không chắc việc nhập đã xong hay chưa, hãy kiểm tra dữ liệu: {detail}")
     }
 
     fn import_connections(&self) -> &'static str {

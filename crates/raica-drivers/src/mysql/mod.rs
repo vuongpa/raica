@@ -25,6 +25,9 @@ use crate::{
     undo::{keys_of, selection},
 };
 
+const IMPORT_MODE: &str = "SET SESSION sql_mode = CONCAT_WS(',', \
+    NULLIF(REPLACE(@@SESSION.sql_mode, 'NO_BACKSLASH_ESCAPES', ''), ''), \
+    'STRICT_ALL_TABLES', 'NO_AUTO_VALUE_ON_ZERO')";
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
 const READ_ONLY_VIOLATION: u16 = 1792;
 const PARSE_ERROR: u16 = 1064;
@@ -203,6 +206,7 @@ impl Connector for MysqlConnector {
             broken: false,
             limits_before: None,
             inexact: None,
+            mode_before_import: None,
         });
         Ok(Opened {
             link,
@@ -253,6 +257,7 @@ struct MysqlLink {
     broken: bool,
     limits_before: Option<(u64, u64, u64)>,
     inexact: Option<(String, String)>,
+    mode_before_import: Option<String>,
 }
 
 impl MysqlLink {
@@ -415,6 +420,24 @@ impl Link for MysqlLink {
             self.broken = true;
         }
         poured
+    }
+
+    async fn begin_import(&mut self) -> Result<()> {
+        self.mode_before_import = self
+            .connection
+            .query_first("SELECT @@SESSION.sql_mode")
+            .await
+            .map_err(|error| self.failure(error))?;
+        self.command(IMPORT_MODE).await
+    }
+
+    async fn end_import(&mut self) -> Result<()> {
+        let Some(mode) = self.mode_before_import.take() else {
+            return Ok(());
+        };
+        let mode = text_literal(Engine::Mysql, &mode);
+        self.command(&format!("SET SESSION sql_mode = {mode}"))
+            .await
     }
 
     async fn begin_safe_run(&mut self) -> Result<()> {

@@ -141,6 +141,30 @@ pub enum Refusal {
     TransactionEnded,
     #[error("Undo is not possible: {0}")]
     Undo(NoUndo),
+    #[error("Line {line}: {fault}")]
+    CsvLine { line: u64, fault: CsvFault },
+    #[error("Line {line}: {message}")]
+    ImportRow { line: u64, message: String },
+    #[error("The file is not the one that was previewed, choose it again")]
+    CsvChanged,
+    #[error("Choose a file")]
+    NotAFile,
+}
+
+#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
+pub enum CsvFault {
+    #[error("a quoted value is never closed")]
+    UnterminatedQuote,
+    #[error("text follows a closing quote")]
+    TextAfterQuote,
+    #[error("the text is not UTF-8")]
+    NotUtf8,
+    #[error("the row is larger than 16 MiB")]
+    TooLong,
+    #[error("a value holds a NUL character, which PostgreSQL cannot store")]
+    NulCharacter,
+    #[error("{found} values where {expected} are expected")]
+    FieldCount { expected: usize, found: usize },
 }
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]

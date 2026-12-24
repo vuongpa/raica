@@ -623,6 +623,11 @@ impl Workbench {
                 window,
                 cx,
             ),
+            NavigatorEvent::Import {
+                connection,
+                database,
+                table,
+            } => self.import_table((*connection, database.clone()), table.clone(), window, cx),
             NavigatorEvent::Generate {
                 connection,
                 database,
@@ -683,6 +688,27 @@ impl Workbench {
         );
         if let Some(WorkTab::Table(tab)) = self.tabs.get(self.active) {
             tab.update(cx, |tab, cx| tab.export_data(format, window, cx));
+        }
+    }
+
+    fn import_table(
+        &mut self,
+        (connection, database): (ConnectionId, String),
+        table: TableRef,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_table(
+            connection,
+            database,
+            table,
+            TableKind::Table,
+            Some(TableView::Data),
+            window,
+            cx,
+        );
+        if let Some(WorkTab::Table(tab)) = self.tabs.get(self.active) {
+            tab.update(cx, |tab, cx| tab.import_csv(window, cx));
         }
     }
 
