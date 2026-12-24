@@ -5,7 +5,7 @@ use std::{
 
 use gpui::{Context, Window};
 use raica_domain::{
-    Engine, Error, Execution, Outcome, Refusal, Result,
+    Engine, Error, Execution, Failure, Outcome, Refusal, Result,
     sql::{error_in_explained, explain_of, plan_of},
 };
 
@@ -83,13 +83,18 @@ impl SqlTab {
                     cx.background_executor()
                         .spawn(async move {
                             session
-                                .execute(Some(&database), &text, DEFAULT_FETCH as usize)
+                                .execute_reporting(
+                                    Some(&database),
+                                    &text,
+                                    DEFAULT_FETCH as usize,
+                                    false,
+                                )
                                 .await
                         })
                         .await
-                        .and_then(|execution| as_plan(engine, execution))
+                        .and_then(|execution| Ok(as_plan(engine, execution)?))
                 }
-                Err(error) => Err(error),
+                Err(error) => Err(error.into()),
             };
             this.update_in(cx, |tab, window, cx| {
                 tab.running = None;
@@ -113,7 +118,7 @@ impl SqlTab {
         segment: Segment,
         statement: String,
         waited: Duration,
-        result: Result<Execution>,
+        result: std::result::Result<Execution, Failure>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -121,9 +126,21 @@ impl SqlTab {
         let elapsed = result
             .as_ref()
             .map_or(waited, |execution| execution.elapsed);
-        let error = result.as_ref().err().map(Error::to_string);
+        let error = result
+            .as_ref()
+            .err()
+            .map(|failure| failure.error.to_string());
         self.record(statement.clone(), elapsed, error, None, cx);
-        let result = result.map_err(|failure| error_in_explained(failure, engine));
+        let (result, messages) = match result {
+            Ok(mut execution) => {
+                let messages = std::mem::take(&mut execution.messages);
+                (Ok(execution), messages)
+            }
+            Err(failure) => (
+                Err(error_in_explained(failure.error, engine)),
+                failure.messages,
+            ),
+        };
         if let Err(failure) = &result
             && let Some(spot) = spot(&self.content(cx), engine, &segment, failure)
         {
@@ -147,6 +164,7 @@ impl SqlTab {
             pinned: false,
             plan: true,
             execution: result,
+            messages,
             grid,
             filter: None,
             applied: String::new(),

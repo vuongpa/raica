@@ -6,9 +6,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    Cell, Column, CommitMode, ConnectionId, ConnectionProfile, Engine, Error, Execution, Language,
-    PageRequest, Refusal, Result, ResultSet, RowChange, SafeRun, SchemaObject, SessionState,
-    TableKind, TableRef, TableStructure, TableSummary, Transport, UndoId, UndoRecord, Work,
+    Cell, Column, CommitMode, ConnectionId, ConnectionProfile, Engine, Error, Execution, Failure,
+    Language, PageRequest, Refusal, Result, ResultSet, RowChange, SafeRun, SchemaObject,
+    SessionState, TableKind, TableRef, TableStructure, TableSummary, Transport, UndoId, UndoRecord,
+    Work,
 };
 
 #[async_trait]
@@ -43,25 +44,51 @@ pub trait Session: Catalog + TransactionControl {
     fn close_tunnel(&self);
     fn current_schema(&self) -> Option<String>;
     async fn use_schema(&self, schema: &str) -> Result<()>;
+    async fn execute_reporting(
+        &self,
+        database: Option<&str>,
+        statement: &str,
+        max_rows: usize,
+        confirmed: bool,
+    ) -> std::result::Result<Execution, Failure>;
     async fn execute(
         &self,
         database: Option<&str>,
         statement: &str,
         max_rows: usize,
-    ) -> Result<Execution>;
+    ) -> Result<Execution> {
+        self.execute_reporting(database, statement, max_rows, false)
+            .await
+            .map_err(|failure| failure.error)
+    }
     async fn execute_irreversible(
         &self,
         database: Option<&str>,
         statement: &str,
         max_rows: usize,
-    ) -> Result<Execution>;
+    ) -> Result<Execution> {
+        self.execute_reporting(database, statement, max_rows, true)
+            .await
+            .map_err(|failure| failure.error)
+    }
+    async fn safe_run_reporting(
+        &self,
+        database: Option<&str>,
+        work: Work,
+        max_rows: usize,
+        hold: Duration,
+    ) -> std::result::Result<Arc<dyn SafeRun>, Failure>;
     async fn safe_run(
         &self,
         database: Option<&str>,
         work: Work,
         max_rows: usize,
         hold: Duration,
-    ) -> Result<Arc<dyn SafeRun>>;
+    ) -> Result<Arc<dyn SafeRun>> {
+        self.safe_run_reporting(database, work, max_rows, hold)
+            .await
+            .map_err(|failure| failure.error)
+    }
     async fn stream(
         &self,
         database: Option<&str>,

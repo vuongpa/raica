@@ -11,6 +11,7 @@ mod keymap;
 mod navigator;
 mod safe_run;
 mod safety;
+mod server_messages;
 mod services;
 mod sql;
 mod startup;

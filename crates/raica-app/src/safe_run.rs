@@ -11,7 +11,8 @@ use gpui::{
 };
 use raica_domain::{
     Capture, ConnectionId, Engine, Error, Outcome, Refusal, Result, Reversibility, RunReport,
-    SafeRun, Skipped, UNDO_DAYS, UndoId, UndoRecord, UndoStore, Verdict, sql::hazards,
+    SafeRun, ServerMessages, Skipped, UNDO_DAYS, UndoId, UndoRecord, UndoStore, Verdict,
+    sql::hazards,
 };
 use raica_ui::{
     Button, Dialog, Toast, WindowExt as _,
@@ -22,6 +23,7 @@ use crate::{
     connections::Target,
     dialogs::{preview, target_line},
     i18n::{Message, Strings, tr},
+    server_messages::server_messages,
 };
 
 const REDRAW: Duration = Duration::from_millis(500);
@@ -220,6 +222,10 @@ fn body(pending: &Pending, cx: &App) -> impl IntoElement + use<> {
         _ => &pending.statements,
     };
     let seconds = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+    let mut said = ServerMessages::default();
+    for execution in &report.executions {
+        said.append(execution.messages.clone());
+    }
     div()
         .flex()
         .flex_col()
@@ -229,6 +235,7 @@ fn body(pending: &Pending, cx: &App) -> impl IntoElement + use<> {
         .children((!dangers.is_empty()).then(|| lines(dangers, Some(Tone::Danger))))
         .child(lines(counts(report, strings), None))
         .children((!uncounted.is_empty()).then(|| lines(uncounted, Some(Tone::Warning))))
+        .children((!said.is_empty()).then(|| server_messages(&said, cx)))
         .children(reversal(pending, cx))
         .children(waiting.map(|waiting| lines(waiting, Some(Tone::Danger))))
         .child(lines(

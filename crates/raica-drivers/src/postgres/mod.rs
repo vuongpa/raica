@@ -5,10 +5,11 @@ mod undo;
 
 use std::{
     collections::HashMap,
+    future::poll_fn,
     net::{IpAddr, Ipv4Addr},
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -17,11 +18,15 @@ use std::{
 use async_trait::async_trait;
 use raica_domain::{
     ConnectionProfile, Driver, Engine, Error, Impact, NoUndo, Outcome, Refusal, Result, Reversed,
-    RowEffect, RowSink, SchemaObject, Session, SslMode, TableRef, TableStructure, TableSummary,
-    Transport, Uncounted, UndoColumn, UndoTable,
+    RowEffect, RowSink, SchemaObject, ServerMessage, ServerMessages, Session, Severity, SslMode,
+    TableRef, TableStructure, TableSummary, Transport, Uncounted, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, qualified_name, quote_identifier, risk_of, statements},
 };
-use tokio_postgres::{CancelToken, Client, Config, config, error::SqlState};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio_postgres::{
+    AsyncMessage, CancelToken, Client, Config, Connection, config,
+    error::{DbError, Severity as Level, SqlState},
+};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::{
@@ -151,7 +156,8 @@ impl Connector for PostgresConnector {
         let (client, connection) = config.connect(tls.clone()).await.map_err(|failed| {
             tls::rejection(&failed, &self.host).unwrap_or_else(|| error::connection(failed))
         })?;
-        tokio::spawn(connection);
+        let heard = Arc::new(Mutex::new(ServerMessages::default()));
+        tokio::spawn(listen(connection, heard.clone()));
         client
             .batch_execute("SET standard_conforming_strings = on")
             .await
@@ -165,12 +171,49 @@ impl Connector for PostgresConnector {
             read_only: false,
             show_all_databases: self.show_all_databases,
             counted_before: HashMap::new(),
+            heard,
         });
         Ok(Opened {
             link,
             interrupter,
             transport: self.transport(handshake.load(Ordering::SeqCst)),
         })
+    }
+}
+
+fn server_message(notice: &DbError) -> ServerMessage {
+    let severity = match notice.parsed_severity() {
+        Some(Level::Warning) => Severity::Warning,
+        Some(Level::Error | Level::Fatal | Level::Panic) => Severity::Error,
+        Some(Level::Info | Level::Log | Level::Debug) => Severity::Info,
+        Some(Level::Notice) | None => Severity::Notice,
+    };
+    let mut text = notice.message().to_string();
+    for (label, more) in [("DETAIL", notice.detail()), ("HINT", notice.hint())] {
+        if let Some(more) = more {
+            text.push_str(&format!("\n{label}: {more}"));
+        }
+    }
+    let code = notice.code().code();
+    ServerMessage {
+        severity,
+        code: if code == "00000" { "" } else { code }.to_string(),
+        text,
+    }
+}
+
+async fn listen<S, T>(mut connection: Connection<S, T>, heard: Arc<Mutex<ServerMessages>>)
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    T: AsyncRead + AsyncWrite + Unpin,
+{
+    while let Some(Ok(message)) = poll_fn(|context| connection.poll_message(context)).await {
+        if let AsyncMessage::Notice(notice) = message {
+            heard
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(server_message(&notice));
+        }
     }
 }
 
@@ -191,6 +234,7 @@ struct PostgresLink {
     read_only: bool,
     show_all_databases: bool,
     counted_before: HashMap<i64, [i64; 3]>,
+    heard: Arc<Mutex<ServerMessages>>,
 }
 
 fn leading_keyword(statement: &str) -> String {
@@ -421,12 +465,18 @@ impl Link for PostgresLink {
                 columns = rows::Described::of(&prepared);
             }
             if selects && risk_of(single, Engine::Postgres) == Risk::Read {
+                self.take_messages();
                 return self.through_cursor(single, columns, max_rows).await;
             }
         }
+        self.take_messages();
         rows::read(&self.client, statement, columns, max_rows)
             .await
             .map_err(|error| self.failure_in(error, statement, 0))
+    }
+
+    fn take_messages(&mut self) -> ServerMessages {
+        std::mem::take(&mut self.heard.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     async fn run(&mut self, statement: &str) -> Result<u64> {

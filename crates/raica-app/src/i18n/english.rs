@@ -510,6 +510,13 @@ impl Strings for English {
         )
     }
 
+    fn more_messages(&self, count: u64) -> String {
+        format!(
+            "… and {} not kept",
+            self.counted(count, "more message", "more messages")
+        )
+    }
+
     fn destructive_title(&self) -> &'static str {
         "Destructive statement"
     }

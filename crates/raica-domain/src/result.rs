@@ -1,5 +1,51 @@
 use std::{sync::Arc, time::Duration};
 
+use crate::Error;
+
+pub const KEPT_MESSAGES: usize = 200;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    Info,
+    Notice,
+    Warning,
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerMessage {
+    pub severity: Severity,
+    pub code: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerMessages {
+    pub kept: Vec<ServerMessage>,
+    pub dropped: u64,
+}
+
+impl ServerMessages {
+    pub fn push(&mut self, message: ServerMessage) {
+        if self.kept.len() < KEPT_MESSAGES {
+            self.kept.push(message);
+        } else {
+            self.dropped += 1;
+        }
+    }
+
+    pub fn append(&mut self, later: ServerMessages) {
+        for message in later.kept {
+            self.push(message);
+        }
+        self.dropped += later.dropped;
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.kept.is_empty() && self.dropped == 0
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cell {
     Null,
@@ -56,4 +102,20 @@ pub struct Execution {
     pub outcome: Outcome,
     pub elapsed: Duration,
     pub switched: Option<String>,
+    pub messages: ServerMessages,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub error: Error,
+    pub messages: ServerMessages,
+}
+
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        Self {
+            error,
+            messages: ServerMessages::default(),
+        }
+    }
 }

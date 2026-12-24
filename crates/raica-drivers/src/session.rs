@@ -5,9 +5,10 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    Catalog, CommitMode, ConnectionProfile, Engine, Error, Execution, Outcome, PageRequest,
-    Refusal, Result, ResultSet, RowChange, RowSink, SafeRun, SchemaObject, Session, SessionState,
-    TableRef, TableStructure, TableSummary, TransactionControl, TransactionState, Transport, Work,
+    Catalog, CommitMode, ConnectionProfile, Engine, Error, Execution, Failure, Outcome,
+    PageRequest, Refusal, Result, ResultSet, RowChange, RowSink, SafeRun, SchemaObject,
+    ServerMessages, Session, SessionState, TableRef, TableStructure, TableSummary,
+    TransactionControl, TransactionState, Transport, Work,
     sql::{
         Effect, Risk, Safety, can_rerun, count_query, first_word, page_query, risk_of, safety_of,
         statements, write_targets,
@@ -62,11 +63,11 @@ impl ManagedSession {
         statement: &str,
         max_rows: usize,
         confirmed: bool,
-    ) -> Result<Execution> {
+    ) -> std::result::Result<Execution, Failure> {
         let (core, ticket) = self.begin();
         let statement = statement.to_string();
         let database = self.database_for(database);
-        on_runtime(async move {
+        let (done, messages) = on_runtime(async move {
             let parts = parts(&statement, core.engine);
             let reads = risk_of(&statement, core.engine) == Risk::Read;
             let mut lease = core.lease(ticket).await?;
@@ -89,15 +90,18 @@ impl ManagedSession {
                 || state.transaction != TransactionState::Idle
                 || parts.iter().any(|part| part.effect == Effect::Begin);
             let started = Instant::now();
+            let mut heard = ServerMessages::default();
             let result = if tracked {
-                lease.query_each(&parts, max_rows).await
+                lease.query_each(&parts, max_rows, &mut heard).await
             } else {
                 let writes = parts
                     .iter()
                     .filter(|part| part.effect == Effect::Write)
                     .count();
                 let writes = u32::try_from(writes).unwrap_or(u32::MAX);
-                lease.query_script(&statement, writes, max_rows).await
+                lease
+                    .query_script(&statement, writes, max_rows, &mut heard)
+                    .await
             };
             let elapsed = started.elapsed();
             let mut switched = None;
@@ -109,17 +113,22 @@ impl ManagedSession {
             }
             let cancellable = reads && parts.iter().all(|part| part.effect == Effect::Read);
             let outcome = if cancellable {
-                lease.settle_read(result)?
+                lease.settle_read(result)
             } else {
-                lease.settle(result)?
+                lease.settle(result)
             };
-            Ok(Execution {
+            Ok((outcome.map(|outcome| (outcome, elapsed, switched)), heard))
+        })
+        .await?;
+        match done {
+            Ok((outcome, elapsed, switched)) => Ok(Execution {
                 outcome,
                 elapsed,
                 switched,
-            })
-        })
-        .await
+                messages,
+            }),
+            Err(error) => Err(Failure { error, messages }),
+        }
     }
 
     async fn pour(
@@ -467,33 +476,24 @@ impl Session for ManagedSession {
         .await
     }
 
-    async fn execute(
+    async fn execute_reporting(
         &self,
         database: Option<&str>,
         statement: &str,
         max_rows: usize,
-    ) -> Result<Execution> {
-        self.run_statement(database, statement, max_rows, false)
+        confirmed: bool,
+    ) -> std::result::Result<Execution, Failure> {
+        self.run_statement(database, statement, max_rows, confirmed)
             .await
     }
 
-    async fn execute_irreversible(
-        &self,
-        database: Option<&str>,
-        statement: &str,
-        max_rows: usize,
-    ) -> Result<Execution> {
-        self.run_statement(database, statement, max_rows, true)
-            .await
-    }
-
-    async fn safe_run(
+    async fn safe_run_reporting(
         &self,
         database: Option<&str>,
         work: Work,
         max_rows: usize,
         hold: Duration,
-    ) -> Result<Arc<dyn SafeRun>> {
+    ) -> std::result::Result<Arc<dyn SafeRun>, Failure> {
         let (core, ticket) = self.begin();
         let request = Request {
             plan: Plan::new(core.engine, work)?,

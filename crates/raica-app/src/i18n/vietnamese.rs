@@ -668,6 +668,10 @@ impl Strings for Vietnamese {
         format!("… và {} nữa", self.counted(count, "câu"))
     }
 
+    fn more_messages(&self, count: u64) -> String {
+        format!("… và {} thông báo nữa không được giữ", self.number(count))
+    }
+
     fn destructive_title(&self) -> &'static str {
         "Câu lệnh phá huỷ dữ liệu"
     }

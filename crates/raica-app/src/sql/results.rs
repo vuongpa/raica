@@ -1,5 +1,5 @@
 use gpui::{Entity, SharedString, Subscription};
-use raica_domain::{ConnectionId, Execution, Result, Sort, sql::hazards};
+use raica_domain::{ConnectionId, Execution, Result, ServerMessages, Sort, sql::hazards};
 use raica_ui::InputState;
 
 use crate::{connections::Catalog, grid::DataGrid, sql::suggest};
@@ -13,6 +13,7 @@ pub struct ResultTab {
     pub pinned: bool,
     pub plan: bool,
     pub execution: Result<Execution>,
+    pub messages: ServerMessages,
     pub grid: Option<Entity<DataGrid>>,
     pub filter: Option<Entity<InputState>>,
     pub applied: String,

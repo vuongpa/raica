@@ -13,8 +13,9 @@ use gpui::{
     Styled as _, Subscription, Task, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 use raica_domain::{
-    CommitMode, ConnectionId, Engine, Error, Execution, Outcome, Refusal, Result, SAFE_RUN_HOLD,
-    ScriptFile, ScriptId, ScriptInfo, Session, Sort, TableSummary, Totals, UndoId, Verdict, Work,
+    CommitMode, ConnectionId, Engine, Error, Execution, Failure, Outcome, Refusal, Result,
+    SAFE_RUN_HOLD, ScriptFile, ScriptId, ScriptInfo, ServerMessages, Session, Sort, TableSummary,
+    Totals, UndoId, Verdict, Work,
     sql::{
         Risk, Route, Safety, can_filter, can_rerun, narrow_filter, repeated_column, result_query,
         risk_of, route, safety_of, script_statements, value_filter,
@@ -39,6 +40,7 @@ use crate::{
     i18n::{self, Message, tr},
     keymap, safe_run,
     safety::{self, How, Warning},
+    server_messages::server_messages,
     sql::{
         completion::SqlCompletion,
         highlighter,
@@ -131,7 +133,7 @@ async fn rehearse(
         .background_executor()
         .spawn(async move {
             session
-                .safe_run(
+                .safe_run_reporting(
                     Some(&database),
                     Work::Script(script),
                     DEFAULT_FETCH as usize,
@@ -150,7 +152,10 @@ async fn rehearse(
             })
             .ok();
         }
-        Err(Error::Refused(Refusal::NotTransactional(table))) if writes(&segments, engine) == 1 => {
+        Err(Failure {
+            error: Error::Refused(Refusal::NotTransactional(table)),
+            ..
+        }) if writes(&segments, engine) == 1 => {
             this.update_in(cx, |tab, window, cx| {
                 if let Some(mut warning) =
                     safety::review(target.environment, engine, &segments, How::Irreversible)
@@ -169,10 +174,10 @@ async fn rehearse(
             })
             .ok();
         }
-        Err(error) => {
+        Err(failure) => {
             this.update_in(cx, |tab, window, cx| {
                 if let Some(script) = joined(&segments) {
-                    tab.finish(script, slot, started.elapsed(), Err(error), window, cx);
+                    tab.finish(script, slot, started.elapsed(), Err(failure), window, cx);
                 }
             })
             .ok();
@@ -573,7 +578,8 @@ impl SqlTab {
                 Err(error) => {
                     this.update_in(cx, |tab, window, cx| {
                         if let Some(segment) = segments.into_iter().next() {
-                            tab.finish(segment, slot, Duration::ZERO, Err(error), window, cx);
+                            let failure = Err(error.into());
+                            tab.finish(segment, slot, Duration::ZERO, failure, window, cx);
                         }
                         tab.running = None;
                         cx.notify();
@@ -611,16 +617,10 @@ impl SqlTab {
                     .background_executor()
                     .spawn(async move {
                         let limit = DEFAULT_FETCH as usize;
-                        match how {
-                            How::Irreversible => {
-                                worker
-                                    .execute_irreversible(Some(&database), &text, limit)
-                                    .await
-                            }
-                            How::Direct | How::SafeRun => {
-                                worker.execute(Some(&database), &text, limit).await
-                            }
-                        }
+                        let confirmed = how == How::Irreversible;
+                        worker
+                            .execute_reporting(Some(&database), &text, limit, confirmed)
+                            .await
                     })
                     .await;
                 let failed = result.is_err();
@@ -798,7 +798,7 @@ impl SqlTab {
         segment: Segment,
         slot: Option<u64>,
         waited: Duration,
-        result: Result<Execution>,
+        result: std::result::Result<Execution, Failure>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -810,14 +810,17 @@ impl SqlTab {
         &mut self,
         segment: &Segment,
         waited: Duration,
-        result: &Result<Execution>,
+        result: &std::result::Result<Execution, Failure>,
         undo: Option<UndoId>,
         cx: &mut Context<Self>,
     ) {
         let elapsed = result
             .as_ref()
             .map_or(waited, |execution| execution.elapsed);
-        let error = result.as_ref().err().map(Error::to_string);
+        let error = result
+            .as_ref()
+            .err()
+            .map(|failure| failure.error.to_string());
         self.record(segment.text.clone(), elapsed, error, undo, cx);
     }
 
@@ -825,10 +828,17 @@ impl SqlTab {
         &mut self,
         segment: Segment,
         slot: Option<u64>,
-        result: Result<Execution>,
+        result: std::result::Result<Execution, Failure>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let (result, messages) = match result {
+            Ok(mut execution) => {
+                let messages = std::mem::take(&mut execution.messages);
+                (Ok(execution), messages)
+            }
+            Err(failure) => (Err(failure.error), failure.messages),
+        };
         let engine = self.engine(cx);
         let key = self.key(cx);
         if result.is_ok()
@@ -882,6 +892,7 @@ impl SqlTab {
             pinned: false,
             plan: false,
             execution: result,
+            messages,
             grid,
             filter,
             applied: String::new(),
@@ -937,7 +948,11 @@ impl SqlTab {
             }
             Err(error) => {
                 if let Some(script) = joined(&segments) {
-                    let result = Err(error);
+                    let mut messages = ServerMessages::default();
+                    for execution in executions {
+                        messages.append(execution.messages);
+                    }
+                    let result = Err(Failure { error, messages });
                     self.log(&script, Duration::ZERO, &result, undo, cx);
                     self.present(script, slot, result, window, cx);
                 }
@@ -1018,7 +1033,7 @@ impl SqlTab {
         let database = self.database.clone();
         let task = cx.spawn(async move |this, cx| {
             let result = async {
-                let session = session.await?;
+                let session = session.await.map_err(Failure::from)?;
                 this.update(cx, |tab, _| {
                     if let Some(running) = &mut tab.running {
                         running.session = Some(session.clone());
@@ -1026,12 +1041,16 @@ impl SqlTab {
                 })
                 .ok();
                 cx.background_executor()
-                    .spawn(async move { session.execute(Some(&database), &query, limit).await })
+                    .spawn(async move {
+                        session
+                            .execute_reporting(Some(&database), &query, limit, false)
+                            .await
+                    })
                     .await
             }
             .await;
             let result = match planned {
-                true => result.and_then(|execution| explain::as_plan(engine, execution)),
+                true => result.and_then(|execution| Ok(explain::as_plan(engine, execution)?)),
                 false => result,
             };
             this.update(cx, |tab, cx| {
@@ -1058,7 +1077,7 @@ impl SqlTab {
         limit: usize,
         filter: String,
         sort: Vec<Sort>,
-        result: Result<Execution>,
+        result: std::result::Result<Execution, Failure>,
         cx: &mut Context<Self>,
     ) {
         let Some(tab) = self
@@ -1073,7 +1092,9 @@ impl SqlTab {
                 outcome: Outcome::Rows(rows),
                 elapsed,
                 switched,
+                messages,
             }) => {
+                tab.messages = messages;
                 let mut shown = Shown::locked(rows.clone(), Lock::QueryResult);
                 shown.sort = sort.clone();
                 grid.update(cx, |grid, cx| grid.refresh(shown, cx));
@@ -1084,10 +1105,14 @@ impl SqlTab {
                     outcome: Outcome::Rows(rows),
                     elapsed,
                     switched,
+                    messages: ServerMessages::default(),
                 });
             }
             Ok(_) => {}
-            Err(error) => self.notice = Some(Message::error(error)),
+            Err(failure) => {
+                tab.messages = failure.messages;
+                self.notice = Some(Message::error(failure.error));
+            }
         }
     }
 
@@ -1522,6 +1547,18 @@ impl Render for SqlTab {
             .children((!self.results.is_empty()).then(|| self.result_strip(cx)))
             .children(self.filter_bar(cx))
             .child(div().flex_1().min_h_0().child(self.result_body(cx)))
+            .children(
+                self.results
+                    .get(self.shown)
+                    .filter(|result| !result.messages.is_empty())
+                    .map(|result| {
+                        div()
+                            .flex_none()
+                            .border_t_1()
+                            .border_color(Theme::of(cx).palette.strong_border)
+                            .child(server_messages(&result.messages, cx))
+                    }),
+            )
             .child(self.footer(cx));
         let editor = div()
             .flex()

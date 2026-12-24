@@ -6,8 +6,8 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    Capture, Engine, Error, Execution, NoUndo, Outcome, Refusal, Result, Reversibility, RunReport,
-    SafeRun, TableRef, TransactionState, Verdict, Work,
+    Capture, Engine, Error, Execution, Failure, NoUndo, Outcome, Refusal, Result, Reversibility,
+    RunReport, SafeRun, ServerMessages, TableRef, TransactionState, Verdict, Work,
     sql::{Effect, Safety, safety_of, write_targets},
 };
 use tokio::{
@@ -87,13 +87,17 @@ pub(crate) struct Request {
 }
 
 struct Opening {
-    report: oneshot::Sender<Result<RunReport>>,
+    report: oneshot::Sender<std::result::Result<RunReport, Failure>>,
     decision: oneshot::Receiver<bool>,
     waiting: watch::Sender<Vec<String>>,
     verdict: oneshot::Sender<Result<Verdict>>,
 }
 
-pub(crate) async fn start(core: Arc<Core>, ticket: u64, request: Request) -> Result<Held> {
+pub(crate) async fn start(
+    core: Arc<Core>,
+    ticket: u64,
+    request: Request,
+) -> std::result::Result<Held, Failure> {
     let (report, reported) = oneshot::channel();
     let (decide, decision) = oneshot::channel();
     let (waiting, blocked) = watch::channel(Vec::new());
@@ -122,14 +126,19 @@ async fn drive(core: Arc<Core>, ticket: u64, request: Request, opening: Opening)
     let mut lease = match core.lease(ticket).await {
         Ok(lease) => lease,
         Err(error) => {
-            let _ = opening.report.send(Err(error));
+            let _ = opening.report.send(Err(error.into()));
             return;
         }
     };
-    let (report, backend) = match rehearse(&mut lease, &request).await {
+    let mut heard = ServerMessages::default();
+    let (report, backend) = match rehearse(&mut lease, &request, &mut heard).await {
         Ok(rehearsed) => rehearsed,
         Err(error) => {
-            let _ = opening.report.send(lease.settle(Err(error)));
+            let failed = lease.settle(Err(error)).map_err(|error| Failure {
+                error,
+                messages: heard,
+            });
+            let _ = opening.report.send(failed);
             return;
         }
     };
@@ -151,7 +160,11 @@ async fn drive(core: Arc<Core>, ticket: u64, request: Request, opening: Opening)
     let _ = opening.verdict.send(settled);
 }
 
-async fn rehearse(lease: &mut Lease<'_>, request: &Request) -> Result<(RunReport, Option<u64>)> {
+async fn rehearse(
+    lease: &mut Lease<'_>,
+    request: &Request,
+    heard: &mut ServerMessages,
+) -> Result<(RunReport, Option<u64>)> {
     let core = lease.core();
     if let Some(refusal) = core.ledger.refusal() {
         return Err(refusal);
@@ -179,7 +192,7 @@ async fn rehearse(lease: &mut Lease<'_>, request: &Request) -> Result<(RunReport
         abandon(lease).await;
         return Err(error);
     }
-    match attempt(lease, request).await {
+    match attempt(lease, request, heard).await {
         Ok(report) => Ok((report, backend)),
         Err(error) => {
             abandon(lease).await;
@@ -188,7 +201,11 @@ async fn rehearse(lease: &mut Lease<'_>, request: &Request) -> Result<(RunReport
     }
 }
 
-async fn attempt(lease: &mut Lease<'_>, request: &Request) -> Result<RunReport> {
+async fn attempt(
+    lease: &mut Lease<'_>,
+    request: &Request,
+    heard: &mut ServerMessages,
+) -> Result<RunReport> {
     let engine = lease.core().engine;
     let mut executions = Vec::new();
     let mut ran = Vec::new();
@@ -200,8 +217,9 @@ async fn attempt(lease: &mut Lease<'_>, request: &Request) -> Result<RunReport> 
             for script in scripts {
                 let started = Instant::now();
                 let mut outcome = Outcome::Affected(0);
+                *heard = ServerMessages::default();
                 for part in script {
-                    let next = run_part(lease, part, request.max_rows).await?;
+                    let next = run_part(lease, part, request.max_rows, heard).await?;
                     if part.effect != Effect::Read {
                         ran.push(Ran {
                             statement: part.text.clone(),
@@ -216,6 +234,7 @@ async fn attempt(lease: &mut Lease<'_>, request: &Request) -> Result<RunReport> 
                     outcome,
                     elapsed: started.elapsed(),
                     switched: None,
+                    messages: std::mem::take(heard),
                 });
             }
         }
@@ -228,6 +247,7 @@ async fn attempt(lease: &mut Lease<'_>, request: &Request) -> Result<RunReport> 
                 outcome: Outcome::Affected(total(&ran)),
                 elapsed: started.elapsed(),
                 switched: None,
+                messages: ServerMessages::default(),
             });
         }
         Plan::Undo(capture) => {
@@ -240,6 +260,7 @@ async fn attempt(lease: &mut Lease<'_>, request: &Request) -> Result<RunReport> 
                 outcome: Outcome::Affected(total(&ran)),
                 elapsed: started.elapsed(),
                 switched: None,
+                messages: ServerMessages::default(),
             });
             restoration = Some(restored);
         }
@@ -279,11 +300,18 @@ async fn still_inside(lease: &mut Lease<'_>) -> Result<()> {
     }
 }
 
-async fn run_part(lease: &mut Lease<'_>, part: &Part, max_rows: usize) -> Result<Outcome> {
+async fn run_part(
+    lease: &mut Lease<'_>,
+    part: &Part,
+    max_rows: usize,
+    heard: &mut ServerMessages,
+) -> Result<Outcome> {
     if lease.running().is_cancelled() {
         return Err(Error::Cancelled);
     }
-    let outcome = lease.link()?.query(&part.text, max_rows).await?;
+    let outcome = lease.link()?.query(&part.text, max_rows).await;
+    heard.append(lease.link()?.take_messages());
+    let outcome = outcome?;
     still_inside(lease).await?;
     Ok(outcome)
 }
