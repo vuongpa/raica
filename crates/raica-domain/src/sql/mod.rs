@@ -1,4 +1,5 @@
 mod assistant;
+mod calls;
 mod dialect;
 mod effect;
 mod explain;

@@ -1,4 +1,5 @@
 use super::{
+    calls::calls_any,
     effect::{Effect, read_as},
     hazard::Reader,
     lex::{Kind, readings, tokens},
@@ -90,12 +91,14 @@ fn safety_as(statement: &str, engine: Engine) -> Safety {
     match read_as(statement, engine) {
         Effect::Begin | Effect::Commit | Effect::Chain => Safety::Control,
         Effect::Read | Effect::Rollback => Safety::Read,
-        Effect::Write | Effect::ImplicitCommit if reversible(&words, engine) => Safety::Reversible,
+        Effect::Write | Effect::ImplicitCommit if reversible(statement, &words, engine) => {
+            Safety::Reversible
+        }
         Effect::Write | Effect::ImplicitCommit => Safety::Irreversible,
     }
 }
 
-fn reversible(words: &[String], engine: Engine) -> bool {
+fn reversible(statement: &str, words: &[String], engine: Engine) -> bool {
     let word = |index: usize| words.get(index).map(String::as_str).unwrap_or_default();
     let has = |wanted: &str| words.iter().any(|word| word == wanted);
     let head = word(0);
@@ -114,9 +117,7 @@ fn reversible(words: &[String], engine: Engine) -> bool {
                 && !["INSERT", "UPDATE", "DELETE", "INTO"]
                     .iter()
                     .any(|write| has(write))
-                && POSTGRES_LASTING_FUNCTIONS
-                    .iter()
-                    .any(|function| has(function));
+                && calls_any(statement, engine, &POSTGRES_LASTING_FUNCTIONS);
             !(POSTGRES_OUTSIDE_TRANSACTIONS.contains(&head)
                 || server_wide
                 || lasting_call
@@ -252,6 +253,28 @@ mod tests {
         for statement in statements {
             assert_eq!(safety_of(statement, engine), safety, "{statement}");
         }
+    }
+
+    #[test]
+    fn a_lasting_function_is_seen_however_its_name_is_written() {
+        check(
+            Engine::Postgres,
+            Safety::Irreversible,
+            &[
+                r#"select "nextval"('s')"#,
+                r#"select pg_catalog."setval"('s', 1)"#,
+                r#"select "pg_terminate_backend"(1)"#,
+                r#"select U&"n\0065xtval"('s')"#,
+            ],
+        );
+        check(
+            Engine::Postgres,
+            Safety::Reversible,
+            &[
+                r#"select "set_config"('a', 'b', false)"#,
+                r#"select "lo_unlink"(1)"#,
+            ],
+        );
     }
 
     #[test]

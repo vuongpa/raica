@@ -1,6 +1,7 @@
 use thiserror::Error;
 
 use super::{
+    calls::{called_names, escaped_names},
     lex::{Kind, readings, tokens},
     risk::{Risk, risk_of},
 };
@@ -173,12 +174,6 @@ fn outside_reach(engine: Engine) -> Reach {
     }
 }
 
-fn bare_name(written: &str) -> String {
-    written
-        .trim_matches(['"', '\'', '`', '[', ']'])
-        .to_ascii_uppercase()
-}
-
 pub fn reaching_call(statement: &str, engine: Engine) -> Option<String> {
     let reach = outside_reach(engine);
     readings(statement, engine).iter().find_map(|reading| {
@@ -186,14 +181,8 @@ pub fn reaching_call(statement: &str, engine: Engine) -> Option<String> {
             .into_iter()
             .map(|token| (token.kind, &reading[token.range]))
             .collect();
-        let escaped = written.windows(3).find(|three| {
-            engine == Engine::Postgres
-                && three[0].1.eq_ignore_ascii_case("U")
-                && three[1].0 == Kind::Symbol('&')
-                && three[2].1.starts_with('"')
-        });
-        if let Some(three) = escaped {
-            return Some(format!("U&{}", three[2].1));
+        if let Some(escaped) = escaped_names(reading, engine).first() {
+            return Some(format!("U&{}", escaped.written));
         }
         let sequence = written.windows(3).any(|three| {
             three[0].1.eq_ignore_ascii_case("NEXT")
@@ -213,14 +202,13 @@ pub fn reaching_call(statement: &str, engine: Engine) -> Option<String> {
         if let Some((_, word)) = file {
             return Some(format!("INTO {}", word.to_ascii_uppercase()));
         }
-        written.windows(2).find_map(|pair| {
-            let called =
-                matches!(pair[0].0, Kind::Word | Kind::Quoted) && pair[1].0 == Kind::Symbol('(');
-            let name = bare_name(pair[0].1);
-            let listed = reach.names.contains(&name.as_str())
-                || reach.prefixes.iter().any(|prefix| name.starts_with(prefix));
-            (called && listed).then(|| name.to_ascii_lowercase())
-        })
+        called_names(reading, engine)
+            .into_iter()
+            .find(|name| {
+                reach.names.contains(&name.as_str())
+                    || reach.prefixes.iter().any(|prefix| name.starts_with(prefix))
+            })
+            .map(|name| name.to_ascii_lowercase())
     })
 }
 

@@ -251,6 +251,8 @@ fn enforces_read_only() {
             "begin read write",
             "reset all",
             "select set_config('default_transaction_read_only', 'off', false)",
+            r#"select "set_config"('default_transaction_read_only', 'off', false)"#,
+            r#"select pg_catalog."set_config"('default_transaction_read_only', 'off', false)"#,
             &drop,
             &function,
         ],
