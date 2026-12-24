@@ -173,14 +173,15 @@ impl Render for ProTab {
                 div()
                     .flex()
                     .flex_none()
+                    .flex_wrap()
                     .items_center()
-                    .gap(size::GAP)
-                    .h(size::SUB_BAR)
+                    .gap_x(size::GAP)
+                    .min_h(size::sub_bar(cx))
                     .px(size::PADDING)
                     .border_b_1()
                     .border_color(theme.palette.strong_border)
                     .child(Badge::new("Pro").tone(Tone::Accent).solid())
-                    .child(div().min_w_0().truncate().child(strings.banner()))
+                    .child(div().min_w_0().child(strings.banner()))
                     .child(
                         Button::new("pro-about")
                             .ghost()
@@ -242,7 +243,7 @@ fn message(text: impl Into<SharedString>, cx: &App) -> gpui::Div {
         .justify_center()
         .p(size::PANEL_PADDING)
         .text_color(Theme::of(cx).palette.hint)
-        .child(text.into())
+        .child(div().min_w_0().text_center().child(text.into()))
 }
 
 fn failure(error: &raica_domain::Error, cx: &App) -> gpui::Div {

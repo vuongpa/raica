@@ -17,7 +17,7 @@ use raica_domain::{
 use raica_ui::{
     Breadcrumb, Button, IconName, InputEvent, InputState, MenuItem, Segmented, Separator, Spinner,
     TextField, Toast, Toolbar, WindowExt as _,
-    theme::{Surface, Theme, Tone, size},
+    theme::{self, Surface, Theme, Tone, size},
 };
 
 use crate::{
@@ -34,7 +34,9 @@ use crate::{
     },
 };
 
-pub const DEFAULT_FETCH: u64 = 200;
+pub fn rows_per_load(cx: &App) -> usize {
+    theme::settings(cx).grid.rows_per_load as usize
+}
 const FETCH_ALL_LIMIT: u64 = 100_000;
 const PROGRESS: Duration = Duration::from_millis(200);
 
@@ -102,6 +104,7 @@ pub struct TableTab {
     elapsed_ms: u64,
     total: Option<u64>,
     fetch_size: Entity<InputState>,
+    default_fetch: usize,
     error: Option<Message>,
     notice: Option<Message>,
     messages: ServerMessages,
@@ -164,8 +167,9 @@ impl TableTab {
                 .placeholder(tr(cx).where_placeholder())
                 .default_value(filter)
         });
+        let default_fetch = rows_per_load(cx);
         let fetch_size =
-            cx.new(|cx| InputState::new(window, cx).default_value(DEFAULT_FETCH.to_string()));
+            cx.new(|cx| InputState::new(window, cx).default_value(default_fetch.to_string()));
         let grid = cx.new(|cx| DataGrid::new(window, cx));
         grid.update(cx, |grid, _| grid.narrowing = Narrowing::Table);
         let properties = cx.new(|cx| Properties::new(window, cx));
@@ -180,6 +184,7 @@ impl TableTab {
                 });
             }),
             cx.observe(&hub, |tab, _, cx| tab.follow_read_only(cx)),
+            cx.observe_global_in::<Theme>(window, Self::follow_rows_per_load),
             cx.subscribe_in(&filter, window, |tab, _, event, window, cx| {
                 let cleared = matches!(event, InputEvent::Change)
                     && tab.applied_filter.is_some()
@@ -216,6 +221,7 @@ impl TableTab {
             elapsed_ms: 0,
             total: None,
             fetch_size,
+            default_fetch,
             error: None,
             notice: None,
             messages: ServerMessages::default(),
@@ -503,6 +509,16 @@ impl TableTab {
         }
     }
 
+    fn follow_rows_per_load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = rows_per_load(cx);
+        if chosen != self.default_fetch {
+            self.default_fetch = chosen;
+            self.fetch_size.update(cx, |input, cx| {
+                input.set_value(chosen.to_string(), window, cx)
+            });
+        }
+    }
+
     fn fetch_limit(&self, cx: &App) -> u64 {
         self.fetch_size
             .read(cx)
@@ -511,7 +527,7 @@ impl TableTab {
             .parse::<u64>()
             .ok()
             .filter(|size| *size > 0)
-            .map_or(DEFAULT_FETCH, |size| size.min(FETCH_ALL_LIMIT))
+            .map_or(self.default_fetch as u64, |size| size.min(FETCH_ALL_LIMIT))
     }
 
     fn load(&mut self, reload: Reload, window: &mut Window, cx: &mut Context<Self>) {
@@ -1856,7 +1872,7 @@ impl TableTab {
                     }),
             )
             .child(
-                div().flex_none().w(size::GUTTER * 1.6).child(
+                div().flex_none().w(size::gutter(cx) * 1.6).child(
                     TextField::new(&self.fetch_size)
                         .surface(Surface::Footer)
                         .compact()
@@ -1924,7 +1940,7 @@ fn recall(owner: &WeakEntity<TableTab>, filter: String) -> MenuItem {
 
 impl Render for TableTab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let compact = window.viewport_size().width < size::COMPACT_WINDOW;
+        let compact = window.viewport_size().width < size::compact_window(cx);
         let theme = Theme::of(cx).clone();
         let strings = tr(cx);
         let messages = [

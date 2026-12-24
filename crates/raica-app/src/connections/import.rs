@@ -145,7 +145,7 @@ pub fn open_import_dialog(hub: Entity<ConnectionHub>, window: &mut Window, cx: &
         let import = form.clone();
         dialog
             .title(strings.import_connections())
-            .width(size::DIALOG_WIDTH * 1.3)
+            .width(size::dialog_width(cx) * 1.3)
             .on_confirm(move |window, cx| {
                 confirm.update(cx, |form, cx| form.import(window, cx));
                 false
@@ -452,7 +452,7 @@ impl ImportForm {
             )
             .child(
                 Select::new(("import-type", index))
-                    .width(size::SELECT_NARROW)
+                    .width(size::select_narrow(cx))
                     .options(
                         Environment::ALL.map(|environment| strings.environment_name(environment)),
                     )
@@ -549,7 +549,7 @@ impl Render for ImportForm {
                     .id("import-rows")
                     .flex()
                     .flex_col()
-                    .max_h(size::DIALOG_WIDTH * 0.6)
+                    .max_h(size::dialog_width(cx) * 0.6)
                     .overflow_y_scroll()
                     .px(size::PADDING)
                     .border_1()
@@ -571,7 +571,7 @@ impl Render for ImportForm {
         if self.lacks_user() {
             body = body.child(
                 Form::new()
-                    .label_width(size::FORM_LABEL * 1.6)
+                    .label_width(size::form_label(cx) * 1.6)
                     .row(strings.import_user(), TextField::new(&self.user)),
             );
         }

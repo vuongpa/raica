@@ -152,7 +152,7 @@ pub fn status_bar(
             .flex()
             .items_center()
             .gap(size::GAP)
-            .max_w(size::DIALOG_WIDTH)
+            .max_w(size::dialog_width(cx))
             .child(
                 div()
                     .min_w_0()

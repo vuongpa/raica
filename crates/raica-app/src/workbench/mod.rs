@@ -1,6 +1,7 @@
 mod help;
 mod pickers;
 mod scripts;
+mod settings;
 mod shell;
 mod status;
 mod toolbar;

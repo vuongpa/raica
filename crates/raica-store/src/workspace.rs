@@ -1,5 +1,5 @@
 use raica_domain::{
-    ConnectionId, Language, Result, SavedTab, TableKind, TableRef, ThemeChoice, Workspace,
+    ConnectionId, Language, Result, SavedTab, Settings, TableKind, TableRef, ThemeChoice, Workspace,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -35,6 +35,7 @@ pub(crate) struct StoredWorkspace {
     language: Language,
     local_reviewed: bool,
     editor_height: Option<u32>,
+    settings: Settings,
 }
 
 #[derive(Deserialize)]
@@ -110,6 +111,7 @@ impl StoredWorkspace {
             language: self.language,
             local_reviewed: self.local_reviewed,
             editor_height: self.editor_height,
+            settings: self.settings.sanitized(),
         })
     }
 }

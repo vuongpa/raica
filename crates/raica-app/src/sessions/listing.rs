@@ -120,8 +120,8 @@ impl TableSource for Listing {
         Cell::text(text)
     }
 
-    fn null_text(&self) -> SharedString {
-        SharedString::default()
+    fn null_text(&self) -> Option<SharedString> {
+        Some(SharedString::default())
     }
 }
 

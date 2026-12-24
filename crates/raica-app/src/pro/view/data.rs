@@ -10,7 +10,7 @@ use gpui::{
 use raica_domain::{ConnectionId, Error, Session};
 use raica_ui::{
     Button, Cell, Checkbox, Column, DataTable, DataTableEvent, Spinner, TableSource, Toolbar,
-    theme::{Surface, Theme, Tone, size},
+    theme::{Surface, Theme, Tone, settings, size},
 };
 
 use crate::{
@@ -403,8 +403,9 @@ impl DataView {
             RowDifference::Extra(target) => (None, Some(target)),
             RowDifference::Changed { source, target } => (Some(source), Some(target)),
         };
+        let missing = &settings(cx).grid.null_text;
         let shown = |row: Option<&Values>, index: usize| match row {
-            Some(row) => row[index].clone().unwrap_or_else(|| "[NULL]".to_string()),
+            Some(row) => row[index].clone().unwrap_or_else(|| missing.clone()),
             None => "—".to_string(),
         };
         let line = |name: String, source: String, target: String| {
@@ -421,7 +422,7 @@ impl DataView {
                 .px(size::PADDING)
                 .child(
                     div()
-                        .w(size::FORM_LABEL * 1.4)
+                        .w(size::form_label(cx) * 1.4)
                         .flex_none()
                         .truncate()
                         .child(name),

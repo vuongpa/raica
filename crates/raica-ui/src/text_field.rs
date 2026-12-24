@@ -24,6 +24,7 @@ pub struct TextField {
     bare: bool,
     compact: bool,
     code: bool,
+    grid: bool,
     align_right: bool,
     disabled: Option<bool>,
     readonly: Option<bool>,
@@ -41,6 +42,7 @@ impl TextField {
             bare: false,
             compact: false,
             code: false,
+            grid: false,
             align_right: false,
             disabled: None,
             readonly: None,
@@ -84,6 +86,11 @@ impl TextField {
 
     pub fn code(mut self) -> Self {
         self.code = true;
+        self
+    }
+
+    pub(crate) fn grid(mut self) -> Self {
+        self.grid = true;
         self
     }
 
@@ -132,15 +139,19 @@ impl RenderOnce for TextField {
         let clear = self.cleanable && state.is_editable() && state.text().len() > 0;
         let target = self.state.clone();
         let cleared = self.state.clone();
-        let height = if self.compact {
-            size::COMPACT + size::TIGHT_GAP
+        let height = if self.grid {
+            size::grid_row(cx) - size::TIGHT_GAP
+        } else if self.compact {
+            size::compact(cx) + size::TIGHT_GAP
         } else {
-            size::CONTROL
+            size::control(cx)
         };
-        let font = if self.code {
-            theme.code_font.clone()
+        let (font, text, leading) = if self.grid {
+            (theme.grid_font(), size::grid_font(cx), size::grid_line(cx))
+        } else if self.code {
+            (theme.code_font.clone(), size::font(cx), size::line(cx))
         } else {
-            theme.font.clone()
+            (theme.font.clone(), size::font(cx), size::line(cx))
         };
 
         InputBase::new(("text-field", self.state.entity_id()))
@@ -168,8 +179,8 @@ impl RenderOnce for TextField {
                     .shadow(theme.shadows.field.clone())
             })
             .font_family(font)
-            .text_size(size::FONT)
-            .line_height(size::LINE)
+            .text_size(text)
+            .line_height(leading)
             .text_color(if disabled {
                 theme.palette.disabled_text
             } else {

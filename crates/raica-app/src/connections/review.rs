@@ -124,7 +124,7 @@ pub fn open_local_review(
         let applying = review.clone();
         dialog
             .title(strings.review_title())
-            .width(size::DIALOG_WIDTH)
+            .width(size::dialog_width(cx))
             .on_cancel(move |_, cx| dismissed(cx))
             .child(review.clone())
             .footer(

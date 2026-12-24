@@ -53,7 +53,7 @@ use crate::{
         results::{ResultTab, is_drop_or_alter, replaceable, title_of},
         spot::spot,
     },
-    table::DEFAULT_FETCH,
+    table::rows_per_load,
 };
 
 const MAX_ROWS: usize = 100_000;
@@ -112,9 +112,10 @@ async fn rehearse(
     slot: Option<u64>,
     cx: &mut AsyncWindowContext,
 ) {
-    let Ok((database, engine, target)) = this.read_with(cx, |tab, cx| {
+    let Ok((database, engine, target, limit)) = this.read_with(cx, |tab, cx| {
         let target = tab.hub.read(cx).profile(tab.connection).map(Target::from);
-        (tab.database.clone(), tab.engine(cx), target)
+        let limit = rows_per_load(cx);
+        (tab.database.clone(), tab.engine(cx), target, limit)
     }) else {
         return;
     };
@@ -139,12 +140,7 @@ async fn rehearse(
         .background_executor()
         .spawn(async move {
             session
-                .safe_run_reporting(
-                    Some(&database),
-                    Work::Script(script),
-                    DEFAULT_FETCH as usize,
-                    SAFE_RUN_HOLD,
-                )
+                .safe_run_reporting(Some(&database), Work::Script(script), limit, SAFE_RUN_HOLD)
                 .await
         })
         .await;
@@ -630,7 +626,9 @@ impl SqlTab {
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
-                let Ok(database) = this.read_with(cx, |tab, _| tab.database.clone()) else {
+                let Ok((database, limit)) =
+                    this.read_with(cx, |tab, cx| (tab.database.clone(), rows_per_load(cx)))
+                else {
                     break;
                 };
                 let worker = session.clone();
@@ -639,7 +637,6 @@ impl SqlTab {
                 let result = cx
                     .background_executor()
                     .spawn(async move {
-                        let limit = DEFAULT_FETCH as usize;
                         let confirmed = how == How::Irreversible;
                         worker
                             .execute_reporting(Some(&database), &text, limit, confirmed)
@@ -777,7 +774,7 @@ impl SqlTab {
         }
         let sort = result.sort.clone();
         self.notice = None;
-        self.refetch(index, DEFAULT_FETCH as usize, filter, sort, cx);
+        self.refetch(index, rows_per_load(cx), filter, sort, cx);
     }
 
     fn result_at(&self, grid: &Entity<DataGrid>) -> Option<usize> {
@@ -813,7 +810,7 @@ impl SqlTab {
             return;
         }
         let filter = result.applied.clone();
-        self.refetch(index, DEFAULT_FETCH as usize, filter, sort, cx);
+        self.refetch(index, rows_per_load(cx), filter, sort, cx);
     }
 
     fn finish(
@@ -911,7 +908,7 @@ impl SqlTab {
             title,
             statement: segment.text,
             origin: (self.connection, self.database.clone()),
-            limit: DEFAULT_FETCH as usize,
+            limit: rows_per_load(cx),
             pinned: false,
             plan: false,
             execution: result,
@@ -1019,7 +1016,7 @@ impl SqlTab {
             self.notice = Some(Message::text(|strings| strings.only_reads_load_more()));
             return cx.notify();
         }
-        let limit = result.limit + DEFAULT_FETCH as usize;
+        let limit = result.limit + rows_per_load(cx);
         let (applied, sort) = (result.applied.clone(), result.sort.clone());
         self.refetch(index, limit, applied, sort, cx);
     }

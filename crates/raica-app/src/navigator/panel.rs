@@ -11,7 +11,7 @@ use raica_domain::{
 };
 use raica_ui::{
     IconName, InputEvent, InputState, Menu, MenuItem, Panel, TextField, TreeEvent, TreeView,
-    theme::{Surface, size},
+    theme::{self, Surface, Theme, size},
 };
 
 use crate::{
@@ -123,6 +123,7 @@ impl NavigatorPanel {
                 panel.rebuild(cx);
             }),
             cx.observe(&hub, |panel, _, cx| panel.rebuild(cx)),
+            cx.observe_global::<Theme>(Self::rebuild),
             cx.subscribe(&hub, |panel, _, event, cx| {
                 let key = match event {
                     HubEvent::Connected(key) | HubEvent::Failed(key) => key,
@@ -238,7 +239,10 @@ impl NavigatorPanel {
     fn rebuild(&mut self, cx: &mut Context<Self>) {
         let strings = tr(cx);
         let filter = self.filter.read(cx).value().to_string();
-        let nodes = self.model.build(self.hub.read(cx), &filter, strings);
+        let row_counts = theme::settings(cx).tree.row_counts;
+        let nodes = self
+            .model
+            .build(self.hub.read(cx), &filter, strings, row_counts);
         let wanted = self.wanted.take();
         let found = wanted
             .as_ref()

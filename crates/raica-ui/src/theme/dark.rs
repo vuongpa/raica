@@ -1,5 +1,7 @@
 use gpui::{Background, Hsla, rgb, rgba, solid_background, transparent_black};
 
+use raica_domain::Accent;
+
 use super::style::{
     ControlStyle, IconColors, Palette, SurfaceStyle, SyntaxColors, TabStyle, ToneColors,
 };
@@ -26,18 +28,77 @@ fn tone(solid: u32, soft: u32, soft_text: u32, tint: u32) -> ToneColors {
     }
 }
 
-pub(super) fn palette() -> Palette {
+struct Accented {
+    accent: u32,
+    selected: u32,
+    selected_border: u32,
+    soft: u32,
+    soft_text: u32,
+    tint: u32,
+}
+
+fn accented(accent: Accent) -> Accented {
+    match accent {
+        Accent::Blue => Accented {
+            accent: 0x8199ff,
+            selected: 0x333d66,
+            selected_border: 0x4a58a0,
+            soft: 0x2a3358,
+            soft_text: 0xc3ceff,
+            tint: 0x222842,
+        },
+        Accent::Teal => Accented {
+            accent: 0x4fd1c5,
+            selected: 0x1f4a49,
+            selected_border: 0x2f7a76,
+            soft: 0x1e403f,
+            soft_text: 0xb6ebe6,
+            tint: 0x1c3232,
+        },
+        Accent::Green => Accented {
+            accent: 0x6fcf8f,
+            selected: 0x24492f,
+            selected_border: 0x3c7a50,
+            soft: 0x23402c,
+            soft_text: 0xbfe8cb,
+            tint: 0x1e3226,
+        },
+        Accent::Violet => Accented {
+            accent: 0xb197fc,
+            selected: 0x43376b,
+            selected_border: 0x6a55a8,
+            soft: 0x362c58,
+            soft_text: 0xdcd0ff,
+            tint: 0x2a2440,
+        },
+        Accent::Graphite => Accented {
+            accent: 0xaab4c4,
+            selected: 0x3d444f,
+            selected_border: 0x6b7585,
+            soft: 0x343a43,
+            soft_text: 0xdfe3ea,
+            tint: 0x2b3037,
+        },
+    }
+}
+
+fn washed(hex: u32, opacity: u32) -> Hsla {
+    alpha((hex << 8) | opacity)
+}
+
+pub(super) fn palette(chosen: Accent) -> Palette {
+    let chosen = accented(chosen);
     let text = color(0xe6e7e9);
-    let accent = color(0x8199ff);
+    let accent = color(chosen.accent);
     let content = SurfaceStyle {
         background: fill(0x1d2023),
         text,
         secondary: color(0xa7aaad),
         border: color(0x3c4046),
         hover: color(0x2c3035),
-        selected: fill(0x333d66),
+        selected: fill(chosen.selected),
         selected_text: text,
-        selected_border: color(0x4a58a0),
+        selected_border: color(chosen.selected_border),
         field: color(0x16181b),
         field_border: color(0x5c6068),
         monochrome_icons: false,
@@ -102,7 +163,7 @@ pub(super) fn palette() -> Palette {
             border: color(0x5c6068),
         },
         neutral: tone(0x8c8f94, 0x3a3d42, 0xd0d2d4, 0x2c3035),
-        accent_tone: tone(0x8199ff, 0x2a3358, 0xc3ceff, 0x222842),
+        accent_tone: tone(chosen.accent, chosen.soft, chosen.soft_text, chosen.tint),
         success: tone(0x5cc77a, 0x23402a, 0xb8e0bc, 0x1f2e23),
         warning: tone(0xe5b53c, 0x4a3a14, 0xf5d68a, 0x3a3120),
         danger: tone(0xf08a8b, 0x4a2325, 0xf5b8b9, 0x3d2527),
@@ -110,8 +171,8 @@ pub(super) fn palette() -> Palette {
         stripe: color(0x22252a),
         accent,
         on_accent: color(0x10131a),
-        text_selection: alpha(0x8199ff59),
-        cell_range: alpha(0x8199ff33),
+        text_selection: washed(chosen.accent, 0x59),
+        cell_range: washed(chosen.accent, 0x33),
         row_inserted: alpha(0x5cc77a33),
         row_deleted: color(0x452a2c),
         cell_edited: color(0x453a1c),
@@ -121,9 +182,9 @@ pub(super) fn palette() -> Palette {
         null_text: color(0x8c8f94),
         hint: color(0x9ea3a8),
         deleted_text: color(0xf5b8b9),
-        current_cell: color(0x2a3358),
+        current_cell: color(chosen.soft),
         current_border: accent,
-        current_statement: color(0x222842),
+        current_statement: color(chosen.tint),
         key_icon: color(0xe5b53c),
         strong_border: color(0x6b7076),
         split: fill(0x26292d),

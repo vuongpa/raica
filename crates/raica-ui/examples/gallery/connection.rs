@@ -90,7 +90,7 @@ impl Render for Connection {
                                 .gap(size::GAP)
                                 .child(TextField::new(&self.host))
                                 .child("Port")
-                                .child(TextField::new(&self.port).width(size::FORM_LABEL / 2.)),
+                                .child(TextField::new(&self.port).width(size::form_label(cx) / 2.)),
                         )
                         .row("Database", TextField::new(&self.database))
                         .row("Username", TextField::new(&self.username))

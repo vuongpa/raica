@@ -3,6 +3,8 @@ use gpui::{
     solid_background,
 };
 
+use raica_domain::Accent;
+
 use super::style::{
     ControlStyle, IconColors, Palette, Shadows, Shape, SurfaceStyle, SyntaxColors, TabStyle,
     ToneColors,
@@ -30,18 +32,106 @@ fn tone(solid: u32, soft: u32, soft_text: u32, tint: u32) -> ToneColors {
     }
 }
 
-pub(super) fn shape() -> Shape {
+pub(super) fn shape(radius: f32) -> Shape {
     Shape {
-        radius: px(2.),
-        menu_radius: px(2.),
+        radius: px(radius),
+        menu_radius: px(radius),
         menu_padding: px(3.),
-        tab_radius: px(2.),
-        row_radius: px(2.),
+        tab_radius: px(radius),
+        row_radius: px(radius),
         row_inset: px(3.),
         panel_radius: px(0.),
         panel_gap: px(0.),
         panel_border: px(0.),
     }
+}
+
+struct Accented {
+    accent: u32,
+    highlight: (u32, u32),
+    highlight_hover: (u32, u32),
+    highlight_border: u32,
+    selected: (u32, u32),
+    selected_border: u32,
+    soft: u32,
+    soft_text: u32,
+    tint: u32,
+    current_cell: u32,
+    wash: u32,
+}
+
+fn accented(accent: Accent) -> Accented {
+    match accent {
+        Accent::Blue => Accented {
+            accent: 0x2f4cd6,
+            highlight: (0x5b95da, 0x3872bd),
+            highlight_hover: (0x4d87cc, 0x2f66ab),
+            highlight_border: 0x2f64a8,
+            selected: (0xd9e8fb, 0xc3dbf8),
+            selected_border: 0x8fb4e6,
+            soft: 0xdfe4fb,
+            soft_text: 0x1f338f,
+            tint: 0xeef1fd,
+            current_cell: 0xd6e7fc,
+            wash: 0x2f74c8,
+        },
+        Accent::Teal => Accented {
+            accent: 0x0f7173,
+            highlight: (0x2a9193, 0x1a7173),
+            highlight_hover: (0x238486, 0x136163),
+            highlight_border: 0x135c5e,
+            selected: (0xd6f0ee, 0xbfe5e2),
+            selected_border: 0x74bdb9,
+            soft: 0xd3eeec,
+            soft_text: 0x0a4e50,
+            tint: 0xe8f6f5,
+            current_cell: 0xd0eeeb,
+            wash: 0x1d8a8c,
+        },
+        Accent::Green => Accented {
+            accent: 0x1e7a3c,
+            highlight: (0x3f9255, 0x2a7542),
+            highlight_hover: (0x36854b, 0x206638),
+            highlight_border: 0x226036,
+            selected: (0xdcf0e0, 0xc8e6ce),
+            selected_border: 0x85c095,
+            soft: 0xd9efde,
+            soft_text: 0x12522a,
+            tint: 0xebf6ee,
+            current_cell: 0xd6eedb,
+            wash: 0x2f8f4e,
+        },
+        Accent::Violet => Accented {
+            accent: 0x6941c6,
+            highlight: (0x8a6fd6, 0x6a4fbb),
+            highlight_hover: (0x7c61c8, 0x5b41a8),
+            highlight_border: 0x533b9b,
+            selected: (0xe8e1fb, 0xdacff7),
+            selected_border: 0xb3a0e8,
+            soft: 0xe7dffb,
+            soft_text: 0x432a86,
+            tint: 0xf2eefd,
+            current_cell: 0xe6ddfb,
+            wash: 0x7a57d1,
+        },
+        Accent::Graphite => Accented {
+            accent: 0x475467,
+            highlight: (0x727c8c, 0x535d6e),
+            highlight_hover: (0x666f80, 0x454f60),
+            highlight_border: 0x414a59,
+            selected: (0xe3e7ed, 0xd3d9e2),
+            selected_border: 0xa0a9b8,
+            soft: 0xe0e4ea,
+            soft_text: 0x2f3947,
+            tint: 0xeff1f4,
+            current_cell: 0xdbe0e9,
+            wash: 0x667085,
+        },
+    }
+}
+
+fn washed(hex: u32, opacity: u32) -> Hsla {
+    alpha((hex << 8) | opacity)
 }
 
 fn gradient(top: u32, bottom: u32) -> Background {
@@ -72,21 +162,22 @@ pub(super) fn shadows() -> Shadows {
     }
 }
 
-pub(super) fn palette() -> Palette {
+pub(super) fn palette(chosen: Accent) -> Palette {
+    let chosen = accented(chosen);
     let text = color(0x2b3440);
-    let accent = color(0x2f4cd6);
+    let accent = color(chosen.accent);
     let white = color(0xffffff);
     let bar_border = color(0xaebbcd);
-    let highlight = gradient(0x5b95da, 0x3872bd);
+    let highlight = gradient(chosen.highlight.0, chosen.highlight.1);
     let content = SurfaceStyle {
         background: fill(0xffffff),
         text,
         secondary: color(0x50575e),
         border: color(0xc3c4c7),
-        hover: alpha(0x2f74c814),
-        selected: gradient(0xd9e8fb, 0xc3dbf8),
+        hover: washed(chosen.wash, 0x14),
+        selected: gradient(chosen.selected.0, chosen.selected.1),
         selected_text: text,
-        selected_border: color(0x8fb4e6),
+        selected_border: color(chosen.selected_border),
         field: white,
         field_border: color(0xa8b6ca),
         monochrome_icons: false,
@@ -144,9 +235,9 @@ pub(super) fn palette() -> Palette {
         control,
         primary: ControlStyle {
             background: highlight,
-            hover: gradient(0x4d87cc, 0x2f66ab),
+            hover: gradient(chosen.highlight_hover.0, chosen.highlight_hover.1),
             text: white,
-            border: color(0x2f64a8),
+            border: color(chosen.highlight_border),
         },
         danger_control: ControlStyle {
             text: color(0xb32d2e),
@@ -178,7 +269,7 @@ pub(super) fn palette() -> Palette {
             border: color(0x93a7c4),
         },
         neutral: tone(0x646970, 0xe5e5e5, 0x454545, 0xf6f7f7),
-        accent_tone: tone(0x2f4cd6, 0xdfe4fb, 0x1f338f, 0xeef1fd),
+        accent_tone: tone(chosen.accent, chosen.soft, chosen.soft_text, chosen.tint),
         success: tone(0x00a32a, 0xc6e1c6, 0x1e4620, 0xeef7ee),
         warning: tone(0xdba617, 0xfbdf94, 0x6c4400, 0xfcf0d4),
         danger: tone(0xb32d2e, 0xf6b7b2, 0x761919, 0xf7dede),
@@ -186,8 +277,8 @@ pub(super) fn palette() -> Palette {
         stripe: color(0xf3f7fd),
         accent,
         on_accent: white,
-        text_selection: alpha(0x2f74c84d),
-        cell_range: alpha(0x2f74c82b),
+        text_selection: washed(chosen.wash, 0x4d),
+        cell_range: washed(chosen.wash, 0x2b),
         row_inserted: alpha(0x00a32a2e),
         row_deleted: color(0xf7dede),
         cell_edited: color(0xfcefc0),
@@ -197,9 +288,9 @@ pub(super) fn palette() -> Palette {
         null_text: color(0x8a97ab),
         hint: color(0x646970),
         deleted_text: color(0x8a2424),
-        current_cell: color(0xd6e7fc),
-        current_border: color(0x2f74c8),
-        current_statement: color(0xeef1fd),
+        current_cell: color(chosen.current_cell),
+        current_border: color(chosen.wash),
+        current_statement: color(chosen.tint),
         key_icon: color(0x8a6100),
         strong_border: color(0x8fa2bd),
         split: fill(0xf0f0f1),

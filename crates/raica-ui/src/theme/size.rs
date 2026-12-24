@@ -1,31 +1,11 @@
-use gpui::{Pixels, px};
+use gpui::{App, Pixels, px};
+use raica_domain::{Density, LineSpacing, Settings};
 
-pub const FONT: Pixels = px(12.);
-pub const SMALL_FONT: Pixels = px(11.);
-pub const LINE: Pixels = px(15.);
-pub const EDITOR_LINE: Pixels = px(15.);
+use super::Theme;
+
 pub const BORDER: Pixels = px(1.);
 pub const MARKER: Pixels = px(2.);
-pub const ROW: Pixels = px(18.);
-pub const MENU_ITEM: Pixels = px(19.);
-pub const CONTROL: Pixels = px(22.);
-pub const FIELD: Pixels = px(22.);
-pub const COMPACT: Pixels = px(16.);
-pub const SEGMENT: Pixels = px(20.);
-pub const TOOLBAR: Pixels = px(32.);
-pub const SUB_BAR: Pixels = px(28.);
-pub const RAIL: Pixels = px(28.);
-pub const TAB_BAR: Pixels = px(26.);
-pub const TAB: Pixels = px(23.);
-pub const TAB_ACTIVE: Pixels = px(25.);
-pub const STATUS_BAR: Pixels = px(20.);
-pub const HEADER: Pixels = px(19.);
-pub const DIALOG_HEADER: Pixels = px(28.);
-pub const ICON: Pixels = px(14.);
-pub const SMALL_ICON: Pixels = px(12.);
-pub const CLOSE_ICON: Pixels = px(11.);
 pub const DOT: Pixels = px(7.);
-pub const CHECK: Pixels = px(13.);
 pub const GAP: Pixels = px(6.);
 pub const ICON_GAP: Pixels = px(5.);
 pub const BAR_GAP: Pixels = px(4.);
@@ -39,40 +19,15 @@ pub const PANEL_PADDING: Pixels = px(12.);
 pub const TAB_PADDING: Pixels = px(8.);
 pub const INDENT: Pixels = px(14.);
 pub const TREE_PADDING: Pixels = px(4.);
-pub const SEPARATOR: Pixels = px(16.);
 pub const SEPARATOR_MARGIN: Pixels = px(3.);
-pub const WINDOW_BUTTON: Pixels = px(28.);
 pub const SPLIT: Pixels = px(5.);
 pub const SCROLLBAR: Pixels = px(10.);
 pub const SCROLLBAR_THUMB: Pixels = px(6.);
-pub const MENU_WIDTH: Pixels = px(204.);
-pub const MENU_MAX_WIDTH: Pixels = px(360.);
 pub const MENU_ITEM_PADDING: Pixels = px(10.);
-pub const MENU_GUTTER: Pixels = px(22.);
-pub const DIALOG_WIDTH: Pixels = px(500.);
-pub const SHEET_WIDTH: Pixels = px(480.);
-pub const PANEL_WIDTH: Pixels = px(272.);
-pub const VALUE_HEIGHT: Pixels = px(150.);
-pub const FORM_LABEL: Pixels = px(110.);
-pub const PORT_WIDTH: Pixels = px(70.);
-pub const TOAST_WIDTH: Pixels = px(320.);
-pub const TOAST_OFFSET: Pixels = px(54.);
-pub const TAB_MIN_WIDTH: Pixels = px(72.);
-pub const TAB_MAX_WIDTH: Pixels = px(220.);
-pub const COMPLETION_WIDTH: Pixels = px(340.);
 pub const COMPLETION_ROWS: usize = 10;
-pub const SELECT_WIDE: Pixels = px(150.);
-pub const SELECT_NARROW: Pixels = px(122.);
-pub const SELECT_CONNECTION: Pixels = px(240.);
-pub const SELECT_CONNECTION_NARROW: Pixels = px(200.);
 pub const WINDOW_MIN_WIDTH: Pixels = px(960.);
 pub const WINDOW_MIN_HEIGHT: Pixels = px(600.);
-pub const COMPACT_WINDOW: Pixels = px(1240.);
-pub const ROW_NUMBER_WIDTH: Pixels = px(35.);
-pub const GUTTER: Pixels = px(30.);
 pub const COLUMN_MIN_WIDTH: Pixels = px(40.);
-pub const COLUMN_AUTO_MIN: Pixels = px(72.);
-pub const COLUMN_AUTO_MAX: Pixels = px(420.);
 pub const COLUMN_HANDLE: Pixels = px(7.);
 pub const RESIZE_EDGE: Pixels = px(5.);
 pub const RESIZE_CORNER: Pixels = px(12.);
@@ -81,3 +36,323 @@ pub const SHEET_PRIORITY: usize = 500;
 pub const TOAST_PRIORITY: usize = usize::MAX / 8;
 pub const SNAP_MARGIN: Pixels = px(4.);
 pub const TRAFFIC_LIGHT_INSET: Pixels = px(9.);
+
+const BASE: f32 = 12.;
+const COMFORTABLE: f32 = 4.;
+const PANEL_STEP: f32 = 16.;
+
+fn settings(cx: &App) -> &Settings {
+    &Theme::of(cx).settings
+}
+
+fn extra(density: Density) -> f32 {
+    match density {
+        Density::Compact => 0.,
+        Density::Comfortable => COMFORTABLE,
+    }
+}
+
+fn text(cx: &App) -> f32 {
+    f32::from(settings(cx).interface.font_size)
+}
+
+fn tree_text(cx: &App) -> f32 {
+    f32::from(settings(cx).tree.font_size)
+}
+
+fn grid_text(cx: &App) -> f32 {
+    f32::from(settings(cx).grid.font_size)
+}
+
+fn editor_text(cx: &App) -> f32 {
+    f32::from(settings(cx).editor.font_size)
+}
+
+fn leading(size: f32) -> Pixels {
+    px((size * 1.25).round())
+}
+
+fn tall(cx: &App, at_base: f32) -> Pixels {
+    px(at_base + text(cx) - BASE + extra(settings(cx).interface.density))
+}
+
+fn mark(cx: &App, at_base: f32) -> Pixels {
+    px(at_base + text(cx) - BASE)
+}
+
+fn wide(cx: &App, at_base: f32) -> Pixels {
+    px((at_base * text(cx) / BASE).round())
+}
+
+fn grid_wide(cx: &App, at_base: f32) -> Pixels {
+    px((at_base * grid_text(cx) / BASE).round())
+}
+
+pub fn font(cx: &App) -> Pixels {
+    px(text(cx))
+}
+
+pub fn small_font(cx: &App) -> Pixels {
+    px(text(cx) - 1.)
+}
+
+pub fn line(cx: &App) -> Pixels {
+    leading(text(cx))
+}
+
+pub fn row(cx: &App) -> Pixels {
+    tall(cx, 18.)
+}
+
+pub fn menu_item(cx: &App) -> Pixels {
+    tall(cx, 19.)
+}
+
+pub fn control(cx: &App) -> Pixels {
+    tall(cx, 22.)
+}
+
+pub fn compact(cx: &App) -> Pixels {
+    tall(cx, 16.)
+}
+
+pub fn segment(cx: &App) -> Pixels {
+    tall(cx, 20.)
+}
+
+pub fn toolbar(cx: &App) -> Pixels {
+    tall(cx, 32.)
+}
+
+pub fn sub_bar(cx: &App) -> Pixels {
+    tall(cx, 28.)
+}
+
+pub fn rail(cx: &App) -> Pixels {
+    tall(cx, 28.)
+}
+
+pub fn tab_bar(cx: &App) -> Pixels {
+    tall(cx, 26.)
+}
+
+pub fn tab(cx: &App) -> Pixels {
+    tall(cx, 23.)
+}
+
+pub fn tab_active(cx: &App) -> Pixels {
+    tall(cx, 25.)
+}
+
+pub fn status_bar(cx: &App) -> Pixels {
+    tall(cx, 20.)
+}
+
+pub fn dialog_header(cx: &App) -> Pixels {
+    tall(cx, 28.)
+}
+
+pub fn window_button(cx: &App) -> Pixels {
+    tall(cx, 28.)
+}
+
+pub fn toast_offset(cx: &App) -> Pixels {
+    tall(cx, 54.)
+}
+
+pub fn separator(cx: &App) -> Pixels {
+    tall(cx, 16.)
+}
+
+pub fn icon(cx: &App) -> Pixels {
+    mark(cx, 14.)
+}
+
+pub fn small_icon(cx: &App) -> Pixels {
+    mark(cx, 12.)
+}
+
+pub fn close_icon(cx: &App) -> Pixels {
+    mark(cx, 11.)
+}
+
+pub fn check(cx: &App) -> Pixels {
+    mark(cx, 13.)
+}
+
+pub fn menu_gutter(cx: &App) -> Pixels {
+    mark(cx, 22.)
+}
+
+pub fn menu_width(cx: &App) -> Pixels {
+    wide(cx, 204.)
+}
+
+pub fn menu_max_width(cx: &App) -> Pixels {
+    wide(cx, 360.)
+}
+
+pub fn dialog_width(cx: &App) -> Pixels {
+    wide(cx, 500.)
+}
+
+pub fn settings_width(cx: &App) -> Pixels {
+    wide(cx, 580.)
+}
+
+pub fn settings_rail(cx: &App) -> Pixels {
+    wide(cx, 112.)
+}
+
+pub fn settings_label(cx: &App) -> Pixels {
+    wide(cx, 130.)
+}
+
+pub fn settings_height(cx: &App) -> Pixels {
+    control(cx) * 11.
+}
+
+pub fn value_height(cx: &App) -> Pixels {
+    wide(cx, 150.)
+}
+
+pub fn sheet_width(cx: &App) -> Pixels {
+    wide(cx, 480.)
+}
+
+pub fn form_label(cx: &App) -> Pixels {
+    wide(cx, 110.)
+}
+
+pub fn port_width(cx: &App) -> Pixels {
+    wide(cx, 70.)
+}
+
+pub fn toast_width(cx: &App) -> Pixels {
+    wide(cx, 320.)
+}
+
+pub fn tab_max_width(cx: &App) -> Pixels {
+    wide(cx, 220.)
+}
+
+pub fn completion_width(cx: &App) -> Pixels {
+    wide(cx, 340.)
+}
+
+pub fn select_wide(cx: &App) -> Pixels {
+    wide(cx, 150.)
+}
+
+pub fn select_narrow(cx: &App) -> Pixels {
+    wide(cx, 122.)
+}
+
+pub fn select_schema_narrow(cx: &App) -> Pixels {
+    wide(cx, 100.)
+}
+
+pub fn select_connection(cx: &App) -> Pixels {
+    wide(cx, 240.)
+}
+
+pub fn select_connection_narrow(cx: &App) -> Pixels {
+    wide(cx, 180.)
+}
+
+pub fn cramped_window(cx: &App) -> Pixels {
+    wide(cx, 960.)
+}
+
+pub fn compact_window(cx: &App) -> Pixels {
+    wide(cx, 1240.)
+}
+
+pub fn panel_width(cx: &App) -> Pixels {
+    px(272. + (text(cx) - BASE) * PANEL_STEP)
+}
+
+pub fn navigator_width(cx: &App) -> Pixels {
+    px(272. + (tree_text(cx) - BASE) * PANEL_STEP)
+}
+
+pub fn tree_font(cx: &App) -> Pixels {
+    px(tree_text(cx))
+}
+
+pub fn tree_small_font(cx: &App) -> Pixels {
+    px(tree_text(cx) - 1.)
+}
+
+pub fn tree_line(cx: &App) -> Pixels {
+    leading(tree_text(cx))
+}
+
+pub fn tree_row(cx: &App) -> Pixels {
+    px(tree_text(cx) + 6. + extra(settings(cx).interface.density))
+}
+
+pub fn tree_icon(cx: &App) -> Pixels {
+    px(tree_text(cx) + 2.)
+}
+
+pub fn tree_twist(cx: &App) -> Pixels {
+    px(tree_text(cx) - 1.)
+}
+
+pub fn grid_font(cx: &App) -> Pixels {
+    px(grid_text(cx))
+}
+
+pub fn grid_small_font(cx: &App) -> Pixels {
+    px(grid_text(cx) - 1.)
+}
+
+pub fn grid_line(cx: &App) -> Pixels {
+    leading(grid_text(cx))
+}
+
+pub fn grid_row(cx: &App) -> Pixels {
+    px(grid_text(cx) + 6. + extra(settings(cx).grid.density))
+}
+
+pub fn grid_header(cx: &App) -> Pixels {
+    px(grid_text(cx) + 7. + extra(settings(cx).grid.density))
+}
+
+pub fn grid_small_icon(cx: &App) -> Pixels {
+    px(grid_text(cx))
+}
+
+pub fn column_auto_min(cx: &App) -> Pixels {
+    grid_wide(cx, 72.)
+}
+
+pub fn column_auto_max(cx: &App) -> Pixels {
+    grid_wide(cx, 420.)
+}
+
+pub fn row_number_width(cx: &App) -> Pixels {
+    grid_wide(cx, 35.)
+}
+
+pub fn editor_font(cx: &App) -> Pixels {
+    px(editor_text(cx))
+}
+
+pub fn editor_small_font(cx: &App) -> Pixels {
+    px(editor_text(cx) - 1.)
+}
+
+pub fn editor_line(cx: &App) -> Pixels {
+    let size = editor_text(cx);
+    px(match settings(cx).editor.spacing {
+        LineSpacing::Tight => size + 3.,
+        LineSpacing::Medium => (size * 1.5).round(),
+        LineSpacing::Loose => (size * 1.75).round(),
+    })
+}
+
+pub fn gutter(cx: &App) -> Pixels {
+    px((30. * editor_text(cx) / BASE).round())
+}

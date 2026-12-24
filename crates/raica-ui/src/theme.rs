@@ -4,6 +4,7 @@ pub mod size;
 mod style;
 
 use gpui::{App, Global, Hsla, SharedString};
+use raica_domain::{Accent, GridFont, Settings};
 
 use crate::{
     fonts::{CODE_FONT, UI_FONT},
@@ -39,6 +40,7 @@ pub struct Theme {
     pub shadows: Shadows,
     pub font: SharedString,
     pub code_font: SharedString,
+    pub(crate) settings: Settings,
 }
 
 impl Global for Theme {}
@@ -77,39 +79,55 @@ impl Theme {
         }
     }
 
-    fn preset(appearance: Appearance, font: SharedString, code_font: SharedString) -> Self {
+    pub fn grid_font(&self) -> SharedString {
+        match self.settings.grid.font {
+            GridFont::Interface => self.font.clone(),
+            GridFont::Code => self.code_font.clone(),
+        }
+    }
+
+    fn preset(appearance: Appearance, settings: Settings) -> Self {
+        let accent = settings.interface.accent;
         let palette = match appearance {
-            Appearance::Light => light::palette(),
-            Appearance::Dark => dark::palette(),
+            Appearance::Light => light::palette(accent),
+            Appearance::Dark => dark::palette(accent),
+        };
+        let chosen = |family: &Option<String>, bundled: &'static str| match family {
+            Some(family) => SharedString::from(family.clone()),
+            None => SharedString::new_static(bundled),
         };
         Self {
             appearance,
             palette,
-            shape: light::shape(),
+            shape: light::shape(f32::from(settings.interface.radius)),
             shadows: light::shadows(),
-            font,
-            code_font,
+            font: chosen(&settings.interface.font, UI_FONT),
+            code_font: chosen(&settings.editor.font, CODE_FONT),
+            settings,
         }
     }
 
     pub(crate) fn install(appearance: Appearance, cx: &mut App) {
-        let font = SharedString::new_static(UI_FONT);
-        let code_font = SharedString::new_static(CODE_FONT);
-        cx.set_global(Theme::preset(appearance, font, code_font));
+        cx.set_global(Theme::preset(appearance, Settings::default()));
         sync_behaviour_theme(cx);
-    }
-
-    pub fn update(cx: &mut App, change: impl FnOnce(&mut Theme)) {
-        change(cx.global_mut::<Theme>());
-        sync_behaviour_theme(cx);
-        cx.refresh_windows();
     }
 }
 
-pub fn set_appearance(appearance: Appearance, cx: &mut App) {
-    Theme::update(cx, |theme| {
-        *theme = Theme::preset(appearance, theme.font.clone(), theme.code_font.clone());
-    });
+pub fn settings(cx: &App) -> &Settings {
+    &Theme::of(cx).settings
+}
+
+pub fn accent_color(accent: Accent, cx: &App) -> Hsla {
+    match Theme::of(cx).appearance {
+        Appearance::Light => light::palette(accent).accent,
+        Appearance::Dark => dark::palette(accent).accent,
+    }
+}
+
+pub fn apply(appearance: Appearance, settings: Settings, cx: &mut App) {
+    cx.set_global(Theme::preset(appearance, settings));
+    sync_behaviour_theme(cx);
+    cx.refresh_windows();
 }
 
 fn sync_behaviour_theme(cx: &mut App) {

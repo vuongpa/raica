@@ -9,18 +9,18 @@ use gpui::{
     Task, Window, WindowAppearance, div,
 };
 use raica_domain::{
-    ConnectionId, HistoryEntry, IDLE_WARNING, Language, SavedTab, SchemaObject, ScriptId,
-    TableKind, TableRef, ThemeChoice, Workspace,
+    ConnectionId, HistoryEntry, IDLE_WARNING, Language, SavedTab, SchemaObject, ScriptId, Settings,
+    TableKind, TableRef, ThemeChoice, TransactionState, TreeSide, Workspace,
     sql::{TemplateKind, statement_template},
 };
 use raica_ui::{
     Button, IconName, Menu, MenuItem, Pane, Split, TabStrip, Toast, WindowExt as _,
-    theme::{Appearance, set_appearance, size},
+    theme::{self, Appearance, size},
 };
 
 use crate::{
     connections::{
-        ConnectionHub, HubEvent, SessionKey, TransactionOp, open_connection_dialog,
+        ConnectionHub, HubEvent, LinkState, SessionKey, TransactionOp, open_connection_dialog,
         open_import_dialog, open_local_review, open_password_prompt, open_tunnel_failure,
         open_url_dialog,
     },
@@ -238,14 +238,19 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.theme = workspace.theme;
-        self.apply_appearance(window, cx);
+        theme::apply(self.appearance(window), workspace.settings.clone(), cx);
         self.language = workspace.language;
         i18n::apply(self.language, cx);
         self.persisted = workspace.clone();
         self.local_reviewed = workspace.local_reviewed;
         self.editor_height = workspace.editor_height;
         let mut active = 0;
-        for (index, saved) in workspace.tabs.into_iter().enumerate() {
+        let reopened = if workspace.settings.window.reopen_tabs {
+            workspace.tabs
+        } else {
+            Vec::new()
+        };
+        for (index, saved) in reopened.into_iter().enumerate() {
             if let Some(tab) = self.build_saved_tab(saved, window, cx) {
                 if index == workspace.active {
                     active = self.tabs.len();
@@ -331,6 +336,7 @@ impl Workbench {
             language: self.language,
             local_reviewed: self.local_reviewed,
             editor_height: self.editor_height,
+            settings: theme::settings(cx).clone(),
         }
     }
 
@@ -1229,7 +1235,7 @@ impl Workbench {
         window.open_sheet(cx, move |sheet, _, cx| {
             sheet
                 .title(tr(cx).statement_history())
-                .width(size::SHEET_WIDTH)
+                .width(size::sheet_width(cx))
                 .child(panel.clone())
         });
     }
@@ -1261,16 +1267,70 @@ impl Workbench {
         self.schedule_persist(cx);
     }
 
-    fn apply_appearance(&self, window: &Window, cx: &mut App) {
-        let appearance = match (self.theme, window.appearance()) {
+    fn appearance(&self, window: &Window) -> Appearance {
+        match (self.theme, window.appearance()) {
             (ThemeChoice::Light, _) => Appearance::Light,
             (ThemeChoice::Dark, _) => Appearance::Dark,
             (ThemeChoice::System, WindowAppearance::Dark | WindowAppearance::VibrantDark) => {
                 Appearance::Dark
             }
             (ThemeChoice::System, _) => Appearance::Light,
+        }
+    }
+
+    fn apply_appearance(&self, window: &Window, cx: &mut App) {
+        let chosen = theme::settings(cx).clone();
+        theme::apply(self.appearance(window), chosen, cx);
+    }
+
+    pub(super) fn change_settings(
+        &mut self,
+        chosen: Settings,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        theme::apply(self.appearance(window), chosen.sanitized(), cx);
+        self.schedule_persist(cx);
+        cx.notify();
+    }
+
+    fn shows_status_bar(&self, key: Option<&SessionKey>, cx: &App) -> bool {
+        if theme::settings(cx).window.status_bar {
+            return true;
+        }
+        let Some(key) = key else {
+            return false;
         };
-        set_appearance(appearance, cx);
+        let hub = self.hub.read(cx);
+        hub.state(key) == LinkState::Connecting
+            || hub
+                .session_state(key)
+                .is_some_and(|session| session.transaction != TransactionState::Idle)
+    }
+
+    fn body_split(&self, body: AnyElement, cx: &mut Context<Self>) -> Split {
+        let navigator = Pane::new()
+            .size(size::navigator_width(cx))
+            .fixed()
+            .child(self.navigator.clone());
+        let work = Pane::new().child(
+            div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .child(self.tab_strip(cx))
+                .child(div().flex_1().min_h_0().child(body)),
+        );
+        let tree = &theme::settings(cx).tree;
+        let size = usize::from(tree.font_size);
+        match tree.side {
+            TreeSide::Left => Split::horizontal(("workbench-split", size))
+                .pane(navigator)
+                .pane(work),
+            TreeSide::Right => Split::horizontal(("workbench-split-mirrored", size))
+                .pane(work)
+                .pane(navigator),
+        }
     }
 
     pub(super) fn set_theme(
@@ -1472,6 +1532,17 @@ impl Render for Workbench {
             .map(|tab| tab.place(engine, cx))
             .unwrap_or_default();
         let entity = cx.entity();
+        let status = self.shows_status_bar(key.as_ref(), cx).then(|| {
+            status_bar(
+                &self.hub,
+                key.clone(),
+                database,
+                caret,
+                self.tabs.get(self.active).and_then(|tab| tab.totals(cx)),
+                &entity,
+                cx,
+            )
+        });
         div()
             .key_context(keymap::WORKBENCH)
             .track_focus(&self.focus)
@@ -1590,39 +1661,14 @@ impl Render for Workbench {
                     shell.transaction(TransactionOp::Rollback, window, cx)
                 }),
             )
+            .on_action(cx.listener(|shell, _: &keymap::OpenSettings, window, cx| {
+                shell.open_settings(window, cx)
+            }))
             .on_action(
                 cx.listener(|_, _: &keymap::Quit, window, cx| window.request_window_close(cx)),
             )
             .child(self.title_bar(key.clone(), window, cx))
-            .child(
-                div().flex_1().min_h_0().child(
-                    Split::horizontal("workbench-split")
-                        .pane(
-                            Pane::new()
-                                .size(size::PANEL_WIDTH)
-                                .fixed()
-                                .child(self.navigator.clone()),
-                        )
-                        .pane(
-                            Pane::new().child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .size_full()
-                                    .child(self.tab_strip(cx))
-                                    .child(div().flex_1().min_h_0().child(body)),
-                            ),
-                        ),
-                ),
-            )
-            .child(status_bar(
-                &self.hub,
-                key,
-                database,
-                caret,
-                self.tabs.get(self.active).and_then(|tab| tab.totals(cx)),
-                &entity,
-                cx,
-            ))
+            .child(div().flex_1().min_h_0().child(self.body_split(body, cx)))
+            .children(status)
     }
 }

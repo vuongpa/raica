@@ -2,10 +2,11 @@ use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, sync::Arc};
 
 use chrono::{TimeDelta, Utc};
 use raica_domain::{
-    Capture, ConnectionId, ConnectionProfile, Error, HistoryEntry, HistoryStore, Language,
-    PasswordUpdate, ProfileStore, Refusal, Reversed, SavedTab, ScriptFile, ScriptId, ScriptStore,
-    SshTunnel, TableKind, TableRef, ThemeChoice, UndoColumn, UndoId, UndoRecord, UndoRow,
-    UndoStore, UndoTable, ValueForm, Workspace, WorkspaceStore,
+    Accent, Capture, ConnectionId, ConnectionProfile, Density, Error, GridFont, GridLines,
+    HistoryEntry, HistoryStore, KeywordCase, Language, LineSpacing, PasswordUpdate, ProfileStore,
+    Refusal, Reversed, SavedTab, ScriptFile, ScriptId, ScriptStore, Settings, SshTunnel, TableKind,
+    TableRef, ThemeChoice, TreeSide, UndoColumn, UndoId, UndoRecord, UndoRow, UndoStore, UndoTable,
+    ValueForm, Workspace, WorkspaceStore,
 };
 use raica_store::{FileStore, Keyring, KeyringError};
 
@@ -128,6 +129,36 @@ fn returns_newest_history_first_and_skips_broken_lines() {
     assert_eq!(store.recent(100).unwrap().len(), 3);
 }
 
+fn chosen_settings() -> Settings {
+    let mut settings = Settings::default();
+    settings.interface.accent = Accent::Teal;
+    settings.interface.font = Some("DejaVu Sans".into());
+    settings.interface.font_size = 16;
+    settings.interface.density = Density::Comfortable;
+    settings.interface.radius = 4;
+    settings.tree.font_size = 15;
+    settings.tree.side = TreeSide::Right;
+    settings.tree.row_counts = false;
+    settings.editor.font = Some("DejaVu Sans Mono".into());
+    settings.editor.font_size = 18;
+    settings.editor.spacing = LineSpacing::Loose;
+    settings.editor.tab_width = 4;
+    settings.editor.wrap = false;
+    settings.editor.line_numbers = false;
+    settings.editor.suggest = false;
+    settings.editor.keyword_case = KeywordCase::Lower;
+    settings.grid.font = GridFont::Code;
+    settings.grid.font_size = 14;
+    settings.grid.density = Density::Comfortable;
+    settings.grid.stripes = false;
+    settings.grid.lines = GridLines::Horizontal;
+    settings.grid.null_text = "∅".into();
+    settings.grid.rows_per_load = 500;
+    settings.window.status_bar = false;
+    settings.window.reopen_tabs = false;
+    settings
+}
+
 #[test]
 fn round_trips_the_workspace_and_reports_corruption() {
     let scratch = Scratch::new();
@@ -155,6 +186,7 @@ fn round_trips_the_workspace_and_reports_corruption() {
         language: Language::Vietnamese,
         local_reviewed: true,
         editor_height: Some(320),
+        settings: chosen_settings(),
     };
     store.store(&workspace).unwrap();
     assert_eq!(store.load().unwrap(), workspace);
@@ -166,6 +198,17 @@ fn round_trips_the_workspace_and_reports_corruption() {
     assert_eq!(store.load().unwrap().language, Language::English);
     assert_eq!(store.load().unwrap().theme, ThemeChoice::Dark);
     assert_eq!(store.load().unwrap().editor_height, None);
+    assert_eq!(store.load().unwrap().settings, Settings::default());
+    fs::write(
+        scratch.0.join("nested/workspace.json"),
+        r#"{"version":2,"tabs":[],"settings":{"grid":{"font_size":14},"editor":{"font_size":99}}}"#,
+    )
+    .unwrap();
+    let partial = store.load().unwrap().settings;
+    assert_eq!(partial.grid.font_size, 14);
+    assert_eq!(partial.grid.rows_per_load, 200);
+    assert_eq!(partial.editor.font_size, 22);
+    assert_eq!(partial.interface, Settings::default().interface);
     fs::write(
         scratch.0.join("nested/workspace.json"),
         r#"{"tabs":[],"active":0,"dark_theme":false}"#,

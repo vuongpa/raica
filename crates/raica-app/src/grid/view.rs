@@ -206,6 +206,7 @@ impl DataGrid {
                 },
                 cx,
             )
+            .fill_last_column()
         });
         let value = cx.new(|cx| TextareaState::new(window, cx));
         let pretty = cx.new(|cx| TextareaState::new(window, cx));
@@ -242,7 +243,7 @@ impl DataGrid {
             totals: None,
             pretty,
             pretty_of: None,
-            formatted: false,
+            formatted: true,
             loaded: None,
             insert_target: None,
             narrowing: Narrowing::Off,
@@ -1218,6 +1219,8 @@ impl DataGrid {
                 _ => None,
             });
         let locked = at.is_none() || lock.is_some();
+        let note = note
+            .or_else(|| (formatted && !locked).then(|| strings.formatted_value_note().to_string()));
         let theme = Theme::of(cx);
         let hint = theme.palette.hint;
         let owner = cx.entity().downgrade();
@@ -1245,15 +1248,17 @@ impl DataGrid {
                 div()
                     .flex()
                     .flex_col()
-                    .size_full()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
                     .gap(size::GAP)
                     .p(size::PADDING)
-                    .child(div().truncate().child(title))
+                    .child(div().flex_none().truncate().child(title))
                     .child(
-                        TextArea::new(&shown)
-                            .height(size::VALUE_HEIGHT)
-                            .code()
-                            .readonly(locked || formatted),
+                        div()
+                            .flex_1()
+                            .min_h(size::value_height(cx))
+                            .child(TextArea::new(&shown).code().readonly(locked || formatted)),
                     )
                     .children(formattable.then(|| {
                         Checkbox::new("value-format")
@@ -1346,7 +1351,7 @@ impl Render for DataGrid {
                 .pane(Pane::new().child(body))
                 .pane(
                     Pane::new()
-                        .size(size::PANEL_WIDTH)
+                        .size(size::panel_width(cx))
                         .child(self.value_panel(window, cx)),
                 )
                 .into_any_element()

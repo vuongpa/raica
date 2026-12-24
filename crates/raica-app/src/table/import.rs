@@ -11,7 +11,7 @@ use raica_domain::{
 };
 use raica_ui::{
     Button, Checkbox, Dialog, InputEvent, InputState, Segmented, Select, TextField, WindowExt as _,
-    theme::{Surface, Theme, Tone, size},
+    theme::{Surface, Theme, Tone, settings, size},
 };
 
 use crate::{
@@ -232,7 +232,7 @@ impl ImportForm {
                 .flex()
                 .flex_none()
                 .justify_end()
-                .w(size::FORM_LABEL)
+                .w(size::form_label(cx))
                 .text_color(theme.palette.hint)
                 .child(text)
         };
@@ -284,9 +284,11 @@ impl ImportForm {
                     ),
             )
             .child(
-                row()
-                    .child(label(strings.csv_null()))
-                    .child(div().w(size::SELECT_WIDE).child(TextField::new(&self.null))),
+                row().child(label(strings.csv_null())).child(
+                    div()
+                        .w(size::select_wide(cx))
+                        .child(TextField::new(&self.null)),
+                ),
             )
     }
 
@@ -311,7 +313,7 @@ impl ImportForm {
                 .child(
                     div()
                         .flex_none()
-                        .w(size::SELECT_WIDE)
+                        .w(size::select_wide(cx))
                         .truncate()
                         .child(name),
                 )
@@ -325,7 +327,7 @@ impl ImportForm {
                 )
                 .child(
                     Select::new(("csv-column", index))
-                        .width(size::SELECT_WIDE * 1.5)
+                        .width(size::select_wide(cx) * 1.5)
                         .options(targets.clone())
                         .selected(Some(mapped.map_or(0, |target| target + 1)))
                         .on_select(move |choice, _, cx| {
@@ -341,14 +343,14 @@ impl ImportForm {
             .child(
                 div()
                     .flex_none()
-                    .w(size::SELECT_WIDE)
+                    .w(size::select_wide(cx))
                     .child(strings.csv_file_column()),
             )
             .child(div().flex_1().child(strings.csv_first_value()))
             .child(
                 div()
                     .flex_none()
-                    .w(size::SELECT_WIDE * 1.5)
+                    .w(size::select_wide(cx) * 1.5)
                     .child(strings.csv_table_column()),
             );
         let list = div()
@@ -356,7 +358,7 @@ impl ImportForm {
             .flex()
             .flex_col()
             .gap(size::TIGHT_GAP)
-            .max_h(size::CONTROL * 7.)
+            .max_h(size::control(cx) * 7.)
             .overflow_y_scroll()
             .children(rows.collect::<Vec<_>>());
         div()
@@ -375,11 +377,18 @@ impl ImportForm {
             .iter()
             .filter_map(|target| target.map(|target| self.columns[target].clone()))
             .collect();
-        let line = || div().flex().flex_none().h(size::ROW).items_center();
+        let line = || {
+            div()
+                .flex()
+                .flex_none()
+                .h(size::grid_row(cx))
+                .items_center()
+        };
+        let missing = SharedString::from(settings(cx).grid.null_text.clone());
         let cell = || {
             div()
                 .flex_none()
-                .w(size::SELECT_WIDE)
+                .w(size::select_wide(cx))
                 .px(size::CELL_PADDING)
                 .truncate()
         };
@@ -389,7 +398,7 @@ impl ImportForm {
         let body = self.rows.iter().map(|row| {
             line().children(row.cells.iter().map(|value| {
                 match value {
-                    Cell::Null => cell().text_color(theme.palette.hint).child("[NULL]"),
+                    Cell::Null => cell().text_color(theme.palette.hint).child(missing.clone()),
                     value => cell().child(
                         value
                             .as_text()
@@ -407,7 +416,9 @@ impl ImportForm {
             .flex()
             .flex_col()
             .flex_none()
-            .max_h(size::ROW * 10.)
+            .max_h(size::grid_row(cx) * 10.)
+            .text_size(size::grid_font(cx))
+            .line_height(size::grid_line(cx))
             .overflow_scroll()
             .border_1()
             .border_color(theme.palette.strong_border)
@@ -503,7 +514,7 @@ pub fn open(
         let ready = form.read(cx).ready(cx).is_some();
         dialog
             .title(strings.csv_title())
-            .width(size::DIALOG_WIDTH * 1.4)
+            .width(size::dialog_width(cx) * 1.4)
             .on_confirm(move |window, cx| {
                 entered(window, cx);
                 false

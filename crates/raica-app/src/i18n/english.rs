@@ -92,6 +92,148 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
         reason.to_string()
     }
 
+    fn settings_title(&self) -> &'static str {
+        "Settings"
+    }
+
+    fn settings_hint(&self) -> &'static str {
+        "Settings (Ctrl+,)"
+    }
+
+    fn font(&self) -> &'static str {
+        "Font"
+    }
+
+    fn font_default(&self) -> &'static str {
+        "Default"
+    }
+
+    fn text_size(&self) -> &'static str {
+        "Text size"
+    }
+
+    fn accent_colour(&self) -> &'static str {
+        "Accent colour"
+    }
+
+    fn density(&self) -> &'static str {
+        "Density"
+    }
+
+    fn corners(&self) -> &'static str {
+        "Corners"
+    }
+
+    fn tree_side(&self) -> &'static str {
+        "Side"
+    }
+
+    fn row_counts(&self) -> &'static str {
+        "Show estimated row counts"
+    }
+
+    fn line_spacing(&self) -> &'static str {
+        "Line spacing"
+    }
+
+    fn tab_width(&self) -> &'static str {
+        "Tab width"
+    }
+
+    fn keyword_case(&self) -> &'static str {
+        "Format keywords"
+    }
+
+    fn wrap_lines(&self) -> &'static str {
+        "Wrap long lines"
+    }
+
+    fn line_numbers(&self) -> &'static str {
+        "Show line numbers"
+    }
+
+    fn suggest_while_typing(&self) -> &'static str {
+        "Suggest while typing"
+    }
+
+    fn row_density(&self) -> &'static str {
+        "Row density"
+    }
+
+    fn grid_lines(&self) -> &'static str {
+        "Grid lines"
+    }
+
+    fn striped_rows(&self) -> &'static str {
+        "Striped rows"
+    }
+
+    fn null_text(&self) -> &'static str {
+        "Text for NULL"
+    }
+
+    fn rows_per_load(&self) -> &'static str {
+        "Rows per load"
+    }
+
+    fn show_status_bar(&self) -> &'static str {
+        "Show the status bar"
+    }
+
+    fn status_bar_note(&self) -> &'static str {
+        "It still shows while a transaction is open."
+    }
+
+    fn reopen_tabs(&self) -> &'static str {
+        "Reopen last tabs"
+    }
+
+    fn restore_section(&self) -> &'static str {
+        "Restore defaults"
+    }
+
+    fn restore_all(&self) -> &'static str {
+        "Restore all"
+    }
+
+    fn settings_sections(&self) -> [&'static str; 5] {
+        [
+            "Appearance",
+            "Object tree",
+            "SQL editor",
+            "Data grid",
+            "Window",
+        ]
+    }
+
+    fn densities(&self) -> [&'static str; 2] {
+        ["Compact", "Comfortable"]
+    }
+
+    fn tree_sides(&self) -> [&'static str; 2] {
+        ["Left", "Right"]
+    }
+
+    fn line_spacings(&self) -> [&'static str; 3] {
+        ["Tight", "Medium", "Loose"]
+    }
+
+    fn keyword_cases(&self) -> [&'static str; 3] {
+        ["UPPER", "lower", "Keep"]
+    }
+
+    fn grid_fonts(&self) -> [&'static str; 2] {
+        ["Interface", "Code"]
+    }
+
+    fn grid_line_choices(&self) -> [&'static str; 3] {
+        ["Both", "Horizontal", "None"]
+    }
+
+    fn formatted_value_note(&self) -> &'static str {
+        "Untick Format JSON to edit."
+    }
+
     fn cancel(&self) -> &'static str {
         "Cancel"
     }

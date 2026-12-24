@@ -18,7 +18,7 @@ pub(crate) type Cancel = Rc<dyn Fn(&mut Window, &mut App)>;
 
 pub struct Dialog {
     title: SharedString,
-    width: Pixels,
+    width: Option<Pixels>,
     body: Vec<AnyElement>,
     footer_start: Vec<AnyElement>,
     footer_end: Vec<AnyElement>,
@@ -32,7 +32,7 @@ impl Dialog {
     pub(crate) fn new() -> Self {
         Self {
             title: SharedString::default(),
-            width: size::DIALOG_WIDTH,
+            width: None,
             body: Vec::new(),
             footer_start: Vec::new(),
             footer_end: Vec::new(),
@@ -49,7 +49,7 @@ impl Dialog {
     }
 
     pub fn width(mut self, width: Pixels) -> Self {
-        self.width = width;
+        self.width = Some(width);
         self
     }
 
@@ -96,9 +96,9 @@ impl Dialog {
             .occlude()
             .flex()
             .flex_col()
-            .w(self.width)
+            .w(self.width.unwrap_or_else(|| size::dialog_width(cx)))
             .max_w(viewport.width - size::PANEL_PADDING * 2.)
-            .max_h(viewport.height - size::TOOLBAR * 2.)
+            .max_h(viewport.height - size::toolbar(cx) * 2.)
             .overflow_hidden()
             .bg(content.background)
             .border_1()
@@ -106,8 +106,8 @@ impl Dialog {
             .rounded(theme.shape.menu_radius)
             .shadow(theme.shadows.dialog.clone())
             .font_family(theme.font.clone())
-            .text_size(size::FONT)
-            .line_height(size::LINE)
+            .text_size(size::font(cx))
+            .line_height(size::line(cx))
             .text_color(content.text)
             .child(
                 div()
@@ -115,7 +115,7 @@ impl Dialog {
                     .flex_none()
                     .items_center()
                     .justify_between()
-                    .h(size::DIALOG_HEADER)
+                    .h(size::dialog_header(cx))
                     .pl(size::TAB_PADDING)
                     .pr(size::TIGHT_GAP)
                     .bg(header.background)

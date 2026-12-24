@@ -103,7 +103,7 @@ fn show(
         dialog
             .title(format!("{heading} · {}", state.draft.engine.label()))
             .flush()
-            .width(size::DIALOG_WIDTH)
+            .width(size::dialog_width(cx))
             .on_confirm(move |window, cx| {
                 confirm.update(cx, |form, cx| form.submit(window, cx));
                 false
@@ -767,7 +767,7 @@ impl Render for ConnectionForm {
             });
 
         let mut fields = Form::new()
-            .label_width(size::FORM_LABEL)
+            .label_width(size::form_label(cx))
             .row(strings.paste_url(), TextField::new(&self.url))
             .row(strings.database_kind(), div().flex().child(engines));
         if networked {
@@ -780,7 +780,11 @@ impl Render for ConnectionForm {
                     .gap(size::GAP)
                     .child(div().flex_1().child(TextField::new(&self.host)))
                     .child("Port")
-                    .child(div().w(size::PORT_WIDTH).child(TextField::new(&self.port))),
+                    .child(
+                        div()
+                            .w(size::port_width(cx))
+                            .child(TextField::new(&self.port)),
+                    ),
             );
             if self.draft.tunnel {
                 let through = self.ssh_host.read(cx).value().to_string();
@@ -930,7 +934,7 @@ impl Render for ConnectionForm {
         let tab = if networked { self.tab } else { MAIN_PAGE };
         let driver_page = (tab == DRIVER_PAGE).then(|| {
             let mut page = Form::new()
-                .label_width(size::FORM_LABEL)
+                .label_width(size::form_label(cx))
                 .row("SSL", div().flex().child(ssl))
                 .unlabeled(
                     div()
@@ -969,7 +973,7 @@ impl Render for ConnectionForm {
         });
         let tunnel_page = (tab == SSH_PAGE).then(|| {
             let toggled = form.clone();
-            let mut page = Form::new().label_width(size::FORM_LABEL).unlabeled(
+            let mut page = Form::new().label_width(size::form_label(cx)).unlabeled(
                 Checkbox::new("use-tunnel")
                     .label(strings.use_tunnel())
                     .checked(self.draft.tunnel)
@@ -998,7 +1002,7 @@ impl Render for ConnectionForm {
                         .child("Port")
                         .child(
                             div()
-                                .w(size::PORT_WIDTH)
+                                .w(size::port_width(cx))
                                 .child(TextField::new(&self.ssh_port)),
                         ),
                 )
@@ -1072,20 +1076,18 @@ impl Render for ConnectionForm {
                 .gap(size::GAP)
                 .p(size::PANEL_PADDING)
                 .child(page)
-                .child(
-                    div()
-                        .min_h(size::LINE)
-                        .children(status.map(|(tone, message, command)| {
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(size::BAR_GAP)
-                                .child(div().text_color(palette.ink(tone)).child(message))
-                                .children(command.map(|command| {
-                                    div().flex().child(copy_command_button(command, cx))
-                                }))
-                        })),
-                ),
+                .child(div().min_h(size::line(cx)).children(status.map(
+                    |(tone, message, command)| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(size::BAR_GAP)
+                            .child(div().text_color(palette.ink(tone)).child(message))
+                            .children(command.map(|command| {
+                                div().flex().child(copy_command_button(command, cx))
+                            }))
+                    },
+                ))),
         )
     }
 }

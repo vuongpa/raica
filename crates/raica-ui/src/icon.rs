@@ -153,10 +153,17 @@ enum Paint {
     Toned(Tone),
 }
 
+#[derive(Clone, Copy)]
+enum Extent {
+    Normal,
+    Small,
+    Exact(Pixels),
+}
+
 #[derive(IntoElement)]
 pub struct Icon {
     name: IconName,
-    size: Pixels,
+    size: Extent,
     paint: Paint,
 }
 
@@ -164,17 +171,18 @@ impl Icon {
     pub fn new(name: IconName) -> Self {
         Self {
             name,
-            size: size::ICON,
+            size: Extent::Normal,
             paint: Paint::Themed,
         }
     }
 
-    pub fn small(self) -> Self {
-        self.sized(size::SMALL_ICON)
+    pub fn small(mut self) -> Self {
+        self.size = Extent::Small;
+        self
     }
 
     pub fn sized(mut self, size: Pixels) -> Self {
-        self.size = size;
+        self.size = Extent::Exact(size);
         self
     }
 
@@ -209,19 +217,24 @@ impl RenderOnce for Icon {
                 .icon_colors(self.name)
                 .map_or((inherited, None), |colors| (colors.stroke, colors.fill)),
         };
+        let extent = match self.size {
+            Extent::Normal => size::icon(cx),
+            Extent::Small => size::small_icon(cx),
+            Extent::Exact(extent) => extent,
+        };
         let layer = |path: &'static str, color: Hsla| {
             svg()
                 .absolute()
                 .top_0()
                 .left_0()
                 .path(path)
-                .size(self.size)
+                .size(extent)
                 .text_color(color)
         };
         div()
             .relative()
             .flex_none()
-            .size(self.size)
+            .size(extent)
             .children(
                 self.name
                     .fill_path()

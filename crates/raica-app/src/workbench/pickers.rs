@@ -169,7 +169,7 @@ impl Render for Picker {
                 .flex()
                 .items_center()
                 .gap(size::ICON_GAP)
-                .h(size::ROW)
+                .h(size::row(cx))
                 .flex_none()
                 .px(size::PADDING)
                 .cursor_pointer()
@@ -198,7 +198,7 @@ impl Render for Picker {
                     .id("choices")
                     .flex()
                     .flex_col()
-                    .h(size::ROW * 18.)
+                    .h(size::row(cx) * 18.)
                     .overflow_y_scroll()
                     .border_1()
                     .border_color(theme.palette.strong_border)
@@ -229,7 +229,7 @@ fn show(
     window.open_dialog(cx, move |dialog: Dialog, _, cx| {
         let dialog = dialog
             .title(title)
-            .width(size::DIALOG_WIDTH)
+            .width(size::dialog_width(cx))
             .child(picker.clone());
         let Some((shell, connection, database)) = new_script.clone() else {
             return dialog;

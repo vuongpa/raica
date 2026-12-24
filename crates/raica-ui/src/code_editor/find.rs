@@ -255,7 +255,7 @@ impl CodeEditor {
                     TextField::new(&find.replacement)
                         .compact()
                         .code()
-                        .width(size::MENU_WIDTH),
+                        .width(size::menu_width(cx)),
                 )
                 .child(
                     Button::new("find-replace")

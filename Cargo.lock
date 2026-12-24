@@ -4659,6 +4659,7 @@ dependencies = [
  "gpui",
  "gpui-base",
  "gpui_platform",
+ "raica-domain",
 ]
 
 [[package]]

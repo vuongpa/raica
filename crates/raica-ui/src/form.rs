@@ -5,19 +5,10 @@ use gpui::{
 
 use crate::theme::{Surface, Theme, size};
 
-#[derive(IntoElement)]
+#[derive(Default, IntoElement)]
 pub struct Form {
-    label_width: Pixels,
+    label_width: Option<Pixels>,
     rows: Vec<(Option<SharedString>, AnyElement)>,
-}
-
-impl Default for Form {
-    fn default() -> Self {
-        Self {
-            label_width: size::FORM_LABEL,
-            rows: Vec::new(),
-        }
-    }
 }
 
 impl Form {
@@ -26,7 +17,7 @@ impl Form {
     }
 
     pub fn label_width(mut self, width: Pixels) -> Self {
-        self.label_width = width;
+        self.label_width = Some(width);
         self
     }
 
@@ -45,13 +36,13 @@ impl Form {
 impl RenderOnce for Form {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let secondary = Theme::of(cx).surface(Surface::Content).secondary;
-        let width = self.label_width;
+        let width = self.label_width.unwrap_or_else(|| size::form_label(cx));
         let rows = self.rows.into_iter().map(move |(label, field)| {
             div()
                 .flex()
                 .items_center()
                 .gap(size::TAB_PADDING + size::TIGHT_GAP)
-                .min_h(size::CONTROL)
+                .min_h(size::control(cx))
                 .child(
                     div()
                         .flex()

@@ -8,8 +8,8 @@ use uuid::Uuid;
 use crate::{
     Cell, Column, CommitMode, ConnectionId, ConnectionProfile, CsvImport, Engine, Error, Execution,
     Failure, Language, PageRequest, Refusal, Result, ResultSet, RowChange, SafeRun, SchemaObject,
-    ServerMessages, ServerSession, ServerSessions, SessionAction, SessionState, TableKind,
-    TableRef, TableStructure, TableSummary, Transport, UndoId, UndoRecord, Work,
+    ServerMessages, ServerSession, ServerSessions, SessionAction, SessionState, Settings,
+    TableKind, TableRef, TableStructure, TableSummary, Transport, UndoId, UndoRecord, Work,
 };
 
 #[async_trait]
@@ -380,6 +380,7 @@ pub struct Workspace {
     pub language: Language,
     pub local_reviewed: bool,
     pub editor_height: Option<u32>,
+    pub settings: Settings,
 }
 
 pub trait WorkspaceStore: Send + Sync {

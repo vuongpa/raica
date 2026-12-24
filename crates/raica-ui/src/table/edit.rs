@@ -130,7 +130,7 @@ impl<S: TableSource> DataTable<S> {
                 cx.stop_propagation();
                 table.cancel_edit(window, cx);
             }))
-            .child(TextField::new(&editing.state).bare().compact())
+            .child(TextField::new(&editing.state).bare().grid())
             .into_any_element()
     }
 
@@ -143,7 +143,10 @@ impl<S: TableSource> DataTable<S> {
         let position = point(
             self.bounds.left() + self.row_number_width + self.column_left(cell.column)
                 - self.horizontal.scrolled(),
-            self.bounds.top() + size::HEADER + size::ROW * (cell.row + 1) + scrolled,
+            self.bounds.top()
+                + size::grid_header(cx)
+                + size::grid_row(cx) * (cell.row + 1)
+                + scrolled,
         );
         Some(
             deferred(
@@ -152,7 +155,7 @@ impl<S: TableSource> DataTable<S> {
                     .snap_to_window_with_margin(size::TAB_PADDING)
                     .child(
                         div()
-                            .max_w(size::MENU_MAX_WIDTH)
+                            .max_w(size::menu_max_width(cx))
                             .px(size::FIELD_PADDING)
                             .py(size::TIGHT_GAP)
                             .bg(tone.soft)
@@ -162,8 +165,8 @@ impl<S: TableSource> DataTable<S> {
                             .shadow(theme.shadows.menu.clone())
                             .text_color(tone.soft_text)
                             .font_family(theme.font.clone())
-                            .text_size(size::FONT)
-                            .line_height(size::LINE)
+                            .text_size(size::font(cx))
+                            .line_height(size::line(cx))
                             .child(refusal.message.clone()),
                     ),
             )

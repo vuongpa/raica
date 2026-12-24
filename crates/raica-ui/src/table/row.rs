@@ -9,12 +9,13 @@ use super::{
     selection::{CellPosition, Selection},
     source::{RowMark, TableSource},
     view::{DataTable, DataTableEvent},
-    widths::display_text,
+    widths::{display_text, null_text},
 };
 use crate::{
     icon::{Icon, IconName},
     theme::{Surface, Theme, size},
 };
+use raica_domain::GridLines;
 
 impl<S: TableSource> DataTable<S> {
     pub(super) fn render_rows(
@@ -51,7 +52,7 @@ impl<S: TableSource> DataTable<S> {
             .id(("table-row", row))
             .flex()
             .w_full()
-            .h(size::ROW)
+            .h(size::grid_row(cx))
             .whitespace_nowrap()
             .child(
                 div()
@@ -143,7 +144,7 @@ impl<S: TableSource> DataTable<S> {
             Some(palette.row_inserted)
         } else if cell.edited {
             Some(palette.cell_edited)
-        } else if row % 2 == 1 {
+        } else if row % 2 == 1 && theme.settings.grid.stripes {
             Some(palette.stripe)
         } else {
             None
@@ -152,7 +153,7 @@ impl<S: TableSource> DataTable<S> {
         let link = cell.link && !null;
         let text = cell
             .text
-            .map_or_else(|| self.source.null_text(), |text| display_text(&text));
+            .map_or_else(|| null_text(&self.source, cx), |text| display_text(&text));
         let left = self.column_left(column) - self.horizontal.scrolled();
         let editor = self
             .editing
@@ -167,7 +168,7 @@ impl<S: TableSource> DataTable<S> {
                 .cursor_pointer()
                 .child(
                     Icon::new(IconName::Link)
-                        .small()
+                        .sized(size::grid_small_icon(cx))
                         .color(theme.palette.accent),
                 )
                 .on_mouse_down(
@@ -199,8 +200,12 @@ impl<S: TableSource> DataTable<S> {
             .items_center()
             .px(size::CELL_PADDING)
             .overflow_hidden()
-            .border_r_1()
-            .border_b_1()
+            .when(theme.settings.grid.lines == GridLines::Both, |this| {
+                this.border_r_1()
+            })
+            .when(theme.settings.grid.lines != GridLines::None, |this| {
+                this.border_b_1()
+            })
             .border_color(palette.grid_line)
             .when_some(background, |this, background| this.bg(background))
             .when(numeric, |this| this.justify_end())

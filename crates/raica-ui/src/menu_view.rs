@@ -198,7 +198,13 @@ impl MenuView {
         }
     }
 
-    fn placement(&self, depth: usize, padding: Pixels, window: &Window) -> (Point<Pixels>, Anchor) {
+    fn placement(
+        &self,
+        depth: usize,
+        padding: Pixels,
+        window: &Window,
+        cx: &App,
+    ) -> (Point<Pixels>, Anchor) {
         if depth == 0 {
             return match self.origin {
                 MenuOrigin::At(position) => (position, Anchor::TopLeft),
@@ -216,7 +222,7 @@ impl MenuView {
             .get()
             .size
             .width
-            .max(size::MENU_WIDTH);
+            .max(size::menu_width(cx));
         let top = row.top() - padding - size::BORDER;
         if panel.right() + width > window.viewport_size().width {
             (point(panel.left(), top), Anchor::TopRight)
@@ -283,7 +289,7 @@ impl MenuView {
             .flex()
             .flex_none()
             .items_center()
-            .h(size::MENU_ITEM)
+            .h(size::menu_item(cx))
             .px(size::MENU_ITEM_PADDING)
             .mx(shape.row_inset)
             .rounded(shape.row_radius)
@@ -312,7 +318,7 @@ impl MenuView {
                 row.when(marks, |this| {
                     this.child(
                         div()
-                            .w(size::MENU_GUTTER)
+                            .w(size::menu_gutter(cx))
                             .flex_none()
                             .children(mark.map(|icon| {
                                 let icon = Icon::new(icon);
@@ -328,7 +334,7 @@ impl MenuView {
                 .child(div().flex_1().min_w(size::PANEL_PADDING))
                 .children(shortcut.map(|shortcut| {
                     div()
-                        .text_size(size::SMALL_FONT)
+                        .text_size(size::small_font(cx))
                         .text_color(secondary)
                         .child(shortcut)
                 }))
@@ -339,7 +345,7 @@ impl MenuView {
             } => row
                 .when(*disabled, |this| this.text_color(disabled_text))
                 .when(marks, |this| {
-                    this.child(div().w(size::MENU_GUTTER).flex_none())
+                    this.child(div().w(size::menu_gutter(cx)).flex_none())
                 })
                 .child(label.clone())
                 .child(div().flex_1().min_w(size::PANEL_PADDING))
@@ -356,13 +362,13 @@ impl MenuView {
                 .mx(shape.row_inset)
                 .px(size::MENU_ITEM_PADDING)
                 .py(size::TIGHT_GAP)
-                .text_size(size::SMALL_FONT)
+                .text_size(size::small_font(cx))
                 .text_color(content.secondary)
                 .child(text.clone())
                 .into_any_element(),
             MenuEntry::Note(text) => div()
                 .flex_none()
-                .w(size::MENU_WIDTH - shape.row_inset * 2.)
+                .w(size::menu_width(cx) - shape.row_inset * 2.)
                 .mx(shape.row_inset)
                 .px(size::MENU_ITEM_PADDING)
                 .py(size::TIGHT_GAP)
@@ -381,7 +387,7 @@ impl MenuView {
             .collect();
         let theme = Theme::of(cx);
         let content = theme.surface(Surface::Menu);
-        let (position, anchor) = self.placement(depth, theme.shape.menu_padding, window);
+        let (position, anchor) = self.placement(depth, theme.shape.menu_padding, window, cx);
         let max_height = window.viewport_size().height - size::PANEL_PADDING;
         deferred(
             anchored()
@@ -394,8 +400,8 @@ impl MenuView {
                         .occlude()
                         .flex()
                         .flex_col()
-                        .min_w(size::MENU_WIDTH)
-                        .max_w(size::MENU_MAX_WIDTH)
+                        .min_w(size::menu_width(cx))
+                        .max_w(size::menu_max_width(cx))
                         .max_h(max_height)
                         .overflow_y_scroll()
                         .py(theme.shape.menu_padding)
@@ -405,8 +411,8 @@ impl MenuView {
                         .rounded(theme.shape.menu_radius)
                         .shadow(theme.shadows.menu.clone())
                         .font_family(theme.font.clone())
-                        .text_size(size::FONT)
-                        .line_height(size::LINE)
+                        .text_size(size::font(cx))
+                        .line_height(size::line(cx))
                         .text_color(content.text)
                         .whitespace_nowrap()
                         .on_prepaint(move |measured, window, _| {

@@ -137,6 +137,7 @@ struct Scope<'a> {
     profile: &'a ConnectionProfile,
     needle: &'a str,
     strings: &'static dyn Strings,
+    row_counts: bool,
 }
 
 impl NavigatorModel {
@@ -196,6 +197,7 @@ impl NavigatorModel {
         hub: &ConnectionHub,
         filter: &str,
         strings: &'static dyn Strings,
+        row_counts: bool,
     ) -> Vec<TreeNode> {
         self.nodes.clear();
         self.wanted_columns.clear();
@@ -208,6 +210,7 @@ impl NavigatorModel {
                     profile,
                     needle: &needle,
                     strings,
+                    row_counts,
                 })
             })
             .collect()
@@ -644,7 +647,7 @@ impl NavigatorModel {
             .icon(icon)
             .opens()
             .expandable(open);
-        if let Some(rows) = summary.estimated_rows {
+        if let Some(rows) = summary.estimated_rows.filter(|_| scope.row_counts) {
             node = node.detail(scope.strings.compact_number(rows));
         }
         if !open {

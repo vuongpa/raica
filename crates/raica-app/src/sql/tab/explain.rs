@@ -9,7 +9,7 @@ use raica_domain::{
     sql::{error_in_explained, explain_of, plan_of},
 };
 
-use super::{DEFAULT_FETCH, Running, SqlTab, Then};
+use super::{Running, SqlTab, Then};
 use crate::{
     i18n::{Message, tr},
     sql::{
@@ -18,6 +18,8 @@ use crate::{
         spot::spot,
     },
 };
+
+const PLAN_ROWS: usize = 200;
 
 pub(super) fn as_plan(engine: Engine, mut execution: Execution) -> Result<Execution> {
     let Outcome::Rows(raw) = &execution.outcome else {
@@ -97,12 +99,7 @@ impl SqlTab {
                     cx.background_executor()
                         .spawn(async move {
                             session
-                                .execute_reporting(
-                                    Some(&database),
-                                    &text,
-                                    DEFAULT_FETCH as usize,
-                                    false,
-                                )
+                                .execute_reporting(Some(&database), &text, PLAN_ROWS, false)
                                 .await
                         })
                         .await
@@ -174,7 +171,7 @@ impl SqlTab {
             title: Some(tr(cx).plan_title().into()),
             statement,
             origin: (self.connection, self.database.clone()),
-            limit: DEFAULT_FETCH as usize,
+            limit: PLAN_ROWS,
             pinned: false,
             plan: true,
             execution: result,

@@ -68,7 +68,7 @@ impl RenderOnce for FindBar {
                 TextField::new(&self.query)
                     .compact()
                     .code()
-                    .width(size::MENU_WIDTH),
+                    .width(size::menu_width(cx)),
             )
             .children(self.options)
             .child(

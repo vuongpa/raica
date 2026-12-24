@@ -79,10 +79,14 @@ impl RenderOnce for TextArea {
         let focus = self.state.read(cx).presentation().focus_handle().clone();
         let focused = focus.is_focused(window);
         let target = self.state.clone();
-        let font = if self.code {
-            theme.code_font.clone()
+        let (font, text, leading) = if self.code {
+            (
+                theme.code_font.clone(),
+                size::editor_font(cx),
+                size::editor_line(cx),
+            )
         } else {
-            theme.font.clone()
+            (theme.font.clone(), size::font(cx), size::line(cx))
         };
 
         InputBase::new(("text-area", self.state.entity_id()))
@@ -107,8 +111,8 @@ impl RenderOnce for TextArea {
                     .shadow(theme.shadows.field.clone())
             })
             .font_family(font)
-            .text_size(size::FONT)
-            .line_height(size::LINE)
+            .text_size(text)
+            .line_height(leading)
             .text_color(surface.text)
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 if !window.default_prevented() {

@@ -177,7 +177,7 @@ impl HistoryPanel {
             .items_center()
             .gap(size::GAP)
             .w_full()
-            .h(size::ROW * 2. + size::GAP)
+            .h(size::row(cx) * 2. + size::GAP)
             .px(size::PADDING)
             .border_b_1()
             .border_color(theme.palette.grid_line)

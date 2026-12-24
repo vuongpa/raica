@@ -37,17 +37,18 @@ impl RenderOnce for Toolbar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let surface = Theme::of(cx).surface(self.surface);
         let height = match self.surface {
-            Surface::Toolbar => size::TOOLBAR,
-            _ => size::SUB_BAR,
+            Surface::Toolbar => size::toolbar(cx),
+            _ => size::sub_bar(cx),
         };
         let footer = self.surface == Surface::Footer;
         div()
             .flex()
             .flex_none()
+            .flex_wrap()
             .items_center()
-            .gap(size::BAR_GAP)
+            .gap_x(size::BAR_GAP)
             .w_full()
-            .h(height)
+            .min_h(height)
             .px(size::FIELD_PADDING)
             .overflow_hidden()
             .whitespace_nowrap()
@@ -57,7 +58,13 @@ impl RenderOnce for Toolbar {
             .when(!footer, |this| this.border_b_1())
             .text_color(surface.text)
             .children(self.children)
-            .child(div().flex_1().min_w_0())
-            .children(self.end)
+            .when(!self.end.is_empty(), |this| {
+                this.child(div().flex_1().min_w_0())
+            })
+            .children(
+                self.end
+                    .into_iter()
+                    .map(|element| div().flex().min_w_0().ml_auto().child(element)),
+            )
     }
 }

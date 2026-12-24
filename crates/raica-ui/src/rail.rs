@@ -28,7 +28,7 @@ impl RenderOnce for Rail {
             .flex_none()
             .items_center()
             .gap(size::TIGHT_GAP)
-            .w(size::RAIL)
+            .w(size::rail(cx))
             .h_full()
             .py(size::GHOST_PADDING)
             .bg(surface.background)

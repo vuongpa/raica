@@ -1,7 +1,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    AnyElement, App, Decorations, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    AnyElement, App, Decorations, Div, InteractiveElement, IntoElement, MouseButton, ParentElement,
     RenderOnce, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _,
     solid_background,
 };
@@ -49,10 +49,9 @@ impl ParentElement for TitleBar {
     }
 }
 
-fn group(children: Vec<AnyElement>) -> impl IntoElement {
+fn group(children: Vec<AnyElement>) -> Div {
     div()
         .flex()
-        .flex_none()
         .items_center()
         .gap(size::BAR_GAP)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -71,7 +70,7 @@ fn window_controls(window: &Window, cx: &App) -> impl IntoElement {
         icon_button(id, icon)
             .surface(Surface::Toolbar)
             .monochrome()
-            .width(size::WINDOW_BUTTON)
+            .width(size::window_button(cx))
     };
     group(vec![
         button("window-minimize", IconName::Minimize)
@@ -87,6 +86,7 @@ fn window_controls(window: &Window, cx: &App) -> impl IntoElement {
             .on_click(|_, window, cx| window.request_window_close(cx))
             .into_any_element(),
     ])
+    .flex_none()
 }
 
 impl RenderOnce for TitleBar {
@@ -113,7 +113,7 @@ impl RenderOnce for TitleBar {
             .flex_none()
             .items_center()
             .gap(size::BAR_GAP)
-            .h(size::TOOLBAR)
+            .min_h(size::toolbar(cx))
             .w_full()
             .px(size::FIELD_PADDING)
             .when(mac, |this| this.pl(size::TRAFFIC_LIGHTS))
@@ -140,9 +140,9 @@ impl RenderOnce for TitleBar {
                     window.zoom_window();
                 }
             })
-            .child(group(self.children))
+            .child(group(self.children).flex_wrap().min_w_0())
             .child(div().flex_1().min_w_0())
-            .child(group(self.end))
+            .child(group(self.end).flex_none())
             .when(controls, |this| this.child(window_controls(window, cx)))
     }
 }

@@ -195,7 +195,7 @@ impl SchemaView {
                 .items_center()
                 .gap(size::GAP)
                 .w_full()
-                .h(size::CONTROL)
+                .h(size::control(cx))
                 .px(size::PADDING)
                 .border_b_1()
                 .border_color(theme.palette.grid_line)
@@ -214,14 +214,14 @@ impl SchemaView {
                 )
                 .child(
                     div()
-                        .w(size::FORM_LABEL * 0.5)
+                        .w(size::form_label(cx) * 0.5)
                         .flex_none()
                         .text_color(theme.ink(tone))
                         .child(strings.change(difference.change)),
                 )
                 .child(
                     div()
-                        .w(size::FORM_LABEL * 1.4)
+                        .w(size::form_label(cx) * 1.4)
                         .flex_none()
                         .child(strings.object(difference.object)),
                 )

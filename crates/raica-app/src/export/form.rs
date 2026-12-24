@@ -205,7 +205,7 @@ pub fn open(
         };
         dialog
             .title(title.clone())
-            .width(size::DIALOG_WIDTH)
+            .width(size::dialog_width(cx))
             .on_confirm(move |window, cx| entered(window, cx))
             .child(form.clone())
             .footer(

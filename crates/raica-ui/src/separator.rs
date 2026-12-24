@@ -25,7 +25,7 @@ impl RenderOnce for Separator {
         div()
             .flex_none()
             .w(size::BORDER)
-            .h(size::SEPARATOR)
+            .h(size::separator(cx))
             .mx(size::SEPARATOR_MARGIN)
             .bg(Theme::of(cx).surface(self.surface).border)
     }

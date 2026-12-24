@@ -31,10 +31,11 @@ impl RenderOnce for StatusBar {
         div()
             .flex()
             .flex_none()
+            .flex_wrap()
             .items_center()
-            .gap(size::PANEL_PADDING)
+            .gap_x(size::PANEL_PADDING)
             .w_full()
-            .h(size::STATUS_BAR)
+            .min_h(size::status_bar(cx))
             .px(size::TAB_PADDING)
             .overflow_hidden()
             .whitespace_nowrap()
@@ -42,9 +43,13 @@ impl RenderOnce for StatusBar {
             .border_t_1()
             .border_color(surface.border)
             .text_color(surface.text)
-            .text_size(size::SMALL_FONT)
+            .text_size(size::small_font(cx))
             .children(self.children)
             .child(div().flex_1().min_w_0())
-            .children(self.end)
+            .children(
+                self.end
+                    .into_iter()
+                    .map(|element| div().flex().min_w_0().ml_auto().child(element)),
+            )
     }
 }

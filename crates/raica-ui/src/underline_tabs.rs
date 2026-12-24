@@ -78,7 +78,7 @@ impl RenderOnce for UnderlineTabs {
             .flex()
             .flex_none()
             .w_full()
-            .h(size::DIALOG_HEADER)
+            .h(size::dialog_header(cx))
             .px(size::PANEL_PADDING)
             .gap(size::PANEL_PADDING + size::GHOST_PADDING)
             .border_b_1()

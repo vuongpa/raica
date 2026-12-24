@@ -165,11 +165,12 @@ impl Workbench {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let compact = window.viewport_size().width < size::COMPACT_WINDOW;
+        let compact = window.viewport_size().width < size::compact_window(cx);
+        let cramped = window.viewport_size().width < size::cramped_window(cx);
         let narrow = if compact {
-            size::SELECT_NARROW
+            size::select_narrow(cx)
         } else {
-            size::SELECT_WIDE
+            size::select_wide(cx)
         };
         let strings = tr(cx);
         let shell = cx.entity();
@@ -271,13 +272,18 @@ impl Workbench {
             .child(self.connection_picker(
                 connection,
                 if compact {
-                    size::SELECT_CONNECTION_NARROW
+                    size::select_connection_narrow(cx)
                 } else {
-                    size::SELECT_CONNECTION
+                    size::select_connection(cx)
                 },
                 cx,
             ));
-        if let Some(picker) = self.schema_picker(key.as_ref(), narrow, cx) {
+        let schema_width = if compact {
+            size::select_schema_narrow(cx)
+        } else {
+            narrow
+        };
+        if let Some(picker) = self.schema_picker(key.as_ref(), schema_width, cx) {
             bar = bar.child(picker);
         }
         let language = self.language;
@@ -347,7 +353,7 @@ impl Workbench {
                     true,
                     |shell, window, cx| shell.open_history(window, cx),
                 ))
-                .child(
+                .children((!cramped).then(|| {
                     Button::new("language")
                         .surface(Surface::Toolbar)
                         .icon(IconName::Language)
@@ -368,9 +374,9 @@ impl Workbench {
                                     )
                                 },
                             )
-                        }),
-                )
-                .child(
+                        })
+                }))
+                .children((!cramped).then(|| {
                     Button::new("theme")
                         .surface(Surface::Toolbar)
                         .icon(match Theme::of(cx).appearance {
@@ -396,8 +402,16 @@ impl Workbench {
                                     },
                                 ))
                             })
-                        }),
-                )
+                        })
+                }))
+                .child(tool(
+                    &shell,
+                    "settings",
+                    IconName::Settings,
+                    strings.settings_hint(),
+                    true,
+                    |shell, window, cx| shell.open_settings(window, cx),
+                ))
                 .child(help_button(strings.help())),
         )
     }

@@ -184,13 +184,13 @@ fn mark(
         .flex_none()
         .items_center()
         .justify_center()
-        .size(size::ICON)
+        .size(size::icon(cx))
         .rounded(theme.shape.radius)
         .hover(|style| style.bg(hover))
         .tooltip(Tooltip::text(label))
         .child(
             Icon::new(icon)
-                .sized(size::CLOSE_ICON)
+                .sized(size::close_icon(cx))
                 .color(theme.palette.hint),
         )
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
@@ -242,9 +242,9 @@ fn render_tab(
         .gap(size::ICON_GAP)
         .px(size::TAB_PADDING)
         .h(if selected {
-            size::TAB_ACTIVE
+            size::tab_active(cx)
         } else {
-            size::TAB
+            size::tab(cx)
         })
         .when(!selected, |this| this.mb(size::BORDER).border_b_1())
         .bg(background)
@@ -268,7 +268,7 @@ fn render_tab(
             )
         })
         .children(tab.icon.map(Icon::new))
-        .child(div().max_w(size::TAB_MAX_WIDTH).truncate().child(title))
+        .child(div().max_w(size::tab_max_width(cx)).truncate().child(title))
         .when_some(pin, |this, pin| {
             this.child(mark(IconName::Pin, index, pin, labels.unpin.clone(), cx))
         })
@@ -331,7 +331,7 @@ impl RenderOnce for TabStrip {
             .items_end()
             .w_full()
             .min_w_0()
-            .h(size::TAB_BAR)
+            .h(size::tab_bar(cx))
             .bg(bar.background)
             .text_color(bar.text)
             .whitespace_nowrap()

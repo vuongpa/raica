@@ -252,7 +252,7 @@ impl SlowView {
                     .p(size::PANEL_PADDING)
                     .child(
                         div()
-                            .max_w(size::DIALOG_WIDTH)
+                            .max_w(size::dialog_width(cx))
                             .child(strings.blocked(blocked)),
                     )
                     .children(fix.map(|fix| {

@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _,
+    App, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -13,10 +13,15 @@ use crate::{
 
 type Select = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
+enum Item {
+    Label(SharedString),
+    Swatch(Hsla),
+}
+
 #[derive(IntoElement)]
 pub struct Segmented {
     id: ElementId,
-    items: Vec<SharedString>,
+    items: Vec<Item>,
     selected: usize,
     on_select: Option<Select>,
 }
@@ -32,7 +37,12 @@ impl Segmented {
     }
 
     pub fn item(mut self, label: impl Into<SharedString>) -> Self {
-        self.items.push(label.into());
+        self.items.push(Item::Label(label.into()));
+        self
+    }
+
+    pub fn swatch(mut self, color: Hsla) -> Self {
+        self.items.push(Item::Swatch(color));
         self
     }
 
@@ -54,11 +64,11 @@ impl RenderOnce for Segmented {
         let normal = theme.palette.segment;
         let active = theme.palette.segment_selected;
         let radius = theme.shape.radius;
-        let inner = radius - size::BORDER;
+        let inner = (radius - size::BORDER).max(px(0.));
         let count = self.items.len();
         let selected = self.selected;
         let on_select = self.on_select;
-        let items = self.items.into_iter().enumerate().map(|(index, label)| {
+        let items = self.items.into_iter().enumerate().map(|(index, item)| {
             let style = if index == selected { active } else { normal };
             let on_select = on_select.clone();
             div()
@@ -77,7 +87,21 @@ impl RenderOnce for Segmented {
                 .when(index != selected, |this| {
                     this.hover(|hover| hover.bg(normal.hover))
                 })
-                .child(label)
+                .map(|this| match item {
+                    Item::Label(label) => this.child(label),
+                    Item::Swatch(color) => this.child(
+                        div()
+                            .size(size::check(cx))
+                            .bg(color)
+                            .border_1()
+                            .border_color(if index == selected {
+                                style.text
+                            } else {
+                                normal.border
+                            })
+                            .rounded(inner),
+                    ),
+                })
                 .when(reachable, |this| tab_stop(this, false, cx))
                 .when_some(on_select, |this, on_select| {
                     this.on_click(move |_, window, cx| on_select(index, window, cx))
@@ -87,7 +111,7 @@ impl RenderOnce for Segmented {
             .id(self.id)
             .flex()
             .flex_none()
-            .h(size::SEGMENT)
+            .h(size::segment(cx))
             .border_1()
             .border_color(normal.border)
             .rounded(radius)

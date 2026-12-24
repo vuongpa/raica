@@ -44,15 +44,15 @@ impl Render for Tooltip {
         let theme = Theme::of(cx);
         div().pt(size::GAP).pl(size::GAP).child(
             div()
-                .max_w(size::MENU_MAX_WIDTH)
+                .max_w(size::menu_max_width(cx))
                 .px(size::FIELD_PADDING)
                 .py(size::TIGHT_GAP)
                 .rounded(theme.shape.radius)
                 .bg(theme.palette.tooltip_background)
                 .text_color(theme.palette.tooltip_text)
                 .font_family(theme.font.clone())
-                .text_size(size::FONT)
-                .line_height(size::LINE)
+                .text_size(size::font(cx))
+                .line_height(size::line(cx))
                 .child(content),
         )
     }

@@ -41,7 +41,7 @@ pub fn open_password_prompt(
         let accepted = typed.clone();
         dialog
             .title(strings.password())
-            .width(size::DIALOG_WIDTH)
+            .width(size::dialog_width(cx))
             .on_confirm(move |_, cx| {
                 entered(Some(confirmed.read(cx).value().to_string()), cx);
                 true

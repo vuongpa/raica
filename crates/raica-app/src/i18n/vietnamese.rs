@@ -310,6 +310,148 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
         }
     }
 
+    fn settings_title(&self) -> &'static str {
+        "Thiết lập"
+    }
+
+    fn settings_hint(&self) -> &'static str {
+        "Thiết lập (Ctrl+,)"
+    }
+
+    fn font(&self) -> &'static str {
+        "Phông chữ"
+    }
+
+    fn font_default(&self) -> &'static str {
+        "Mặc định"
+    }
+
+    fn text_size(&self) -> &'static str {
+        "Cỡ chữ"
+    }
+
+    fn accent_colour(&self) -> &'static str {
+        "Màu nhấn"
+    }
+
+    fn density(&self) -> &'static str {
+        "Mật độ"
+    }
+
+    fn corners(&self) -> &'static str {
+        "Bo góc"
+    }
+
+    fn tree_side(&self) -> &'static str {
+        "Vị trí"
+    }
+
+    fn row_counts(&self) -> &'static str {
+        "Hiện số dòng ước lượng"
+    }
+
+    fn line_spacing(&self) -> &'static str {
+        "Giãn dòng"
+    }
+
+    fn tab_width(&self) -> &'static str {
+        "Độ rộng tab"
+    }
+
+    fn keyword_case(&self) -> &'static str {
+        "Từ khoá khi định dạng"
+    }
+
+    fn wrap_lines(&self) -> &'static str {
+        "Tự xuống dòng"
+    }
+
+    fn line_numbers(&self) -> &'static str {
+        "Hiện số dòng"
+    }
+
+    fn suggest_while_typing(&self) -> &'static str {
+        "Gợi ý khi gõ"
+    }
+
+    fn row_density(&self) -> &'static str {
+        "Mật độ dòng"
+    }
+
+    fn grid_lines(&self) -> &'static str {
+        "Đường kẻ"
+    }
+
+    fn striped_rows(&self) -> &'static str {
+        "Kẻ sọc dòng"
+    }
+
+    fn null_text(&self) -> &'static str {
+        "Chữ hiện cho NULL"
+    }
+
+    fn rows_per_load(&self) -> &'static str {
+        "Số dòng mỗi lần nạp"
+    }
+
+    fn show_status_bar(&self) -> &'static str {
+        "Hiện thanh trạng thái"
+    }
+
+    fn status_bar_note(&self) -> &'static str {
+        "Còn giao dịch đang mở thì vẫn hiện."
+    }
+
+    fn reopen_tabs(&self) -> &'static str {
+        "Mở lại tab lần trước"
+    }
+
+    fn restore_section(&self) -> &'static str {
+        "Khôi phục mặc định"
+    }
+
+    fn restore_all(&self) -> &'static str {
+        "Khôi phục tất cả"
+    }
+
+    fn settings_sections(&self) -> [&'static str; 5] {
+        [
+            "Giao diện",
+            "Cây đối tượng",
+            "Trình soạn SQL",
+            "Lưới dữ liệu",
+            "Cửa sổ",
+        ]
+    }
+
+    fn densities(&self) -> [&'static str; 2] {
+        ["Gọn", "Thoáng"]
+    }
+
+    fn tree_sides(&self) -> [&'static str; 2] {
+        ["Trái", "Phải"]
+    }
+
+    fn line_spacings(&self) -> [&'static str; 3] {
+        ["Sát", "Vừa", "Thoáng"]
+    }
+
+    fn keyword_cases(&self) -> [&'static str; 3] {
+        ["HOA", "thường", "Giữ nguyên"]
+    }
+
+    fn grid_fonts(&self) -> [&'static str; 2] {
+        ["Giao diện", "Code"]
+    }
+
+    fn grid_line_choices(&self) -> [&'static str; 3] {
+        ["Cả hai", "Chỉ ngang", "Không"]
+    }
+
+    fn formatted_value_note(&self) -> &'static str {
+        "Bỏ chọn Định dạng JSON để sửa."
+    }
+
     fn cancel(&self) -> &'static str {
         "Huỷ"
     }

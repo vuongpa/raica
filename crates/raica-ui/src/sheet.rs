@@ -13,7 +13,7 @@ use crate::{
 
 pub struct Sheet {
     title: SharedString,
-    width: Pixels,
+    width: Option<Pixels>,
     body: Vec<AnyElement>,
 }
 
@@ -21,7 +21,7 @@ impl Sheet {
     pub(crate) fn new() -> Self {
         Self {
             title: SharedString::default(),
-            width: size::SHEET_WIDTH,
+            width: None,
             body: Vec::new(),
         }
     }
@@ -32,7 +32,7 @@ impl Sheet {
     }
 
     pub fn width(mut self, width: Pixels) -> Self {
-        self.width = width;
+        self.width = Some(width);
         self
     }
 
@@ -45,7 +45,7 @@ impl Sheet {
             .top_0()
             .right_0()
             .bottom_0()
-            .w(self.width)
+            .w(self.width.unwrap_or_else(|| size::sheet_width(cx)))
             .occlude()
             .flex()
             .flex_col()
@@ -54,8 +54,8 @@ impl Sheet {
             .border_color(theme.palette.strong_border)
             .shadow(theme.shadows.dialog.clone())
             .font_family(theme.font.clone())
-            .text_size(size::FONT)
-            .line_height(size::LINE)
+            .text_size(size::font(cx))
+            .line_height(size::line(cx))
             .text_color(content.text)
             .child(
                 div()
@@ -63,7 +63,7 @@ impl Sheet {
                     .flex_none()
                     .items_center()
                     .justify_between()
-                    .h(size::TOOLBAR)
+                    .h(size::toolbar(cx))
                     .pl(size::TAB_PADDING)
                     .pr(size::TIGHT_GAP)
                     .bg(header.background)

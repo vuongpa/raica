@@ -269,7 +269,7 @@ fn open(pending: Rc<Pending>, window: &mut Window, cx: &mut App) {
         let escaped = pending.clone();
         dialog
             .title(strings.safe_run_title(&environment))
-            .width(size::DIALOG_WIDTH * 1.2)
+            .width(size::dialog_width(cx) * 1.2)
             .on_confirm(move |_, _| {
                 entered.choose(false);
                 true

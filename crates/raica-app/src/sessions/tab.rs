@@ -497,7 +497,7 @@ impl Render for SessionsTab {
                     div()
                         .id("session-statement")
                         .flex_none()
-                        .h(size::VALUE_HEIGHT)
+                        .h(size::value_height(cx))
                         .overflow_y_scroll()
                         .p(size::PADDING)
                         .border_t_1()

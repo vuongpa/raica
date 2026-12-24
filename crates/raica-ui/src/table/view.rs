@@ -114,6 +114,8 @@ pub struct DataTable<S: TableSource> {
     pub(super) source: S,
     pub(super) widths: Vec<Pixels>,
     titles: Vec<SharedString>,
+    measured_as: Option<(SharedString, Pixels, SharedString)>,
+    fill_last: bool,
     measure: bool,
     fitted: Option<CellPosition>,
     manual: HashSet<usize>,
@@ -141,10 +143,12 @@ impl<S: TableSource> DataTable<S> {
             source,
             widths: Vec::new(),
             titles: Vec::new(),
+            measured_as: None,
+            fill_last: false,
             measure: true,
             fitted: None,
             manual: HashSet::new(),
-            row_number_width: size::ROW_NUMBER_WIDTH,
+            row_number_width: px(0.),
             selection: Selection::default(),
             focus: cx.focus_handle(),
             vertical: UniformListScrollHandle::new(),
@@ -159,6 +163,11 @@ impl<S: TableSource> DataTable<S> {
             cell_menu: None,
             header_menu: None,
         }
+    }
+
+    pub fn fill_last_column(mut self) -> Self {
+        self.fill_last = true;
+        self
     }
 
     pub fn source(&self) -> &S {
@@ -386,8 +395,9 @@ impl<S: TableSource> DataTable<S> {
         self.reveal(cell);
     }
 
-    fn page_rows(&self) -> isize {
-        ((self.bounds.size.height - size::HEADER) / size::ROW).max(1.) as isize
+    fn page_rows(&self, cx: &App) -> isize {
+        let below = self.bounds.size.height - size::grid_header(cx);
+        (below / size::grid_row(cx)).max(1.) as isize
     }
 
     fn activate(&mut self, cx: &mut Context<Self>) {
@@ -428,7 +438,7 @@ impl<S: TableSource> DataTable<S> {
     }
 
     pub(super) fn fit_column(&mut self, column: usize, window: &Window, cx: &mut Context<Self>) {
-        let width = widths::column_width(&self.source, column, Theme::of(cx), window);
+        let width = widths::column_width(&self.source, column, cx, window);
         self.manual.remove(&column);
         self.set_column_width(column, width, cx);
         cx.emit(DataTableEvent::ColumnResized { column, width });
@@ -483,14 +493,35 @@ impl<S: TableSource> DataTable<S> {
         }
     }
 
+    fn fill_width(&mut self) {
+        let viewport = self.horizontal.viewport_width();
+        let Some(last) = self.widths.len().checked_sub(1) else {
+            return;
+        };
+        if !self.fill_last || viewport <= px(0.) || self.manual.contains(&last) {
+            return;
+        }
+        let rest = viewport - self.column_left(last);
+        self.widths[last] = rest.max(size::COLUMN_MIN_WIDTH);
+    }
+
     fn measure_columns(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let theme = Theme::of(cx);
+        let typeface = (
+            Theme::of(cx).grid_font(),
+            size::grid_font(cx),
+            widths::null_text(&self.source, cx),
+        );
+        if self.measured_as.as_ref() != Some(&typeface) {
+            self.measured_as = Some(typeface);
+            self.titles.clear();
+            self.measure = true;
+        }
         if let Some(cell) = self.fitted.take()
             && cell.row < self.source.row_count()
             && !self.manual.contains(&cell.column)
             && let Some(current) = self.widths.get_mut(cell.column)
         {
-            let width = widths::cell_width(&self.source, cell.row, cell.column, theme, window);
+            let width = widths::cell_width(&self.source, cell.row, cell.column, cx, window);
             *current = (*current).max(width);
         }
         if !std::mem::take(&mut self.measure) {
@@ -499,9 +530,9 @@ impl<S: TableSource> DataTable<S> {
         let titles: Vec<SharedString> = (0..self.source.column_count())
             .map(|column| self.source.column(column).title)
             .collect();
-        let measured = (0..titles.len())
-            .map(|column| widths::column_width(&self.source, column, theme, window));
-        if titles != self.titles {
+        let measured =
+            (0..titles.len()).map(|column| widths::column_width(&self.source, column, cx, window));
+        if titles != self.titles || titles.is_empty() {
             self.widths = measured.collect();
             self.manual.clear();
             self.titles = titles;
@@ -512,7 +543,7 @@ impl<S: TableSource> DataTable<S> {
                 }
             }
         }
-        self.row_number_width = widths::row_number_width(&self.source, theme, window);
+        self.row_number_width = widths::row_number_width(&self.source, cx, window);
     }
 }
 
@@ -525,6 +556,7 @@ impl<S: TableSource> Focusable for DataTable<S> {
 impl<S: TableSource> Render for DataTable<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.measure_columns(window, cx);
+        self.fill_width();
         self.horizontal
             .set_content(self.column_left(self.widths.len()));
         if let Some(left) = self.restored_left.take() {
@@ -558,9 +590,22 @@ impl<S: TableSource> Render for DataTable<S> {
             .overflow_hidden()
             .bg(content.background)
             .text_color(content.text)
+            .font_family(theme.grid_font())
+            .text_size(size::grid_font(cx))
+            .line_height(size::grid_line(cx))
             .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
-            .on_prepaint(move |bounds, _, cx| {
-                let _ = table.update(cx, |table, _| table.bounds = bounds);
+            .on_prepaint(move |bounds, window, cx| {
+                let resized = table.update(cx, |table, _| {
+                    let resized = table.fill_last && table.bounds.size.width != bounds.size.width;
+                    table.bounds = bounds;
+                    resized
+                });
+                if resized.unwrap_or(false) {
+                    let table = table.clone();
+                    window.on_next_frame(move |_, cx| {
+                        let _ = table.update(cx, |_, cx| cx.notify());
+                    });
+                }
             })
             .on_action(cx.listener(|table, _: &CellUp, _, cx| table.step(-1, 0, false, cx)))
             .on_action(cx.listener(|table, _: &CellDown, _, cx| table.step(1, 0, false, cx)))
@@ -583,10 +628,10 @@ impl<S: TableSource> Render for DataTable<S> {
                 table.step(isize::MAX, isize::MAX, false, cx);
             }))
             .on_action(cx.listener(|table, _: &PageUp, _, cx| {
-                table.step(-table.page_rows(), 0, false, cx);
+                table.step(-table.page_rows(cx), 0, false, cx);
             }))
             .on_action(cx.listener(|table, _: &PageDown, _, cx| {
-                table.step(table.page_rows(), 0, false, cx);
+                table.step(table.page_rows(cx), 0, false, cx);
             }))
             .on_action(cx.listener(|table, _: &ActivateCell, _, cx| table.activate(cx)))
             .on_action(cx.listener(|table, _: &SelectEverything, _, cx| {

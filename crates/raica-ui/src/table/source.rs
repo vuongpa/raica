@@ -108,8 +108,8 @@ pub trait TableSource: 'static {
         (row + 1).to_string().into()
     }
 
-    fn null_text(&self) -> SharedString {
-        "[NULL]".into()
+    fn null_text(&self) -> Option<SharedString> {
+        None
     }
 
     fn empty_message(&self) -> Option<SharedString> {

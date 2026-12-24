@@ -298,7 +298,7 @@ impl Layers {
                     .id("toasts")
                     .absolute()
                     .right(size::TAB_PADDING)
-                    .bottom(size::TOAST_OFFSET)
+                    .bottom(size::toast_offset(cx))
                     .flex()
                     .flex_col()
                     .gap(size::GAP)

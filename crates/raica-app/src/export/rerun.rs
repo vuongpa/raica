@@ -193,7 +193,7 @@ fn progress(
         let pressed = cancel.clone();
         dialog
             .title(strings.exporting_title())
-            .width(size::DIALOG_WIDTH)
+            .width(size::dialog_width(cx))
             .on_cancel(move |window, cx| cancel(window, cx))
             .child(div().truncate().child(path.clone()))
             .child(

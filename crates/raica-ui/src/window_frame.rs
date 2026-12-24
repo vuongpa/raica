@@ -29,8 +29,8 @@ impl RootPlugin for WindowFrame {
         style.background = Some(canvas.background.into());
         style.text.color = Some(canvas.text);
         style.text.font_family = Some(theme.font.clone());
-        style.text.font_size = Some(size::FONT.into());
-        style.text.line_height = Some(size::LINE.into());
+        style.text.font_size = Some(size::font(cx).into());
+        style.text.line_height = Some(size::line(cx).into());
     }
 
     fn decorate(

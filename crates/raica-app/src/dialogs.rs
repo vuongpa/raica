@@ -38,7 +38,7 @@ pub fn preview(statements: &[String], cx: &App) -> impl IntoElement + use<> {
         .join("\n");
     div()
         .id("statement-preview")
-        .max_h(size::DIALOG_WIDTH * 0.6)
+        .max_h(size::dialog_width(cx) * 0.6)
         .overflow_y_scroll()
         .p(size::PADDING)
         .border_1()
@@ -97,7 +97,7 @@ pub fn confirm(
         let entered = on_ok.clone();
         dialog
             .title(confirmation.title.clone())
-            .width(size::DIALOG_WIDTH)
+            .width(size::dialog_width(cx))
             .on_confirm({
                 let danger = confirmation.danger;
                 move |window, cx| {
@@ -146,7 +146,7 @@ pub fn show_sql(
         let copied = statements.clone();
         dialog
             .title(title.clone())
-            .width(size::DIALOG_WIDTH * 1.4)
+            .width(size::dialog_width(cx) * 1.4)
             .child(preview(&statements, cx))
             .footer(
                 div()
@@ -182,7 +182,7 @@ pub fn inform(
     window.open_dialog(cx, move |dialog: Dialog, _, cx| {
         dialog
             .title(title.clone())
-            .width(size::DIALOG_WIDTH)
+            .width(size::dialog_width(cx))
             .on_confirm(|_, _| true)
             .child(
                 div()
@@ -262,7 +262,7 @@ pub fn prompt(
         let entered = submit.clone();
         dialog
             .title(title.clone())
-            .width(size::DIALOG_WIDTH)
+            .width(size::dialog_width(cx))
             .on_confirm(move |window, cx| entered(window, cx))
             .child(form.clone())
             .footer(

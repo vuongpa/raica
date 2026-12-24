@@ -118,11 +118,11 @@ impl RenderOnce for Select {
             .flex_none()
             .items_center()
             .gap(size::ICON_GAP)
-            .h(size::CONTROL)
+            .h(size::control(cx))
             .px(size::FIELD_PADDING)
             .map(|this| match self.width {
                 Some(width) => this.w(width),
-                None => this.min_w(size::SELECT_WIDE),
+                None => this.min_w(size::select_wide(cx)),
             })
             .when(self.fill, |this| this.flex_1())
             .bg(surface.field)

@@ -287,14 +287,14 @@ impl Gallery {
             .child(
                 Select::new("connection")
                     .icon(IconName::Database)
-                    .width(size::SELECT_WIDE)
+                    .width(size::select_wide(cx))
                     .options(["shop-dev", "shop-staging", "shop-prod"])
                     .selected(Some(0)),
             )
             .child(
                 Select::new("schema")
                     .icon(IconName::Folder)
-                    .width(size::SELECT_WIDE)
+                    .width(size::select_wide(cx))
                     .options(["shop · public", "shop · user"])
                     .selected(Some(0)),
             )
@@ -327,7 +327,8 @@ impl Gallery {
                 .tooltip("Theme")
                 .on_click(|_, _, cx| {
                     let next = Theme::of(cx).appearance.toggled();
-                    theme::set_appearance(next, cx);
+                    let settings = theme::settings(cx).clone();
+                    theme::apply(next, settings, cx);
                 }),
             )
     }
@@ -408,7 +409,7 @@ impl Gallery {
             )
     }
 
-    fn footer(&self, rows: &str, time: &str) -> impl IntoElement + use<> {
+    fn footer(&self, rows: &str, time: &str, cx: &App) -> impl IntoElement + use<> {
         let ghost = |id: &'static str, icon: IconName, tip: &'static str| {
             Button::new(id)
                 .ghost()
@@ -453,7 +454,7 @@ impl Gallery {
             )
             .child(
                 TextField::new(&self.fetch)
-                    .width(size::GUTTER * 1.6)
+                    .width(size::gutter(cx) * 1.6)
                     .align_right(),
             )
             .child(
@@ -531,14 +532,14 @@ impl Gallery {
                         .pane(Pane::new().child(self.table.clone()))
                         .pane(
                             Pane::new()
-                                .size(size::PANEL_WIDTH)
+                                .size(size::panel_width(cx))
                                 .size_range(px(200.)..px(500.))
                                 .visible(self.panel)
                                 .child(side),
                         ),
                 ),
             )
-            .child(self.footer("200", "0.042s"))
+            .child(self.footer("200", "0.042s", cx))
     }
 
     fn script_page(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -604,7 +605,7 @@ impl Gallery {
             .child(results)
             .child(self.filter_bar())
             .child(div().flex_1().min_h_0().child(self.totals.clone()))
-            .child(self.footer("13", "0.118s"));
+            .child(self.footer("13", "0.118s", cx));
         Split::vertical("script-split")
             .pane(Pane::new().size(px(200.)).child(editor))
             .pane(Pane::new().child(output))

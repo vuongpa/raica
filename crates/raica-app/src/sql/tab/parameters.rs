@@ -263,7 +263,7 @@ impl SqlTab {
             let clicked = submit.clone();
             dialog
                 .title(strings.parameters_title())
-                .width(size::DIALOG_WIDTH * 1.2)
+                .width(size::dialog_width(cx) * 1.2)
                 .on_confirm(move |window, cx| {
                     entered(window, cx);
                     false

@@ -32,7 +32,7 @@ impl<S: TableSource> DataTable<S> {
                     .top_0()
                     .left(left)
                     .w(width)
-                    .h(size::HEADER)
+                    .h(size::grid_header(cx))
                     .flex()
                     .items_center()
                     .gap(size::ICON_GAP)
@@ -42,7 +42,11 @@ impl<S: TableSource> DataTable<S> {
                     .border_r_1()
                     .border_b_1()
                     .border_color(style.border)
-                    .children(column.icon.map(|icon| Icon::new(icon).small()))
+                    .children(
+                        column
+                            .icon
+                            .map(|icon| Icon::new(icon).sized(size::grid_small_icon(cx))),
+                    )
                     .child(
                         div()
                             .flex_none()
@@ -54,7 +58,7 @@ impl<S: TableSource> DataTable<S> {
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(size::SMALL_FONT)
+                                .text_size(size::grid_small_font(cx))
                                 .text_color(theme.palette.hint)
                                 .child(detail),
                         )
@@ -64,12 +68,13 @@ impl<S: TableSource> DataTable<S> {
                             SortDirection::Ascending => IconName::ArrowUp,
                             SortDirection::Descending => IconName::ArrowDown,
                         };
+                        let arrow = Icon::new(icon).sized(size::grid_small_icon(cx));
                         this.child(div().flex_1())
-                            .child(Icon::new(icon).small().color(theme.palette.accent))
+                            .child(arrow.color(theme.palette.accent))
                             .children(column.sort_rank.map(|rank| {
                                 div()
                                     .flex_none()
-                                    .text_size(size::SMALL_FONT)
+                                    .text_size(size::grid_small_font(cx))
                                     .text_color(theme.palette.accent)
                                     .child(rank.to_string())
                             }))
@@ -119,7 +124,7 @@ impl<S: TableSource> DataTable<S> {
             .flex()
             .flex_none()
             .w_full()
-            .h(size::HEADER)
+            .h(size::grid_header(cx))
             .whitespace_nowrap()
             .bg(style.background)
             .text_color(style.text)

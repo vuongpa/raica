@@ -283,7 +283,7 @@ impl Render for Properties {
                 .icon(section.icon())
                 .label(section.label(strings))
                 .selected(section == self.section)
-                .width(size::FORM_LABEL + size::PANEL_PADDING * 2.)
+                .width(size::form_label(cx) + size::PANEL_PADDING * 2.)
                 .on_click(move |_, _, cx| {
                     entity.update(cx, |properties, cx| {
                         properties.section = section;
@@ -334,7 +334,6 @@ pub fn general(
         TableKind::MaterializedView => "MATERIALIZED VIEW",
     };
     let mut form = Form::new()
-        .label_width(size::FORM_LABEL)
         .row(strings.name(), div().child(table.name.clone()))
         .row("Schema", div().child(table.schema.clone()))
         .row(strings.column_type(), div().child(kind));

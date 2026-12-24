@@ -4,7 +4,7 @@ use super::{
     lex::{Kind, Token, scan},
     split::script_statements,
 };
-use crate::Engine;
+use crate::{Engine, KeywordCase};
 
 const WIDTH: usize = 80;
 const INDENT: &str = "  ";
@@ -30,7 +30,12 @@ const QUERY_HEADS: [&str; 8] = [
     "DELETE", "EXPLAIN", "INSERT", "REPLACE", "SELECT", "UPDATE", "VALUES", "WITH",
 ];
 
-pub fn format_sql(script: &str, engine: Engine, within: Range<usize>) -> Option<String> {
+pub fn format_sql(
+    script: &str,
+    engine: Engine,
+    within: Range<usize>,
+    case: KeywordCase,
+) -> Option<String> {
     let tokens = scan(script, engine);
     let newline = if script.contains("\r\n") {
         "\r\n"
@@ -43,7 +48,7 @@ pub fn format_sql(script: &str, engine: Engine, within: Range<usize>) -> Option<
         let last = tokens.partition_point(|token| token.range.start < statement.end);
         let mut layout = Layout::new(script, engine, &tokens[first..last]);
         layout.arrange();
-        layout.render(&within, newline, &mut edits);
+        layout.render(&within, newline, case, &mut edits);
     }
     let mut formatted = String::new();
     let mut copied = 0;
@@ -442,6 +447,7 @@ impl<'a> Layout<'a> {
         &self,
         within: &Range<usize>,
         newline: &str,
+        case: KeywordCase,
         edits: &mut Vec<(Range<usize>, String)>,
     ) {
         let covered = |index: usize| {
@@ -471,8 +477,15 @@ impl<'a> Layout<'a> {
                     }
                 }
             }
-            if covered(index) && self.keyword(index, cases) && text != self.word(index) {
-                edits.push((token.range.clone(), self.word(index).to_string()));
+            if covered(index) && self.keyword(index, cases) {
+                let cased = match case {
+                    KeywordCase::Upper => self.word(index).to_string(),
+                    KeywordCase::Lower => self.word(index).to_ascii_lowercase(),
+                    KeywordCase::Keep => text.to_string(),
+                };
+                if text != cased {
+                    edits.push((token.range.clone(), cased));
+                }
             }
             match self.word(index) {
                 "CASE" => cases += 1,
@@ -549,11 +562,11 @@ mod tests {
     use super::*;
 
     fn formatted(script: &str, engine: Engine) -> String {
-        let once = format_sql(script, engine, 0..script.len())
+        let once = format_sql(script, engine, 0..script.len(), KeywordCase::Upper)
             .unwrap_or_else(|| panic!("refused {engine:?}: {script}"));
         assert!(same_statements(script, &once, engine), "{once}");
         assert_eq!(
-            format_sql(&once, engine, 0..once.len()).as_deref(),
+            format_sql(&once, engine, 0..once.len(), KeywordCase::Upper).as_deref(),
             Some(once.as_str()),
             "a second pass changed the text"
         );
@@ -638,6 +651,21 @@ mod tests {
             ),
             "-- title: a\nSELECT 1\nFROM t;\n\n\n/* b */\nSELECT 2\nFROM u   -- c\n\nSELECT 3"
         );
+    }
+
+    #[test]
+    fn writes_keywords_in_the_chosen_case() {
+        let script = "Select a From t Where x Is Null";
+        for (case, expected) in [
+            (KeywordCase::Upper, "SELECT a\nFROM t\nWHERE x IS NULL"),
+            (KeywordCase::Lower, "select a\nfrom t\nwhere x is null"),
+            (KeywordCase::Keep, "Select a\nFrom t\nWhere x Is Null"),
+        ] {
+            assert_eq!(
+                format_sql(script, Engine::Postgres, 0..script.len(), case).as_deref(),
+                Some(expected)
+            );
+        }
     }
 
     #[test]
@@ -726,12 +754,18 @@ mod tests {
         let script = "select 1 from a;\nselect 2 from b";
         let start = script.rfind("select").unwrap();
         assert_eq!(
-            format_sql(script, Engine::Postgres, start..script.len()).as_deref(),
+            format_sql(
+                script,
+                Engine::Postgres,
+                start..script.len(),
+                KeywordCase::Upper
+            )
+            .as_deref(),
             Some("select 1 from a;\nSELECT 2\nFROM b")
         );
         let inside_a_string = "select 'from x where'  from t";
         assert_eq!(
-            format_sql(inside_a_string, Engine::Postgres, 8..20).as_deref(),
+            format_sql(inside_a_string, Engine::Postgres, 8..20, KeywordCase::Upper).as_deref(),
             Some(inside_a_string)
         );
     }
@@ -762,11 +796,19 @@ mod tests {
     #[test]
     fn stays_usable_on_nesting_and_size_far_beyond_hand_written_sql() {
         let deep = format!("select {}1{}", "(".repeat(20_000), ")".repeat(20_000));
-        assert!(format_sql(&deep, Engine::Postgres, 0..deep.len()).is_some());
+        assert!(format_sql(&deep, Engine::Postgres, 0..deep.len(), KeywordCase::Upper).is_some());
         let unions = "select 1 union ".repeat(500) + "select 2";
-        assert!(format_sql(&unions, Engine::Postgres, 0..unions.len()).is_some());
+        assert!(
+            format_sql(
+                &unions,
+                Engine::Postgres,
+                0..unions.len(),
+                KeywordCase::Upper
+            )
+            .is_some()
+        );
         let dump = "insert into t values (1, 'a');\n".repeat(2_000);
-        assert!(format_sql(&dump, Engine::Mysql, 0..dump.len()).is_some());
+        assert!(format_sql(&dump, Engine::Mysql, 0..dump.len(), KeywordCase::Upper).is_some());
     }
 
     #[test]
@@ -797,7 +839,7 @@ mod tests {
         for _ in 0..4000 {
             let script: String = (0..next(30)).map(|_| pieces[next(pieces.len())]).collect();
             for engine in Engine::ALL {
-                let after = format_sql(&script, engine, 0..script.len())
+                let after = format_sql(&script, engine, 0..script.len(), KeywordCase::Upper)
                     .unwrap_or_else(|| panic!("refused {engine:?}: {script:?}"));
                 assert!(
                     same_statements(&script, &after, engine),

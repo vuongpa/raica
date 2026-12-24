@@ -80,7 +80,7 @@ impl RenderOnce for Checkbox {
             .flex_none()
             .items_center()
             .gap(size::GAP)
-            .h(size::CONTROL)
+            .h(size::control(cx))
             .when(self.disabled, |this| {
                 this.text_color(theme.palette.disabled_text)
             })
@@ -90,7 +90,7 @@ impl RenderOnce for Checkbox {
                     .flex_none()
                     .items_center()
                     .justify_center()
-                    .size(size::CHECK)
+                    .size(size::check(cx))
                     .bg(content.field)
                     .border_1()
                     .border_color(border)

@@ -233,7 +233,7 @@ impl Side {
         let entity = cx.entity();
         let chosen = options.clone();
         Select::new(id)
-            .width(size::SELECT_CONNECTION)
+            .width(size::select_connection(cx))
             .options(options.clone())
             .selected(selected)
             .placeholder(placeholder)
@@ -266,7 +266,7 @@ impl Render for Side {
             .and_then(|connection| ids.iter().position(|id| *id == connection));
         let entity = cx.entity();
         let connection = Select::new("pro-connection")
-            .width(size::SELECT_CONNECTION)
+            .width(size::select_connection(cx))
             .options(names)
             .selected(selected)
             .placeholder(strings.connection())
@@ -305,12 +305,13 @@ impl Render for Side {
         div()
             .flex()
             .flex_none()
+            .flex_wrap()
             .items_center()
             .gap(size::GAP)
             .px(size::PADDING)
             .py(size::TIGHT_GAP)
             .when_some(label, |this, label| {
-                this.child(div().w(size::FORM_LABEL * 0.6).flex_none().child(label))
+                this.child(div().w(size::form_label(cx) * 0.6).flex_none().child(label))
             })
             .child(connection)
             .children(schemas)

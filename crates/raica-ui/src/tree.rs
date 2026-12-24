@@ -340,7 +340,7 @@ impl TreeView {
                         IconName::ChevronRight
                     };
                     Icon::new(icon)
-                        .sized(size::CLOSE_ICON)
+                        .sized(size::tree_twist(cx))
                         .color(theme.palette.null_text)
                 });
                 let element = div()
@@ -348,7 +348,7 @@ impl TreeView {
                     .flex()
                     .items_center()
                     .gap(size::ICON_GAP)
-                    .h(size::ROW)
+                    .h(size::tree_row(cx))
                     .w_full()
                     .pl(size::TREE_PADDING + size::INDENT * depth)
                     .pr(size::TREE_PADDING)
@@ -373,7 +373,7 @@ impl TreeView {
                             .flex_none()
                             .items_center()
                             .justify_center()
-                            .w(size::CLOSE_ICON)
+                            .w(size::tree_twist(cx))
                             .h_full()
                             .children(twist)
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -387,9 +387,11 @@ impl TreeView {
                                 tree.set_expanded(index, !expanded, cx);
                             })),
                     )
-                    .when(node.loading, |this| this.child(Spinner::new()))
+                    .when(node.loading, |this| {
+                        this.child(Spinner::new().sized(size::tree_icon(cx)))
+                    })
                     .when_some(node.icon.filter(|_| !node.loading), |this, icon| {
-                        let icon = Icon::new(icon);
+                        let icon = Icon::new(icon).sized(size::tree_icon(cx));
                         this.child(match node.icon_tone {
                             Some(tone) => icon.tone(tone),
                             None => icon,
@@ -415,7 +417,7 @@ impl TreeView {
                                 div()
                                     .min_w_0()
                                     .truncate()
-                                    .text_size(size::SMALL_FONT)
+                                    .text_size(size::tree_small_font(cx))
                                     .text_color(surface.secondary)
                                     .child(detail),
                             )
@@ -498,6 +500,8 @@ impl Render for TreeView {
             .min_h_0()
             .bg(surface.background)
             .text_color(surface.text)
+            .text_size(size::tree_font(cx))
+            .line_height(size::tree_line(cx))
             .on_action(cx.listener(|tree, _: &TreeUp, _, cx| tree.step(false, cx)))
             .on_action(cx.listener(|tree, _: &TreeDown, _, cx| tree.step(true, cx)))
             .on_action(cx.listener(|tree, _: &TreeExpand, _, cx| {

@@ -254,9 +254,9 @@ impl RenderOnce for Button {
         };
         let icon = self.icon.filter(|_| !self.loading).map(themed);
         let height = if self.compact {
-            size::COMPACT
+            size::compact(cx)
         } else {
-            size::CONTROL
+            size::control(cx)
         };
         let padding = if self.kind == ButtonKind::Ghost {
             size::GHOST_PADDING
@@ -308,8 +308,8 @@ impl RenderOnce for Button {
             .border_color(look.border)
             .bg(look.background)
             .text_color(look.text)
-            .text_size(size::FONT)
-            .line_height(size::LINE)
+            .text_size(size::font(cx))
+            .line_height(size::line(cx))
             .font_weight(FontWeight::NORMAL)
             .whitespace_nowrap()
             .when(!disabled, |this| this.hover(|style| style.bg(look.hover)))

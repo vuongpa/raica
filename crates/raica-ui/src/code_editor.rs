@@ -10,7 +10,8 @@ use gpui::{
 use gpui_base::input::{
     Editor, EditorLineNumberRenderer, EditorState, Enter, Escape, IndentInline, InputEvent,
     InputHit, InputHitArea, LineDecoration, LineDecorationCollection, LineDecorationProvider,
-    MoveDown, MoveUp, Paste, Redo, Replace, Search, TextDecoration, TextDecorationCollection, Undo,
+    MoveDown, MoveUp, Paste, Redo, Replace, Search, TabSize, TextDecoration,
+    TextDecorationCollection, Undo,
 };
 
 use crate::{
@@ -21,7 +22,7 @@ use crate::{
     highlight::{self, Highlighter},
     icon::IconName,
     text_menu::text_menu,
-    theme::{Surface, Theme, Tone, size},
+    theme::{Surface, Theme, Tone, settings, size},
 };
 
 mod find;
@@ -51,6 +52,8 @@ pub(crate) fn init(cx: &mut App) {
 
 struct LineNumbers {
     color: Hsla,
+    size: Pixels,
+    gutter: Pixels,
 }
 
 impl EditorLineNumberRenderer for LineNumbers {
@@ -64,10 +67,8 @@ impl EditorLineNumberRenderer for LineNumbers {
             return (px(0.), size::ICON_GAP);
         }
         let font = window.text_system().resolve_font(&body_style.font());
-        let digit = window
-            .text_system()
-            .layout_width(font, size::SMALL_FONT, '0');
-        let width = (digit * digit_count).max(size::GUTTER);
+        let digit = window.text_system().layout_width(font, self.size, '0');
+        let width = (digit * digit_count).max(self.gutter);
         (width, size::CELL_PADDING * 2.)
     }
 
@@ -90,7 +91,7 @@ impl EditorLineNumberRenderer for LineNumbers {
         };
         window
             .text_system()
-            .shape_line(label, size::SMALL_FONT, &[run], None)
+            .shape_line(label, self.size, &[run], None)
     }
 }
 
@@ -151,6 +152,7 @@ pub struct CodeEditor {
     find: Option<find::Find>,
     decorations: LineDecorationCollection,
     underline: TextDecorationCollection,
+    applied: Option<(u8, bool, bool)>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -192,6 +194,7 @@ impl CodeEditor {
             find: None,
             decorations,
             underline,
+            applied: None,
             _subscriptions: subscriptions,
         }
     }
@@ -268,7 +271,8 @@ impl CodeEditor {
         let typed = text
             .get(..cursor)
             .and_then(|before| before.chars().next_back());
-        if !manual && !typed.is_some_and(|typed| source.is_trigger(typed)) {
+        let suggests = settings(cx).editor.suggest;
+        if !manual && !(suggests && typed.is_some_and(|typed| source.is_trigger(typed))) {
             self.dismiss_completion(cx);
             return;
         }
@@ -409,6 +413,27 @@ impl CodeEditor {
     }
 }
 
+impl CodeEditor {
+    fn apply_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let editor = &settings(cx).editor;
+        let wanted = (editor.tab_width, editor.wrap, editor.line_numbers);
+        if self.applied == Some(wanted) {
+            return;
+        }
+        self.applied = Some(wanted);
+        let (tab_width, wrap, line_numbers) = wanted;
+        self.state.update(cx, |state, cx| {
+            let tab = TabSize {
+                tab_size: usize::from(tab_width),
+                hard_tabs: false,
+            };
+            state.set_tab_size(tab, cx);
+            state.set_soft_wrap(wrap, window, cx);
+            state.set_line_number(line_numbers, window, cx);
+        });
+    }
+}
+
 impl Focusable for CodeEditor {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.state.read(cx).presentation().focus_handle().clone()
@@ -416,7 +441,8 @@ impl Focusable for CodeEditor {
 }
 
 impl Render for CodeEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.apply_settings(window, cx);
         let theme = Theme::of(cx).clone();
         let content = theme.surface(Surface::Content);
         let style = editor_style(&theme, Surface::Content);
@@ -462,8 +488,8 @@ impl Render for CodeEditor {
             .min_h_0()
             .bg(content.background)
             .font_family(theme.code_font.clone())
-            .text_size(size::FONT)
-            .line_height(size::EDITOR_LINE)
+            .text_size(size::editor_font(cx))
+            .line_height(size::editor_line(cx))
             .text_color(content.text)
             .on_action(cx.listener(|this, _: &Search, window, cx| {
                 this.open_find(false, window, cx);
@@ -521,6 +547,8 @@ impl Render for CodeEditor {
                     .child(
                         Editor::new(&self.state).with_line_number_renderer(LineNumbers {
                             color: theme.palette.null_text,
+                            size: size::editor_small_font(cx),
+                            gutter: size::gutter(cx),
                         }),
                     ),
             )

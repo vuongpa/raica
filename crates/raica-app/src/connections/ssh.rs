@@ -49,7 +49,7 @@ pub fn open_tunnel_failure(
         let theme = Theme::of(cx);
         let said = div()
             .id("ssh-output")
-            .max_h(size::DIALOG_WIDTH * 0.6)
+            .max_h(size::dialog_width(cx) * 0.6)
             .overflow_y_scroll()
             .p(size::PADDING)
             .border_1()
@@ -70,7 +70,7 @@ pub fn open_tunnel_failure(
             );
         dialog
             .title(strings.tunnel_failed_title())
-            .width(size::DIALOG_WIDTH)
+            .width(size::dialog_width(cx))
             .on_confirm(|_, _| true)
             .child(dialogs::target_line(&target))
             .child(said)
