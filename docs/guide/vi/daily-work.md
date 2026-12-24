@@ -6,6 +6,27 @@ Mở một kết nối để thấy database, schema, bảng, view, hàm, sequen
 
 Bấm chuột phải vào bảng để mở dữ liệu, mở script, tạo sẵn câu `SELECT`, `INSERT`, `UPDATE`, `DELETE` hoặc DDL, xuất bảng, nhập file CSV vào bảng, hoặc chép tên.
 
+## Đổi tên, xoá dòng hoặc xoá bảng
+
+Bấm chuột phải vào một bảng rồi chọn **Đổi tên**, **Xoá hết dòng (truncate)** hoặc **Xoá bảng (drop)**. Raica viết câu lệnh vào một script mới và không chạy gì cả. Xem lại rồi bấm `Ctrl+Enter`. Câu này đi qua đúng bước xác nhận và Safe run như câu bạn tự gõ.
+
+- **Đổi tên** điền sẵn tên hiện tại ở cả hai chỗ. Sửa chỗ thứ hai.
+- Trên SQLite, **truncate** viết ra `DELETE FROM`.
+- Raica không bao giờ thêm `CASCADE`. Nếu bảng khác phụ thuộc vào bảng này, bạn sẽ thấy máy chủ từ chối.
+
+View và kết nối chỉ đọc không có các mục này.
+
+## Phiên và khoá
+
+Với PostgreSQL và MySQL, bấm chuột phải vào kết nối hoặc database rồi chọn **Phiên và khoá**. Tab liệt kê từng phiên kèm người dùng, database, máy gọi, trạng thái, thời gian và câu lệnh hiện tại. Cột **Bị chặn bởi** và **Đang chặn** cho biết ai đang chờ ai. Danh sách chỉ đổi khi bạn bấm **Làm mới** hoặc `F5`.
+
+Chọn một phiên, rồi chọn **Huỷ câu lệnh** để dừng câu đang chạy, hoặc **Kết thúc phiên** để ngắt kết nối và rollback transaction đang mở của nó. Raica hỏi trước và nêu rõ phiên nào, kết nối nào.
+
+- Nếu phiên đã kết thúc hoặc đang chạy câu khác, Raica không làm gì và báo cho bạn. MySQL phân biệt hai lần chạy cùng một câu theo giây bắt đầu.
+- Hai nút bị tắt trên kết nối chỉ đọc, và với chính phiên đang đọc danh sách.
+- Muốn thấy câu lệnh của người khác, tài khoản PostgreSQL cần `pg_read_all_stats`, tài khoản MySQL cần `PROCESS`. Muốn dừng chúng thì cần `pg_signal_backend` hoặc `CONNECTION_ADMIN`.
+- MySQL chỉ cho biết ai chặn ai khi `performance_schema` đang bật và tài khoản đọc được.
+
 ## Xem một bảng
 
 Bấm đúp vào bảng để mở. Phần **Dữ liệu** hiện các dòng. Phần **Thuộc tính** hiện cột, khoá, khoá ngoại, bảng tham chiếu tới, index và DDL.

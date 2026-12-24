@@ -9,6 +9,8 @@
 - PostgreSQL notices and warnings, and MySQL warnings, show under the result that raised them and in the Safe run dialog.
 - `:name` parameters. Raica asks for each value as text, NULL, or raw, and shows the statement before it runs.
 - `Ctrl+Shift+F` formats SQL. It changes only spacing, line breaks, and keyword case.
+- Right-click a table to rename, truncate or drop it. Raica writes the statement in the SQL editor and runs nothing until you do. No `CASCADE`.
+- Sessions and locks for PostgreSQL and MySQL: who is connected, what they run and who blocks whom, with Cancel statement and Terminate session.
 
 ### Pro
 

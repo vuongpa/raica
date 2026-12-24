@@ -6,6 +6,27 @@ Open a connection to see its databases, schemas, tables, views, functions, seque
 
 Right-click a table to open its data, start a script, generate `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or DDL, export it, import a CSV file into it, or copy its name.
 
+## Rename, truncate, or drop a table
+
+Right-click a table and choose **Rename**, **Truncate**, or **Drop**. Raica writes the statement in a new script and runs nothing. Check it, then press `Ctrl+Enter`. It gets the same confirmation and Safe run as a statement you type.
+
+- **Rename** fills in the current name twice. Change the second one.
+- On SQLite, **Truncate** writes `DELETE FROM`.
+- Raica never adds `CASCADE`. If another table depends on this one, the server's refusal is what you see.
+
+Views and read-only connections have no such items.
+
+## Sessions and locks
+
+On PostgreSQL and MySQL, right-click a connection or a database and choose **Sessions and locks**. The tab lists each session with its user, database, client, state, time, and current statement. **Blocked by** and **Blocks** show who is waiting for whom. The list changes only when you press **Refresh** or `F5`.
+
+Select a session, then choose **Cancel statement** to stop what it is running, or **Terminate session** to disconnect it and roll back its open transaction. Raica asks first and names the session and the connection.
+
+- If the session has ended, or now runs another statement, Raica does nothing and says so. MySQL tells two runs of the same statement apart by the second they started.
+- Both buttons are off on a read-only connection, and for the session that reads the list.
+- To see other users' statements, a PostgreSQL account needs `pg_read_all_stats`, and a MySQL account needs `PROCESS`. To stop them, the account needs `pg_signal_backend`, or `CONNECTION_ADMIN`.
+- MySQL reports who blocks whom only when `performance_schema` is on and your account can read it.
+
 ## Look at a table
 
 Double-click a table to open it. The **Data** view shows the rows. The **Properties** view shows columns, keys, foreign keys, referencing tables, indexes, and DDL.
