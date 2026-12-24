@@ -115,6 +115,10 @@ impl NavigatorPanel {
             cx.subscribe(&hub, |panel, _, event, cx| {
                 let key = match event {
                     HubEvent::Connected(key) | HubEvent::Failed(key) => key,
+                    HubEvent::Created(connection) => {
+                        panel.wanted = Some(connection_id(*connection));
+                        return panel.rebuild(cx);
+                    }
                     HubEvent::PasswordNeeded(_) | HubEvent::RowsRestored(_) => return,
                 };
                 panel

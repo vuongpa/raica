@@ -13,7 +13,7 @@ use raica_ui::{
 };
 
 use crate::{
-    connections::{
+    connections::{HubEvent, 
         ConnectionHub, LinkState, claims_local_remotely, copy_command_button,
         draft::{DEFAULT_HOST, ProfileDraft, password_update},
         reconnects, run_once_command, unverified_risk,
@@ -596,6 +596,7 @@ impl ConnectionForm {
         cx: &mut Context<Self>,
     ) {
         let id = profile.id;
+        let created = self.hub.read(cx).profile(id).is_none();
         let hub = self.hub.clone();
         let write = hub.update(cx, |hub, cx| {
             hub.save_profile(profile, password, reconnect, cx)
@@ -606,6 +607,9 @@ impl ConnectionForm {
                 Ok(()) => {
                     cx.update(|window, cx| {
                         window.close_dialog(cx);
+                        if created {
+                            hub.update(cx, |_, cx| cx.emit(HubEvent::Created(id)));
+                        }
                         if connect {
                             hub.update(cx, |hub, cx| {
                                 let key = hub.key(id, "");

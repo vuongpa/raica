@@ -84,6 +84,10 @@ impl Workbench {
                 HubEvent::Failed(key) => open_tunnel_failure(hub, key, window, cx),
                 HubEvent::Connected(_) => {}
                 HubEvent::RowsRestored(key) => shell.transaction_ended(key, window, cx),
+                HubEvent::Created(connection) => {
+                    shell.selected = Some(*connection);
+                    cx.notify();
+                }
             }),
             cx.subscribe_in(&navigator, window, |shell, _, event, window, cx| {
                 shell.on_navigator(event, window, cx)

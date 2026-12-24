@@ -70,7 +70,7 @@ impl Side {
                     open_password_prompt(hub.clone(), *connection, window, cx)
                 }
                 HubEvent::Failed(key) => open_tunnel_failure(hub, key, window, cx),
-                HubEvent::Connected(_) | HubEvent::RowsRestored(_) => {}
+                HubEvent::Connected(_) | HubEvent::RowsRestored(_) | HubEvent::Created(_) => {}
             }),
         ];
         let reload = hub.update(cx, |hub, cx| hub.reload(cx));
