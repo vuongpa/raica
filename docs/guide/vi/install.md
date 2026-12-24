@@ -15,7 +15,7 @@ Script tải bản phát hành mới nhất, kiểm mã SHA-256 rồi cài vào 
 Muốn cài một phiên bản cụ thể thì đặt `RAICA_VERSION`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vuongpa/raica/main/scripts/get.sh | RAICA_VERSION=0.4.0 sh
+curl -fsSL https://raw.githubusercontent.com/vuongpa/raica/main/scripts/get.sh | RAICA_VERSION=0.4.1 sh
 ```
 
 ### Gói cho Debian và Ubuntu
