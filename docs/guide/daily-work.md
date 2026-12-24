@@ -136,3 +136,19 @@ Press `Ctrl+H` outside the SQL editor, or choose the clock button. History shows
 ## Language and theme
 
 The toolbar switches between English and Vietnamese, and between the light, dark, and system themes.
+
+## Settings
+
+Press `Ctrl+,` or choose the gear button. Every change shows at once and is kept with your open tabs.
+
+- **Appearance**: theme, language, accent colour, font, text size from 11 to 18 (13 by default), compact or comfortable density, and corner rounding.
+- **Object tree**: its own text size, the side it sits on, and whether it shows estimated row counts.
+- **SQL editor**: code font, text size from 10 to 22 (12 by default), line spacing, tab width, line wrapping, line numbers, suggestions while typing, and the keyword case used by Format SQL.
+- **Data grid**: interface or code font, text size from 10 to 18 (12 by default), row density, stripes, grid lines, the text shown for NULL, and how many rows each load brings. NULL text cannot be empty.
+- **Window**: the status bar, and whether the last tabs open again. The status bar still shows while a transaction is open or a connection is being made.
+
+In a narrow window the toolbar leaves out the language and theme buttons. Both are in Settings.
+
+**Restore defaults** resets the section you are looking at, and **Restore all** resets every section. Neither changes the language.
+
+The colours of Production and Staging, the Safe run time limit, and the questions asked before destructive statements cannot be changed.

@@ -16,6 +16,7 @@ On macOS use `Cmd` where this page says `Ctrl`, except for `Ctrl+Tab`, `Ctrl+Shi
 | `Ctrl+Shift+Tab`, `Ctrl+PageUp` | Previous tab |
 | `Ctrl+W`, `Ctrl+F4` | Close the tab |
 | `Ctrl+Shift+T` | Reopen the last closed tab |
+| `Ctrl+,` | Settings |
 | `Ctrl+Q` | Quit |
 
 ## Run SQL

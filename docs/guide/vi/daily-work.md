@@ -136,3 +136,19 @@ Bấm `Ctrl+H` khi con trỏ ở ngoài khung SQL, hoặc bấm nút đồng h�
 ## Ngôn ngữ và giao diện
 
 Thanh công cụ cho đổi giữa tiếng Anh và tiếng Việt, giữa giao diện sáng, tối và theo hệ thống.
+
+## Thiết lập
+
+Bấm `Ctrl+,` hoặc nút bánh răng. Đổi là thấy ngay, và được lưu cùng các tab đang mở.
+
+- **Giao diện**: chủ đề, ngôn ngữ, màu nhấn, phông chữ, cỡ chữ từ 11 đến 18 (mặc định 13), mật độ gọn hoặc thoáng, và độ bo góc.
+- **Cây đối tượng**: cỡ chữ riêng, nằm bên trái hay bên phải, có hiện số dòng ước lượng không.
+- **Trình soạn SQL**: phông chữ code, cỡ chữ từ 10 đến 22 (mặc định 12), giãn dòng, độ rộng tab, tự xuống dòng, số dòng, gợi ý khi gõ, và kiểu chữ của từ khoá khi định dạng SQL.
+- **Lưới dữ liệu**: phông chữ giao diện hoặc code, cỡ chữ từ 10 đến 18 (mặc định 12), mật độ dòng, kẻ sọc, đường kẻ, chữ hiện cho NULL, và số dòng mỗi lần nạp. Chữ hiện cho NULL không được để trống.
+- **Cửa sổ**: thanh trạng thái, và có mở lại tab lần trước không. Khi còn giao dịch đang mở hoặc đang kết nối thì thanh trạng thái vẫn hiện.
+
+Khi cửa sổ hẹp, thanh công cụ bỏ hai nút ngôn ngữ và chủ đề. Cả hai có trong Thiết lập.
+
+**Khôi phục mặc định** đặt lại mục đang xem, **Khôi phục tất cả** đặt lại mọi mục. Cả hai không đổi ngôn ngữ.
+
+Màu của Production và Staging, thời gian chờ của Safe run, và việc hỏi trước lệnh phá huỷ không chỉnh được.

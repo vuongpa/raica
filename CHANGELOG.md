@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Settings (`Ctrl+,` or the gear button): theme, language, accent colour, fonts and text sizes, density, corners, the object tree, the SQL editor, the data grid, and the window. Changes show at once, and older workspace files still open.
+- App text is larger by default. The data grid and the SQL editor stay small.
+- The value panel uses its whole height and formats JSON by default (untick **Format JSON** to edit), and record view uses the whole width.
+- In Vietnamese, **Cancel statement** in Sessions no longer reads like the button that closes the dialog.
 - Saves from the data grid through Safe run can be undone from History for 7 days: changed rows get their old values, deleted rows come back, and added rows are removed. Rows someone touched since are left alone.
 - Import a CSV file into a table from the tree or the table tab. All rows go in one transaction, a bad row is reported with its line, and on Production it goes through Safe run.
 - With manual commit, Commit waits until a running import has finished. **Stop** keeps nothing of the file.

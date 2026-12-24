@@ -16,6 +16,7 @@ Trên macOS, chỗ nào ghi `Ctrl` thì dùng `Cmd`, trừ `Ctrl+Tab`, `Ctrl+Shi
 | `Ctrl+Shift+Tab`, `Ctrl+PageUp` | Tab phía trước |
 | `Ctrl+W`, `Ctrl+F4` | Đóng tab |
 | `Ctrl+Shift+T` | Mở lại tab vừa đóng |
+| `Ctrl+,` | Thiết lập |
 | `Ctrl+Q` | Thoát |
 
 ## Chạy SQL
