@@ -52,6 +52,30 @@ Dấu chấm phẩy hoặc một dòng trống kết thúc câu lệnh.
 
 Gợi ý hiện khi bạn gõ, hoặc bấm `Ctrl+Space`. Sau `JOIN` hoặc `ON`, Raica gợi ý cách join theo khoá ngoại. Ngay sau dấu `*`, nó gợi ý danh sách cột. `Ctrl`+bấm vào tên bảng hay alias, hoặc đặt con trỏ rồi bấm `F4`, để mở bảng đó.
 
+## Tham số
+
+Viết `:ten` ở chỗ cần giá trị, ví dụ `select * from users where email = :email`. Khi chạy hoặc xem kế hoạch, Raica hỏi từng giá trị:
+
+- **Chữ** thành một chuỗi có dấu nháy. Dấu nháy và dấu `\` bên trong không thể làm chuỗi kết thúc sớm.
+- **NULL** ghi ra `NULL`.
+- **Nguyên văn** đưa đúng những gì bạn gõ vào câu lệnh. Dùng cho số trong `LIMIT` của MySQL, một danh sách hay một biểu thức. Phần này là SQL, nên gõ cẩn thận như viết câu lệnh.
+
+Hộp thoại hiện câu lệnh sẽ chạy. Bước xác nhận trên Production, Safe run và Lịch sử đều thấy đúng câu đó. Raica nhớ giá trị theo kết nối cho tới khi bạn thoát.
+
+Dấu hai chấm không được coi là tham số khi nằm trong chuỗi, comment, tên trong dấu nháy hay thân `$$`, cũng như trong `::`, `:=` hoặc lát cắt mảng. Trước dấu hai chấm cần có khoảng trắng, `(`, `,` hoặc một toán tử như `=`.
+
+Kiểu text của PostgreSQL không chứa được ký tự NUL, nên Raica từ chối giá trị đó. Với MySQL, giá trị có `\` hoặc NUL được ghi dưới dạng thập lục phân. Nếu một chuỗi trong câu lệnh có thể đọc theo hai cách, như `'it\'s'`, Raica không chạy. Hãy viết dấu nháy bên trong chuỗi là `''`.
+
+## Định dạng SQL
+
+Bấm `Ctrl+Shift+F` để định dạng phần đang bôi, hoặc cả script nếu không bôi gì. Việc định dạng chỉ đổi khoảng trắng, chỗ xuống dòng và chữ hoa thường của từ khoá. Raica so câu lệnh trước và sau, nếu còn chỗ nào khác đi thì giữ nguyên văn bản. `Ctrl+Z` hoàn tác trong một bước.
+
+Thân của thủ tục, hàm và trigger kiểu `BEGIN ... END` được giữ nguyên cách trình bày.
+
+## Thông báo của máy chủ
+
+Notice và warning của PostgreSQL, warning của MySQL hiện bên dưới kết quả của đúng câu lệnh sinh ra chúng, kể cả khi câu lệnh lỗi. Safe run hiện chúng trước khi bạn chọn Commit. Raica giữ 200 thông báo đầu và đếm phần còn lại.
+
 ## Làm việc với kết quả
 
 Mỗi lần chạy, kết quả hiện bên dưới khung SQL. Bấm `Ctrl+Shift+P` để ghim tab kết quả. Kết quả truy vấn cũng lọc và sắp xếp được.
