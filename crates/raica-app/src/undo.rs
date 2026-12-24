@@ -8,7 +8,7 @@ use raica_domain::{
 use raica_ui::{Toast, WindowExt as _, theme::Tone};
 
 use crate::{
-    connections::{ConnectionHub, Target},
+    connections::{ConnectionHub, HubEvent, Target},
     dialogs,
     i18n::{Message, tr},
     safe_run,
@@ -56,12 +56,13 @@ async fn restore(
             let target = Target::from(profile);
             let engine = profile.engine;
             let key = hub.key(record.connection, &record.database);
-            Some((target, engine, hub.session(&key, cx)))
+            let session = hub.session(&key, cx);
+            Some((target, engine, key, session))
         })
     }) else {
         return Ok(());
     };
-    let (target, engine, session) =
+    let (target, engine, key, session) =
         found.ok_or_else(|| Message::error(Error::Refused(Refusal::UnknownConnection)))?;
     let session = session.await.map_err(Message::error)?;
     let work = Work::Undo(Arc::new(record.capture.clone()));
@@ -113,9 +114,16 @@ async fn restore(
     };
     let statement = history_text(&record.statement);
     let connection = record.connection;
+    let may_have_changed = matches!(
+        verdict,
+        Ok(Verdict::Committed) | Err(Error::Refused(Refusal::CommitUnknown))
+    );
     cx.update(|_, cx| {
         hub.update(cx, |hub, cx| {
             hub.record(connection, statement, elapsed, failure, None, cx);
+            if may_have_changed {
+                cx.emit(HubEvent::RowsRestored(key));
+            }
             cx.notify();
         })
     })

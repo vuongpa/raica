@@ -33,6 +33,7 @@ pub enum HubEvent {
     Connected(SessionKey),
     Failed(SessionKey),
     PasswordNeeded(ConnectionId),
+    RowsRestored(SessionKey),
 }
 
 #[derive(Clone, Debug)]

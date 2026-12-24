@@ -76,12 +76,13 @@ impl Workbench {
             cx.observe_window_appearance(window, |shell, window, cx| {
                 shell.apply_appearance(window, cx)
             }),
-            cx.subscribe_in(&hub, window, |_, hub, event, window, cx| match event {
+            cx.subscribe_in(&hub, window, |shell, hub, event, window, cx| match event {
                 HubEvent::PasswordNeeded(connection) => {
                     open_password_prompt(hub.clone(), *connection, window, cx)
                 }
                 HubEvent::Failed(key) => open_tunnel_failure(hub, key, window, cx),
                 HubEvent::Connected(_) => {}
+                HubEvent::RowsRestored(key) => shell.transaction_ended(key, window, cx),
             }),
             cx.subscribe_in(&navigator, window, |shell, _, event, window, cx| {
                 shell.on_navigator(event, window, cx)
