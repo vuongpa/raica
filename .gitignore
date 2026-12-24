@@ -1,3 +1,4 @@
 target/
 .audit/
 design/prototype/index.html
+site/dist/

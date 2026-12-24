@@ -1,0 +1,57 @@
+<h1>Download Raica</h1>
+
+<div class="table">
+<table>
+<thead><tr><th>System</th><th>File</th><th>Checksum</th></tr></thead>
+<tbody>
+<tr><td>Debian, Ubuntu (x86_64)</td><td><a href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.deb">raica-linux-x86_64.deb</a></td><td><a href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.deb.sha256">sha256</a></td></tr>
+<tr><td>Other Linux (x86_64)</td><td><a href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.tar.gz">raica-linux-x86_64.tar.gz</a></td><td><a href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.tar.gz.sha256">sha256</a></td></tr>
+<tr><td>macOS (Apple Silicon)</td><td><a href="https://github.com/vuongpa/raica/releases/latest/download/raica-macos-arm64.dmg">raica-macos-arm64.dmg</a></td><td><a href="https://github.com/vuongpa/raica/releases/latest/download/raica-macos-arm64.dmg.sha256">sha256</a></td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">The links point at the latest release. <a href="https://github.com/vuongpa/raica/releases">All releases</a> · <a href="https://github.com/vuongpa/raica/blob/main/CHANGELOG.md">Changelog</a></p>
+
+<h2 class="band">Linux</h2>
+
+<p>Needs glibc 2.35 or newer (Ubuntu 22.04 or later), a Wayland or X11 session, and Vulkan or OpenGL.</p>
+
+<p>Install the latest release into <code>~/.local</code> without root. The script checks the SHA-256 sum:</p>
+<pre class="command"><code>curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>vuongpa/raica/<wbr>main/scripts/<wbr>get.sh | sh</code></pre>
+
+<p>Or install the Debian package you downloaded:</p>
+<pre class="command"><code>sudo apt install ./raica-linux-x86_64.deb</code></pre>
+
+<p>Or unpack the archive and run it in place:</p>
+<pre class="command"><code>tar -xzf raica-linux-x86_64.tar.gz
+./raica-linux-x86_64/raica</code></pre>
+
+<h2 class="band">macOS</h2>
+
+<p class="warning">The macOS build has never been run on a Mac. It is not signed with an Apple developer certificate and is not notarized.</p>
+<ol>
+<li>Open the <code>.dmg</code> and drag Raica to <b>Applications</b>.</li>
+<li>Open Raica. macOS blocks it the first time.</li>
+<li>Open <b>System Settings &gt; Privacy &amp; Security</b> and choose <b>Open Anyway</b>.</li>
+</ol>
+
+<h2 class="band">Check a download</h2>
+
+<p>Put the file and its <code>.sha256</code> in one folder, then run:</p>
+<pre class="command"><code>sha256sum -c raica-linux-x86_64.deb.sha256</code></pre>
+<p>On macOS use <code>shasum -a 256 -c raica-macos-arm64.dmg.sha256</code>.</p>
+
+<h2 class="band">What has been checked</h2>
+
+<div class="table">
+<table>
+<thead><tr><th></th><th>Checked</th><th>Not checked</th></tr></thead>
+<tbody>
+<tr><th>Systems</th><td>Ubuntu 22.04 and 24.04 containers</td><td>Fedora, Arch, Debian, macOS</td></tr>
+<tr><th>Display</th><td>X11</td><td>Wayland</td></tr>
+<tr><th>Databases</th><td>PostgreSQL 17, MySQL 8.4, SQLite in automated tests</td><td>MariaDB</td></tr>
+</tbody>
+</table>
+</div>
+
+<p><a href="@docs/guide/install.md">Full install guide, update, and uninstall</a> · <a href="@docs/guide/troubleshooting.md">Troubleshooting</a></p>
