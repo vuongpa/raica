@@ -64,7 +64,7 @@ Hộp thoại hiện câu lệnh sẽ chạy. Bước xác nhận trên Producti
 
 Dấu hai chấm không được coi là tham số khi nằm trong chuỗi, comment, tên trong dấu nháy hay thân `$$`, cũng như trong `::`, `:=` hoặc lát cắt mảng. Trước dấu hai chấm cần có khoảng trắng, `(`, `,` hoặc một toán tử như `=`.
 
-Kiểu text của PostgreSQL không chứa được ký tự NUL, nên Raica từ chối giá trị đó. Với MySQL, giá trị có `\` hoặc NUL được ghi dưới dạng thập lục phân. Nếu một chuỗi trong câu lệnh có thể đọc theo hai cách, như `'it\'s'`, Raica không chạy. Hãy viết dấu nháy bên trong chuỗi là `''`.
+Kiểu text của PostgreSQL không chứa được ký tự NUL, nên Raica từ chối giá trị đó. Với MySQL, giá trị có `\` hoặc NUL được ghi dưới dạng thập lục phân. Nếu câu lệnh có tham số chứa một chuỗi đọc được theo hai cách, như `'it\'s'`, Raica không chạy. Hãy viết dấu nháy bên trong chuỗi là `''`.
 
 ## Định dạng SQL
 

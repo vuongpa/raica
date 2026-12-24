@@ -64,7 +64,7 @@ The dialog shows the statement that will run. The Production confirmation, Safe 
 
 A colon is not a parameter inside a string, a comment, a quoted name, or a `$$` body, nor in `::`, `:=`, or an array slice. Put a space, `(`, `,`, or an operator such as `=` before the colon.
 
-PostgreSQL text cannot hold a NUL character, so Raica refuses such a value. For MySQL, a value with a backslash or a NUL is written in hexadecimal. If a string in the statement could be read two ways, such as `'it\'s'`, Raica does not run it. Write a quote inside a string as `''`.
+PostgreSQL text cannot hold a NUL character, so Raica refuses such a value. For MySQL, a value with a backslash or a NUL is written in hexadecimal. If a statement with parameters has a string that could be read two ways, such as `'it\'s'`, Raica does not run it. Write a quote inside a string as `''`.
 
 ## Format SQL
 
