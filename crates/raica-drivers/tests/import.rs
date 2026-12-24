@@ -1,6 +1,6 @@
 mod support;
 
-use std::{fs, path::PathBuf, sync::Arc, thread, time::Duration};
+use std::{fs, path::PathBuf, sync::Arc, sync::mpsc, thread, time::Duration};
 
 use raica_domain::{
     CommitMode, ConnectionId, ConnectionProfile, CsvFault, CsvFormat, CsvImport, Engine,
@@ -500,4 +500,114 @@ fn a_headerless_file_that_changed_since_the_preview_is_refused() {
         Err(Error::Refused(Refusal::CsvChanged))
     );
     assert_eq!(bench.people(), ["1|ann|<null>"]);
+}
+
+#[test]
+fn stopping_an_import_keeps_the_edits_already_waiting_for_commit() {
+    for engine in Engine::ALL {
+        let mut bench = Bench::new(engine);
+        match engine {
+            Engine::Postgres => slow_people(&bench),
+            Engine::Mysql => bench.setup(&[
+                "create trigger {s}.slow before insert on {s}.people for each row do sleep(0.002)",
+            ]),
+            Engine::Sqlite => {
+                bench.setup(&["create trigger {s}.slow before insert on people begin \
+                 select count(*) from (with recursive n(i) as \
+                 (select 1 union all select i + 1 from n where i < 1000) select i from n); end"])
+            }
+        }
+        block_on(bench.plain.set_commit_mode(CommitMode::Manual)).unwrap();
+        exec(
+            &bench.plain,
+            &format!(
+                "insert into {}.people values (500000, 'mine', null)",
+                bench.schema
+            ),
+        );
+        let content = format!("id,name,note\n{}", numbered(2, 5000));
+        let import = bench.import("people", &["id", "name", "note"], &content);
+        let done = import.done.clone();
+        let session = bench.plain.clone();
+        let canceller = thread::spawn(move || {
+            while done.rows() == 0 {
+                thread::sleep(Duration::from_millis(1));
+            }
+            block_on(session.cancel()).unwrap();
+        });
+        let outcome = block_on(bench.plain.import(&import));
+        canceller.join().unwrap();
+        let committed = block_on(bench.plain.commit());
+        let _ = block_on(bench.plain.rollback());
+        block_on(bench.plain.set_commit_mode(CommitMode::Auto)).unwrap();
+        assert_eq!(
+            (outcome, committed, bench.people().len()),
+            (Err(Error::Cancelled), Ok(()), 2),
+            "{engine:?}"
+        );
+    }
+}
+
+#[test]
+fn stop_is_obeyed_while_the_last_rows_are_going_in() {
+    for engine in Engine::ALL {
+        let mut bench = Bench::new(engine);
+        bench.setup(&[match engine {
+            Engine::Postgres => {
+                "create function {s}.slow() returns trigger language plpgsql as \
+                 'begin perform pg_sleep(0.01); return new; end'"
+            }
+            Engine::Mysql => {
+                "create trigger {s}.slow before insert on {s}.people for each row do sleep(0.01)"
+            }
+            Engine::Sqlite => {
+                "create trigger {s}.slow before insert on people begin \
+                 select count(*) from (with recursive n(i) as \
+                 (select 1 union all select i + 1 from n where i < 50000) select i from n); end"
+            }
+        }]);
+        if engine == Engine::Postgres {
+            bench.setup(&[
+                "create trigger slow before insert on {s}.people for each row execute function {s}.slow()",
+            ]);
+        }
+        let content = format!("id,name,note\n{}", numbered(2, 300));
+        let import = bench.import("people", &["id", "name", "note"], &content);
+        let session = bench.plain.clone();
+        let canceller = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(500));
+            block_on(session.cancel()).unwrap();
+        });
+        let outcome = block_on(bench.plain.import(&import));
+        canceller.join().unwrap();
+        assert_eq!(
+            (outcome, bench.people().len()),
+            (Err(Error::Cancelled), 1),
+            "{engine:?}"
+        );
+    }
+}
+
+#[test]
+fn stop_frees_an_import_that_waits_for_a_lock() {
+    for (engine, lock) in [
+        (Engine::Postgres, "lock table {s}.people in share mode"),
+        (Engine::Mysql, "select * from {s}.people for update"),
+    ] {
+        let mut bench = Bench::new(engine);
+        let holder = connect(&bench.profile, bench.password).unwrap();
+        exec(&holder, "begin");
+        exec(&holder, &lock.replace("{s}", &bench.schema));
+        let import = bench.import("people", &["id", "name"], "id,name\n2,bob\n");
+        let session = bench.plain.clone();
+        let (finished, waited) = mpsc::channel();
+        let importer = thread::spawn(move || finished.send(block_on(session.import(&import))));
+        thread::sleep(Duration::from_millis(500));
+        block_on(bench.plain.cancel()).unwrap();
+        let outcome = waited.recv_timeout(Duration::from_secs(10));
+        exec(&holder, "rollback");
+        importer.join().unwrap().unwrap_or_default();
+        assert_eq!(outcome, Ok(Err(Error::Cancelled)), "{engine:?}");
+        assert_eq!(bench.people().len(), 1, "{engine:?}");
+    }
 }

@@ -37,8 +37,12 @@ pub(crate) async fn write(
     engine: Engine,
     import: &CsvImport,
 ) -> Result<u64> {
+    if engine != Engine::Sqlite {
+        running.resume();
+    }
     link.begin_import().await?;
     let written = write_batches(link, running, engine, import).await;
+    running.pause();
     let ended = link.end_import().await;
     let total = written?;
     ended?;
@@ -76,6 +80,9 @@ async fn write_batches(
             batch.clear();
             bytes = 0;
         }
+    }
+    if running.is_cancelled() {
+        return Err(Error::Cancelled);
     }
     Ok(total)
 }
