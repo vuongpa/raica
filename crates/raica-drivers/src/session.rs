@@ -273,6 +273,7 @@ async fn write(
     } else {
         lease.write_alone(&job).await
     };
+    core.ledger.touch();
     lease.settle(result)
 }
 

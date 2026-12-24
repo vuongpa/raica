@@ -467,3 +467,24 @@ fn a_commit_pressed_while_an_import_runs_does_not_commit_it() {
         assert_eq!(committed, Err(Error::Refused(Refusal::ImportRunning)));
     }
 }
+
+#[test]
+fn a_long_failed_import_does_not_count_as_idle_time() {
+    let mut bench = Bench::new(Engine::Postgres);
+    slow_people(&bench);
+    block_on(bench.plain.set_commit_mode(CommitMode::Manual)).unwrap();
+    exec(
+        &bench.plain,
+        &format!(
+            "insert into {}.people values (5000, 'mine', null)",
+            bench.schema
+        ),
+    );
+    let content = format!("id,name,note\n{}1,taken,\n", numbered(2, 1500));
+    let import = bench.import("people", &["id", "name", "note"], &content);
+    block_on(bench.plain.import(&import)).unwrap_err();
+    let expired = block_on(bench.plain.expire_idle(Duration::from_millis(1500)));
+    assert_eq!(expired, Ok(None));
+    assert_eq!(bench.plain.state().rows, 1);
+    block_on(bench.plain.rollback()).unwrap();
+}
