@@ -315,7 +315,7 @@ impl<'a> Lexer<'a> {
 
     fn skip_whitespace(&mut self) {
         let rest = self.rest();
-        self.position += rest.len() - rest.trim_start().len();
+        self.position += rest.len() - rest.trim_start_matches(is_space).len();
     }
 
     fn comment(&mut self) -> bool {
@@ -345,9 +345,12 @@ impl<'a> Lexer<'a> {
         match self.engine {
             Engine::Mysql => {
                 rest.starts_with('#')
-                    || rest
-                        .strip_prefix("--")
-                        .is_some_and(|after| after.chars().next().is_none_or(char::is_whitespace))
+                    || rest.strip_prefix("--").is_some_and(|after| {
+                        after
+                            .chars()
+                            .next()
+                            .is_none_or(|c| is_space(c) || c.is_ascii_control())
+                    })
             }
             Engine::Postgres | Engine::Sqlite => rest.starts_with("--"),
         }
@@ -385,7 +388,7 @@ impl<'a> Lexer<'a> {
             '$' if self.engine == Engine::Postgres => self.dollar(),
             'e' | 'E' if self.engine == Engine::Postgres && self.rest()[1..].starts_with('\'') => {
                 self.position += 1;
-                self.quoted('\'', true)
+                self.escape_string()
             }
             c if is_word(c) => {
                 self.word();
@@ -425,6 +428,17 @@ impl<'a> Lexer<'a> {
         Kind::Quoted
     }
 
+    fn escape_string(&mut self) -> Kind {
+        let kind = self.quoted('\'', true);
+        while !self.unterminated
+            && let Some(quote) = continuation(self.rest())
+        {
+            self.position += quote;
+            self.quoted('\'', true);
+        }
+        kind
+    }
+
     fn dollar(&mut self) -> Kind {
         let rest = self.rest();
         let tag_length = rest[1..]
@@ -447,6 +461,24 @@ impl<'a> Lexer<'a> {
     }
 }
 
+fn continuation(after: &str) -> Option<usize> {
+    let mut rest = after;
+    let mut broke_line = false;
+    loop {
+        let trimmed = rest.trim_start_matches(is_space);
+        broke_line |= rest[..rest.len() - trimmed.len()].contains(['\n', '\r']);
+        if !trimmed.starts_with("--") {
+            return (broke_line && trimmed.starts_with('\''))
+                .then_some(after.len() - trimmed.len());
+        }
+        rest = &trimmed[trimmed.find(['\n', '\r'])?..];
+    }
+}
+
+fn is_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{b}' | '\u{c}')
+}
+
 fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_' || (!c.is_ascii() && !c.is_whitespace())
+    c.is_alphanumeric() || c == '_' || !c.is_ascii()
 }

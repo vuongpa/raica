@@ -19,9 +19,14 @@ pub enum Blocked {
     TakesLocks,
     #[error("{0} can act outside a read-only transaction and is not accepted")]
     ReachesOutside(String),
+    #[error("MySQL executable comments (/*! and /*M!) are not accepted, even inside text")]
+    ExecutableComment,
 }
 
 pub fn assistant_gate(statement: &str, engine: Engine) -> Result<(), Blocked> {
+    if engine == Engine::Mysql && has_executable_comment(statement) {
+        return Err(Blocked::ExecutableComment);
+    }
     if !one_statement(statement, engine) {
         return Err(Blocked::NotOneStatement);
     }
@@ -43,6 +48,10 @@ pub fn assistant_gate(statement: &str, engine: Engine) -> Result<(), Blocked> {
 const QUERY_WORDS: [&str; 8] = [
     "SELECT", "WITH", "VALUES", "TABLE", "SHOW", "EXPLAIN", "DESCRIBE", "DESC",
 ];
+
+fn has_executable_comment(statement: &str) -> bool {
+    statement.contains("/*!") || statement.contains("/*M!")
+}
 
 pub fn one_statement(statement: &str, engine: Engine) -> bool {
     !tokens(statement, engine).is_empty()
@@ -114,8 +123,22 @@ fn outside_reach(engine: Engine) -> Reach {
                 "TS_REWRITE",
                 "CONNECTBY",
                 "XPATH_TABLE",
+                "BRIN_DESUMMARIZE_RANGE",
+                "BRIN_SUMMARIZE_NEW_VALUES",
+                "BRIN_SUMMARIZE_RANGE",
+                "GIN_CLEAN_PENDING_LIST",
+                "HEAP_FORCE_FREEZE",
+                "HEAP_FORCE_KILL",
+                "HTTP",
+                "LOWRITE",
+                "PG_LOGFILE_ROTATE",
+                "PG_NEXTOID",
+                "PG_STOP_MAKING_PINNED_OBJECTS",
+                "PG_TRUNCATE_VISIBILITY_MAP",
             ],
             prefixes: &[
+                "AUTOPREWARM_",
+                "BINARY_UPGRADE_",
                 "DBLINK",
                 "LO_",
                 "HTTP_",
@@ -126,6 +149,7 @@ fn outside_reach(engine: Engine) -> Reach {
                 "PG_TRY_ADVISORY_",
                 "PG_BACKGROUND_",
                 "PG_BACKUP_",
+                "PG_BUFFERCACHE_EVICT",
                 "PG_START_BACKUP",
                 "PG_STOP_BACKUP",
                 "PG_CANCEL_",
@@ -152,14 +176,32 @@ fn outside_reach(engine: Engine) -> Reach {
             names: &[
                 "GET_LOCK",
                 "LOAD_FILE",
+                "LOAD_REWRITE_RULES",
+                "MYSQL_FIREWALL_FLUSH_STATUS",
                 "NEXTVAL",
                 "RELEASE_ALL_LOCKS",
                 "RELEASE_LOCK",
+                "SET_FIREWALL_GROUP_MODE",
+                "SET_FIREWALL_MODE",
                 "SETVAL",
+                "SYS_BINEVAL",
                 "SYS_EVAL",
                 "SYS_EXEC",
+                "SYS_GET",
+                "SYS_SET",
             ],
-            prefixes: &[],
+            prefixes: &[
+                "ASYNCHRONOUS_CONNECTION_FAILOVER_",
+                "AUDIT_LOG_",
+                "FIREWALL_GROUP_",
+                "GROUP_REPLICATION_",
+                "HTTP_",
+                "KEYRING_",
+                "SERVICE_GET_",
+                "SERVICE_RELEASE_",
+                "SPIDER_",
+                "VERSION_TOKENS_",
+            ],
         },
         Engine::Sqlite => Reach {
             names: &[
@@ -174,28 +216,27 @@ fn outside_reach(engine: Engine) -> Reach {
     }
 }
 
+fn file_clause(statement: &str, engine: Engine) -> Option<&'static str> {
+    if engine != Engine::Mysql {
+        return None;
+    }
+    let lowered = statement.to_ascii_lowercase();
+    [("outfile", "INTO OUTFILE"), ("dumpfile", "INTO DUMPFILE")]
+        .into_iter()
+        .find_map(|(word, clause)| lowered.contains(word).then_some(clause))
+}
+
 pub fn reaching_call(statement: &str, engine: Engine) -> Option<String> {
+    if let Some(clause) = file_clause(statement, engine) {
+        return Some(clause.to_string());
+    }
     let reach = outside_reach(engine);
     readings(statement, engine).iter().find_map(|reading| {
-        let written: Vec<(Kind, &str)> = tokens(reading, engine)
-            .into_iter()
-            .map(|token| (token.kind, &reading[token.range]))
-            .collect();
         if let Some(escaped) = escaped_names(reading, engine).first() {
             return Some(format!("U&{}", escaped.written));
         }
         if takes_next_value(reading, engine) {
             return Some("NEXT VALUE FOR".to_string());
-        }
-        let file = written.iter().find(|(kind, word)| {
-            engine == Engine::Mysql
-                && *kind == Kind::Word
-                && ["OUTFILE", "DUMPFILE"]
-                    .iter()
-                    .any(|writes| word.eq_ignore_ascii_case(writes))
-        });
-        if let Some((_, word)) = file {
-            return Some(format!("INTO {}", word.to_ascii_uppercase()));
         }
         called_names(reading, engine)
             .into_iter()
@@ -435,6 +476,120 @@ mod tests {
                 None,
                 "{statement}"
             );
+        }
+    }
+
+    fn blocked(engine: Engine, statements: &[&str]) {
+        for statement in statements {
+            assert!(
+                assistant_gate(statement, engine).is_err(),
+                "{engine:?}: {statement:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_comment_the_server_does_not_see_hides_nothing() {
+        blocked(
+            Engine::Mysql,
+            &[
+                "select 1 --\u{1}'\n , get_lock('a', 0) -- '",
+                "select 1 --\u{7f}'\n , load_file('/etc/passwd') -- '",
+                "select 1 --\u{a0}a from (select 7 as \u{a0}a) t into outfile '/tmp/x'",
+                "select 1 --\u{3000}a , get_lock('a', 0) from (select 7 as \u{3000}a) t",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_skipped_version_comment_ends_where_the_server_ends_it() {
+        blocked(
+            Engine::Mysql,
+            &[
+                "select 1 /*!99999 ' */ , get_lock('a', 0) -- '",
+                "select 1 /*!99999 /* */ ' */ , get_lock('a', 0) -- '",
+                "select 1 /*!99999 ` */ , load_file('/etc/passwd') -- `",
+                "select 1 /*!99999 \" */ into outfile '/tmp/x' -- \"",
+                "select 1 /*!99999 -- */ , get_lock('a', 0)",
+                "select 1 /*!99999 # */ , get_lock('a', 0)",
+                "select 1 /*!80000 + 1 /*!99999 ' */ */ , get_lock('a', 0) -- '",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_postgres_escape_string_continued_on_the_next_line_hides_nothing() {
+        blocked(
+            Engine::Postgres,
+            &[
+                "select '\\', e'a'\n'\\'', '\\', pg_switch_wal() --'",
+                "select '\\', E'a' -- note\n  '\\'', '\\', pg_switch_wal() --'",
+                "select '\\', e'a'\r'b'\n'\\'', '\\', pg_switch_wal() --'",
+            ],
+        );
+    }
+
+    #[test]
+    fn functions_that_change_the_server_behind_a_rollback_are_refused() {
+        for name in [
+            "brin_desummarize_range",
+            "brin_summarize_new_values",
+            "brin_summarize_range",
+            "gin_clean_pending_list",
+            "lowrite",
+            "heap_force_kill",
+            "heap_force_freeze",
+            "pg_truncate_visibility_map",
+            "pg_buffercache_evict",
+            "autoprewarm_dump_now",
+            "pg_logfile_rotate",
+            "pg_nextoid",
+            "pg_stop_making_pinned_objects",
+            "http",
+        ] {
+            blocked(Engine::Postgres, &[&format!("select {name}('x')")]);
+        }
+        for name in [
+            "keyring_key_remove",
+            "group_replication_set_as_primary",
+            "asynchronous_connection_failover_add_source",
+            "version_tokens_set",
+            "service_get_write_locks",
+            "service_release_locks",
+            "audit_log_filter_remove_user",
+            "set_firewall_mode",
+            "load_rewrite_rules",
+            "spider_direct_sql",
+            "sys_set",
+            "sys_bineval",
+            "http_post",
+        ] {
+            blocked(Engine::Mysql, &[&format!("select {name}('x')")]);
+        }
+    }
+
+    #[test]
+    fn a_statement_built_to_make_the_check_slow_is_answered_at_once() {
+        let many_versions: String = (0..9000).map(|n| format!("/*!{n:05} */")).collect();
+        let many_gates = "/*!1 */".repeat(14_000);
+        let backslashes = format!("select {}", "'\\\\', ".repeat(16_000));
+        let brackets = "(delete ".repeat(12_000);
+        for engine in Engine::ALL {
+            for statement in [
+                format!("select 1 {many_versions}"),
+                format!("select 1 {many_gates}"),
+                backslashes.clone(),
+                format!("with a as {brackets}"),
+            ] {
+                let started = std::time::Instant::now();
+                let _ = assistant_gate(&statement, engine);
+                assert!(
+                    started.elapsed() < std::time::Duration::from_secs(30),
+                    "{engine:?}: {:?} for {}",
+                    started.elapsed(),
+                    &statement[..40]
+                );
+            }
         }
     }
 }
