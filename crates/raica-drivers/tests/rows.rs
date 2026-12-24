@@ -713,3 +713,32 @@ fn sqlite_exported_reals_load_back_unchanged() {
         assert_eq!(texts(&rows(&session, differences), 0), ["0"]);
     }
 }
+
+#[test]
+fn postgres_a_new_row_is_added_as_typed_or_not_at_all_after_client_encoding_changes() {
+    let scratch = Scratch::new(Engine::Postgres);
+    let session = scratch.session();
+    run(
+        &session,
+        &[
+            "create table accents (id text primary key, note text)",
+            "set client_encoding = 'latin1'",
+        ],
+    );
+    let accents = scratch.table("accents");
+    let added = block_on(session.apply(
+        &accents,
+        &[RowChange::Insert {
+            values: vec![("id".into(), Cell::text("é"))],
+        }],
+    ));
+    run(&session, &["reset client_encoding"]);
+    assert_eq!(
+        added.err(),
+        Some(Error::Refused(Refusal::SessionSettings))
+    );
+    assert_eq!(
+        texts(&rows(&session, "select id from accents"), 0),
+        Vec::<String>::new()
+    );
+}

@@ -472,3 +472,18 @@ fn sqlite_reads_that_use_its_own_machinery_still_work() {
         );
     }
 }
+
+#[test]
+fn mysql_read_only_queries_show_floats_in_full() {
+    let server = server(Engine::Mysql, "raica");
+    let result = read(
+        &server,
+        "select cast(16777216 as float), cast(16777200 as float), cast(0.1 as float)",
+    )
+    .unwrap();
+    let shown: Vec<&str> = result.rows[0]
+        .iter()
+        .map(|cell| cell.as_text().unwrap_or("NULL"))
+        .collect();
+    assert_eq!(shown, ["16777216", "16777200", "0.1"]);
+}

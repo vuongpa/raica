@@ -1518,3 +1518,49 @@ fn sqlite_a_row_the_table_skips_is_not_reported_as_added() {
     assert_eq!(saved, Err(skipped));
     assert_eq!(bench.read("select note from held order by id"), ["kept"]);
 }
+
+#[test]
+fn mysql_undo_puts_text_back_whatever_character_set_the_session_uses() {
+    let bench = Bench::new(Engine::Mysql);
+    bench.setup(&[
+        "create table {s}.v (id int primary key, doc json, mood enum('é', 'a\\\\b'), \
+         name varchar(20))",
+        "insert into {s}.v values (1, '{\"a\": \"é\\\\\\\\q\"}', 'é', 'é\\\\n'), \
+         (2, '{\"a\": \"é\"}', 'a\\\\b', 'ü')",
+    ]);
+    let snapshot = "select id, hex(doc), hex(mood), hex(name) from {s}.v order by id";
+    let before = bench.read(snapshot);
+    let changed = [
+        update("1", &[("doc", Some("[1]")), ("mood", Some("a\\b")), ("name", Some("z"))]),
+        delete("2"),
+    ];
+    for setting in ["set names latin1", "set sql_mode = 'NO_BACKSLASH_ESCAPES'"] {
+        let capture = bench.commit_save("v", &changed);
+        bench.session_settings(&bench.prod, &[setting]);
+        assert_eq!(bench.undo(&capture, true), (2, Vec::new()), "{setting}");
+        assert_eq!(bench.read(snapshot), before, "{setting}");
+        bench.session_settings(&bench.prod, &["set names utf8mb4", "set sql_mode = default"]);
+    }
+    bench.session_settings(&bench.prod, &["set names latin1"]);
+    let capture = bench.commit("delete from {s}.v where id > 0");
+    bench.session_settings(&bench.prod, &["set names utf8mb4"]);
+    assert_eq!(bench.undo(&capture, true), (2, Vec::new()));
+    assert_eq!(bench.read(snapshot), before, "captured under latin1");
+}
+
+#[test]
+fn postgres_undo_puts_text_back_whatever_character_set_the_session_uses() {
+    let bench = Bench::new(Engine::Postgres);
+    bench.setup(&[
+        "create table {s}.v (id int primary key, name text, doc jsonb)",
+        "insert into {s}.v values (1, 'é', '{\"a\": \"é\"}'), (2, 'ü', null)",
+    ]);
+    let snapshot =
+        "select id, encode(convert_to(name, 'UTF8'), 'hex'), doc::text from {s}.v order by id";
+    let before = bench.read(snapshot);
+    let capture = bench.commit_save("v", &[update("1", &[("name", Some("z"))]), delete("2")]);
+    bench.session_settings(&bench.prod, &["set client_encoding = 'latin1'"]);
+    assert_eq!(bench.undo(&capture, true), (2, Vec::new()));
+    bench.session_settings(&bench.prod, &["set client_encoding = 'UTF8'"]);
+    assert_eq!(bench.read(snapshot), before);
+}

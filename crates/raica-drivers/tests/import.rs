@@ -611,3 +611,27 @@ fn stop_frees_an_import_that_waits_for_a_lock() {
         assert_eq!(bench.people().len(), 1, "{engine:?}");
     }
 }
+
+#[test]
+fn an_import_writes_what_the_file_holds_or_nothing_whatever_character_set_the_session_uses() {
+    for (engine, setting, restore) in [
+        (Engine::Mysql, "set names latin1", "set names utf8mb4"),
+        (
+            Engine::Postgres,
+            "set client_encoding = 'latin1'",
+            "set client_encoding = 'UTF8'",
+        ),
+    ] {
+        let mut bench = Bench::new(engine);
+        let import = bench.import("people", &["id", "name"], "id,name\n2,é\n");
+        exec(&bench.plain, setting);
+        let joined = block_on(bench.plain.import(&import));
+        exec(&bench.prod, setting);
+        let tried = bench.safe_import(&import, true);
+        exec(&bench.plain, restore);
+        let refused = Some(Error::Refused(Refusal::SessionSettings));
+        assert_eq!(joined.err(), refused, "{engine:?}");
+        assert_eq!(tried.err(), refused, "{engine:?} safe run");
+        assert_eq!(bench.people(), ["1|ann|<null>"], "{engine:?}");
+    }
+}
