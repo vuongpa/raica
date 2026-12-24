@@ -1,6 +1,6 @@
 use super::{
     calls::{advances_mysql_sequence, calls_any},
-    effect::{Effect, read_as},
+    effect::{Effect, effect_of, read_as},
     hazard::Reader,
     lex::{Kind, readings, tokens},
     risk::{Risk, risk_as},
@@ -178,16 +178,18 @@ fn changes_data(words: &[String]) -> bool {
 }
 
 pub fn route<'a>(scripts: impl IntoIterator<Item = &'a str>, engine: Engine) -> Route {
-    let found: Vec<Safety> = scripts
-        .into_iter()
-        .flat_map(|script| {
-            statements(script, engine)
-                .into_iter()
-                .map(move |range| safety_of(&script[range], engine))
-        })
-        .collect();
+    let mut found = Vec::new();
+    let mut rolls_back = false;
+    for script in scripts {
+        for range in statements(script, engine) {
+            let statement = &script[range];
+            rolls_back |= effect_of(statement, engine) == Effect::Rollback;
+            found.push(safety_of(statement, engine));
+        }
+    }
     let has = |safety| found.contains(&safety);
-    if has(Safety::Control) {
+    let writes = has(Safety::Reversible) || has(Safety::Irreversible);
+    if has(Safety::Control) || (rolls_back && writes) {
         Route::Control
     } else {
         match (has(Safety::Reversible), has(Safety::Irreversible)) {
@@ -534,6 +536,9 @@ mod tests {
         assert_eq!(route("truncate t; drop table u"), Route::Irreversible);
         assert_eq!(route("delete from t; truncate u"), Route::Mixed);
         assert_eq!(route("begin; delete from t"), Route::Control);
+        assert_eq!(route("delete from t; rollback"), Route::Control);
+        assert_eq!(route("rollback; truncate t"), Route::Control);
+        assert_eq!(route("select 1; rollback"), Route::Direct);
     }
 
     #[test]

@@ -150,7 +150,7 @@ pub enum Refusal {
     #[error("An import is still running, wait for it or stop it before committing")]
     ImportRunning,
     #[error(
-        "Safe run opens its own transaction, remove BEGIN and COMMIT or switch to Manual commit"
+        "Safe run opens its own transaction, remove BEGIN, COMMIT and ROLLBACK or switch to Manual commit"
     )]
     OwnTransaction,
     #[error("Run statements that cannot be rolled back separately from other writes")]

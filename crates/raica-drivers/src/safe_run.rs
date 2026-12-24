@@ -41,6 +41,9 @@ impl Plan {
                 let scripts: Vec<Vec<Part>> =
                     scripts.iter().map(|script| parts(script, engine)).collect();
                 for part in scripts.iter().flatten() {
+                    if part.effect == Effect::Rollback {
+                        return Err(Error::Refused(Refusal::OwnTransaction));
+                    }
                     match safety_of(&part.text, engine) {
                         Safety::Read | Safety::Reversible => {}
                         Safety::Control => return Err(Error::Refused(Refusal::OwnTransaction)),
