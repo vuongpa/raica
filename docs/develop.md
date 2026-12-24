@@ -1,0 +1,80 @@
+# Build and develop Raica
+
+## Build from source
+
+You need Rust stable 1.100 or newer.
+
+```bash
+git clone https://github.com/vuongpa/raica.git
+cd raica
+./scripts/linux-deps.sh
+./scripts/install.sh
+```
+
+`linux-deps.sh` installs the development packages with `apt`. On macOS, skip it and install the Command Line Tools with `xcode-select --install`. Without root on Linux, `scripts/env.sh` uses headers unpacked under `~/.local/sysroot-gpui` and `zig` as the C compiler.
+
+## Run the tests
+
+```bash
+. scripts/env.sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+The driver integration tests need PostgreSQL on `127.0.0.1:55433` (user `postgres`) and MySQL on `127.0.0.1:53306` (user `root`), both with password and database `raica`:
+
+```bash
+docker run -d --rm --name raica-pg -e POSTGRES_PASSWORD=raica -e POSTGRES_DB=raica -p 127.0.0.1:55433:5432 postgres:17-alpine
+docker run -d --rm --name raica-mysql -e MYSQL_ROOT_PASSWORD=raica -e MYSQL_DATABASE=raica -p 127.0.0.1:53306:3306 mysql:8.4
+```
+
+The TLS tests need a PostgreSQL and a MySQL server with certificates from a throwaway authority, on `127.0.0.1:55434` and `127.0.0.1:53307`. The script generates the certificates under `target/tls-test` and needs Docker and `openssl`:
+
+```bash
+./scripts/tls-servers.sh up
+./scripts/tls-servers.sh down
+```
+
+The SSH tunnel tests also need those TLS servers, plus an SSH server in a container. The script keeps its throwaway keys under `target/ssh-test`:
+
+```bash
+./scripts/ssh-server.sh up
+./scripts/ssh-server.sh down
+```
+
+The keyring code has its own test, which starts a private D-Bus and `gnome-keyring-daemon` in a temporary directory and never touches your keyring:
+
+```bash
+./scripts/keyring-test.sh
+```
+
+The widgets live in `crates/raica-ui`. Scope and design are in [spec.md](spec.md), [spec-ui-0.2.md](spec-ui-0.2.md) and [spec-0.3.md](spec-0.3.md).
+
+## Measure startup time and memory
+
+| Measure | Result |
+|---|---|
+| From launch until the window is drawn | 303 ms median, 280 to 328 ms over 11 runs |
+| Resident memory 5 seconds after launch, not connected | 176 MB median |
+| Download | 24 MB (`.tar.gz`), 17 MB (`.deb`) |
+
+These numbers are for version 0.3.0, a release build on Ubuntu 26.04 with a Xeon E5-2699 v3. Raica ran in a virtual X server with software rendering, with its files already cached. About 69 MB of the memory belongs to the software renderer's libraries. A computer with a graphics driver will give different numbers, which have not been measured. The download sizes are for packages built on Ubuntu 22.04.
+
+To measure on your machine:
+
+```bash
+sudo apt install xvfb python3-xlib
+cargo build --release
+xvfb-run -a -s "-screen 0 1440x900x24" python3 scripts/measure-startup.py target/release/raica
+./scripts/package.sh && ls -l target/dist
+```
+
+## Build the website
+
+The website renders the Markdown files in `docs/` and the pages in `site/pages/` into `site/dist`.
+
+```bash
+uv run --with markdown --with fonttools --with brotli python site/build.py
+```
+
+The build stops on a broken link, anchor, or image. A push to `main` publishes the site to the `gh-pages` branch.

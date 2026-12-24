@@ -1,0 +1,88 @@
+# Connect to a database
+
+On the first start the window offers three buttons: **New connection**, **Paste URL**, and **Import**. Later, use the new connection and import buttons at the left of the toolbar, or press `Ctrl+Shift+N`. The new connection dialog has its own **Paste URL** box.
+
+## Paste a connection URL
+
+Choose **Paste URL** and paste the URL. Raica fills in the form. You can also paste a URL into the **Host** field.
+
+| Scheme | Database |
+|---|---|
+| `postgres://`, `postgresql://` | PostgreSQL |
+| `mysql://`, `mariadb://` | MySQL, MariaDB |
+| `sqlite:` followed by a file path | SQLite |
+
+Raica reads the user, password, host, port, database, and the parameters `sslmode`, `ssl`, `sslrootcert`, and `ssl-ca`. It names the parameters it did not apply. It never lowers the TLS level a URL asks for, and it refuses a value it cannot honour, such as `sslmode=allow`.
+
+If the password contains `#`, `?`, or `/`, write it percent-encoded, for example `%23` for `#`. A URL with several hosts is not supported.
+
+## Fill in the form
+
+1. Choose the **Database type**: PostgreSQL, MySQL, or SQLite. Use MySQL for MariaDB.
+2. For a server, enter **Host**, **Port**, **Database**, **Username**, and **Password**. An empty host means `localhost`, and an empty port means the default port. For SQLite, choose the database file.
+3. Enter a **Connection name**, or leave it empty to use the host and database.
+4. Choose the **Connection type**. You cannot save a connection without it.
+5. Choose **Test connection**, then **Finish**. Raica saves the connection and connects.
+
+## Choose the connection type
+
+The type decides how much Raica protects you. It is your answer, so choose the one that matches the data.
+
+| Type | What changes |
+|---|---|
+| Local, Development | Writes run at once. Destructive statements ask first |
+| Staging | Also asks before it saves edits made in the data grid |
+| Production | Writes go through [Safe run](safe-run.md) |
+
+If you mark a server on another machine, or one behind an SSH tunnel, as **Local**, Raica asks you to confirm.
+
+Tick **Read-only** to block every write at session level, whatever the type.
+
+## Import from DBeaver or .pgpass
+
+1. Choose **Import** on the toolbar.
+2. Choose **DBeaver** or **.pgpass**. Raica looks in the usual places. **Choose file…** takes another file.
+3. Tick the connections you want. Connections you already have are not ticked.
+4. Give every ticked connection a type.
+5. Choose **Import**.
+
+From DBeaver, Raica reads connections with their SSH tunnel, SSL, and read-only settings. The DBeaver type Production becomes Production and Test becomes Staging. A Development server on this computer becomes Development. You choose the type for every other connection.
+
+Raica reads `~/.pgpass`, or the file named by `PGPASSFILE`. Each line needs a type from you. Tick **Also import the passwords** to save them.
+
+Raica does not read passwords saved in DBeaver. Add them after the import. It also does not import client certificates, proxies, SSH passwords, or jump hosts. It tells you which connections had one.
+
+## Connect through an SSH tunnel
+
+1. Open the **SSH** page of the connection and tick **Connect through an SSH tunnel**.
+2. Enter the **SSH host**. Leave the port, user, and key file empty to take them from `~/.ssh/config`.
+3. On the **Main** page, enter the database host and port as the SSH machine sees them. For a database on the SSH machine itself, that is `localhost`.
+4. Choose **Test tunnel**.
+
+Raica runs your system `ssh`, so `~/.ssh/config`, ssh-agent, and jump hosts work as in a terminal. It never asks for an SSH password or passphrase, and it never accepts an unknown host key. When `ssh` refuses, Raica shows the message and, if it can, a command to run once in a terminal.
+
+## Encrypt the connection with TLS
+
+Open the **Driver properties** page to choose the SSL mode.
+
+| Mode | Encrypted | What Raica checks |
+|---|---|---|
+| `disable` | No | Nothing |
+| `prefer` | If the server offers it | Nothing |
+| `require` | Always | Nothing |
+| `verify-ca` | Always | The certificate against your CA file, not the host name |
+| `verify-full` | Always | The certificate and the host name you typed |
+
+A new connection to another machine starts at `require`. A connection to this computer starts at `prefer`. Use `verify-full` on a network you do not trust. Without a CA file, `verify-full` uses the system certificates. `verify-ca` needs a CA file in PEM format. Client certificates are not supported.
+
+The status bar shows what the open connection got: **Not encrypted**, **Encrypted, not verified**, or **Verified**.
+
+## Passwords
+
+Raica saves passwords in the system keyring: the Secret Service on Linux, and the Keychain on macOS. Tick **Ask every time** to save nothing. The dialog says where the password goes.
+
+## Change or remove a connection
+
+Right-click the connection in the tree. You can edit it, duplicate it, or delete it. Select it and press `F4` to edit.
+
+Deleting a connection also deletes its saved password, its scripts in Raica, and its undo data. `.sql` files you saved yourself stay on disk.

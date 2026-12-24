@@ -1,0 +1,67 @@
+# Việc hằng ngày
+
+## Tìm trong cây bên trái
+
+Mở một kết nối để thấy database, schema, bảng, view, hàm, sequence, trigger và kiểu dữ liệu. Gõ vào ô **Lọc đối tượng** để thu gọn cây. Bấm `Ctrl+Shift+D` để tìm bảng hoặc view theo tên.
+
+Bấm chuột phải vào bảng để mở dữ liệu, mở script, tạo sẵn câu `SELECT`, `INSERT`, `UPDATE`, `DELETE` hoặc DDL, xuất bảng, hoặc chép tên.
+
+## Xem một bảng
+
+Bấm đúp vào bảng để mở. Phần **Dữ liệu** hiện các dòng. Phần **Thuộc tính** hiện cột, khoá, khoá ngoại, bảng tham chiếu tới, index và DDL.
+
+- Gõ điều kiện như `status = 'paid'` vào ô phía trên bảng rồi bấm `Enter` để lọc.
+- Bấm tiêu đề cột để sắp xếp. `Alt`+bấm để thêm cột vào thứ tự sắp xếp.
+- Bấm chuột phải vào ô, chọn **Lọc theo giá trị này**.
+- Mỗi lần nạp 200 dòng. Cuộn xuống cuối, hoặc dùng các nút dưới bảng, để nạp thêm.
+- Bấm `Tab` để chuyển giữa dạng bảng và dạng xem từng dòng.
+- Bấm `F7` hoặc `Shift+Enter` để xem giá trị dài, định dạng JSON hoặc lưu ra file.
+
+## Đi theo khoá ngoại
+
+Bấm vào biểu tượng liên kết trong ô khoá ngoại, hoặc bấm `Alt+Space`, để mở dòng được tham chiếu. `Ctrl`+bấm để mở ở tab mới. Đi chiều ngược lại thì bấm chuột phải vào ô, chọn **Bảng tham chiếu tới**. `Alt+Left` và `Alt+Right` để lùi và tiến.
+
+## Sửa dữ liệu
+
+1. Bấm đúp vào ô, hoặc bấm `Enter` hay `F2`, rồi gõ giá trị mới.
+2. `Alt+Insert` thêm dòng, `Ctrl+Alt+Insert` nhân bản dòng, `Alt+Delete` xoá dòng.
+3. Bấm **Xem SQL** để kiểm các câu lệnh sẽ chạy.
+4. Bấm `Ctrl+S` để lưu, hoặc `Ctrl+R` để bỏ.
+
+Lưu là ghi tất cả hoặc không ghi gì. View và kết quả truy vấn không sửa được. Bảng không có khoá chính chỉ thêm dòng được.
+
+## Chép và đếm
+
+Chọn nhiều ô bằng `Shift`+bấm hoặc `Shift`+phím mũi tên. Thanh trạng thái hiện số ô, tổng, trung bình, nhỏ nhất và lớn nhất. `Ctrl+C` chép ra, các cột cách nhau bằng tab. Menu chuột phải chép được dạng CSV, JSON, Markdown hoặc câu `INSERT`.
+
+`Ctrl+V` dán nguyên nội dung clipboard vào từng ô đang chọn.
+
+## Viết SQL
+
+Bấm `Ctrl+]` để mở script mới. Raica tự lưu script trong lúc bạn gõ và mở lại các tab sau khi khởi động lại. `F3` liệt kê script của kết nối, `F2` đổi tên. `Ctrl+O` mở file `.sql`, `Ctrl+Shift+S` lưu script thành file.
+
+Dấu chấm phẩy hoặc một dòng trống kết thúc câu lệnh.
+
+| Để | Bấm |
+|---|---|
+| Chạy câu tại con trỏ hoặc phần đang bôi | `Ctrl+Enter` |
+| Chạy ra tab kết quả mới | `Ctrl+\` |
+| Chạy cả script | `Alt+X` |
+| Xem kế hoạch dạng cây, không chạy câu lệnh | `Ctrl+Shift+E` |
+| Huỷ câu đang chạy | `Esc` |
+
+Gợi ý hiện khi bạn gõ, hoặc bấm `Ctrl+Space`. Sau `JOIN` hoặc `ON`, Raica gợi ý cách join theo khoá ngoại. Ngay sau dấu `*`, nó gợi ý danh sách cột. `Ctrl`+bấm vào tên bảng hay alias, hoặc đặt con trỏ rồi bấm `F4`, để mở bảng đó.
+
+## Làm việc với kết quả
+
+Mỗi lần chạy, kết quả hiện bên dưới khung SQL. Bấm `Ctrl+Shift+P` để ghim tab kết quả. Kết quả truy vấn cũng lọc và sắp xếp được.
+
+Chọn **Xuất** dưới bảng kết quả để ghi ra CSV hoặc JSON. Nếu mới nạp một phần, bạn có thể chọn **Tất cả dòng**. Khi đó Raica chạy lại truy vấn, trên Production thì hỏi trước.
+
+## Lịch sử
+
+Bấm `Ctrl+H` khi con trỏ ở ngoài khung SQL, hoặc bấm nút đồng hồ. Lịch sử giữ 500 câu gần nhất kèm giờ chạy, kết nối và thời gian chạy, đánh dấu câu bị huỷ, bị rollback hoặc bị lỗi. Gõ để lọc. Bấm vào một câu để mở nó trong script mới.
+
+## Ngôn ngữ và giao diện
+
+Thanh công cụ cho đổi giữa tiếng Anh và tiếng Việt, giữa giao diện sáng, tối và theo hệ thống.

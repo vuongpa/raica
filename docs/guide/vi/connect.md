@@ -1,0 +1,88 @@
+# Kết nối database
+
+Lần mở đầu tiên, cửa sổ có ba nút: **Kết nối mới**, **Dán URL** và **Nhập kết nối**. Về sau dùng nút tạo kết nối và nút nhập ở đầu thanh công cụ, hoặc bấm `Ctrl+Shift+N`. Hộp thoại kết nối mới có sẵn ô **Dán URL**.
+
+## Dán URL kết nối
+
+Chọn **Dán URL** rồi dán vào, Raica tự điền biểu mẫu. Bạn cũng có thể dán thẳng URL vào ô **Host**.
+
+| Đầu URL | Database |
+|---|---|
+| `postgres://`, `postgresql://` | PostgreSQL |
+| `mysql://`, `mariadb://` | MySQL, MariaDB |
+| `sqlite:` kèm đường dẫn file | SQLite |
+
+Raica đọc user, mật khẩu, host, port, database và các tham số `sslmode`, `ssl`, `sslrootcert`, `ssl-ca`. Tham số nào không dùng tới thì nó liệt kê ra. Raica không bao giờ hạ mức TLS mà URL yêu cầu, và từ chối giá trị nó không đáp ứng được, ví dụ `sslmode=allow`.
+
+Mật khẩu có ký tự `#`, `?` hoặc `/` thì phải mã hoá kiểu percent, ví dụ `#` viết là `%23`. URL chứa nhiều host thì chưa hỗ trợ.
+
+## Điền biểu mẫu
+
+1. Chọn **Loại database**: PostgreSQL, MySQL hoặc SQLite. MariaDB thì chọn MySQL.
+2. Với database chạy trên server, điền **Host**, **Port**, **Database**, **Username** và mật khẩu. Để trống host nghĩa là `localhost`, để trống port nghĩa là port mặc định. Với SQLite, chọn **File database**.
+3. Điền **Tên kết nối**, hoặc để trống để lấy host và tên database.
+4. Chọn **Loại kết nối**. Chưa chọn thì không lưu được.
+5. Bấm **Kiểm tra kết nối**, rồi **Hoàn tất**. Raica lưu và kết nối luôn.
+
+## Chọn loại kết nối
+
+Loại kết nối quyết định Raica giữ tay bạn chặt tới đâu. Đây là câu trả lời của bạn, nên chọn đúng với dữ liệu thật.
+
+| Loại | Khác nhau ở đâu |
+|---|---|
+| Máy cục bộ, Phát triển | Câu lệnh ghi chạy ngay. Câu lệnh phá huỷ dữ liệu thì hỏi trước |
+| Staging | Hỏi thêm khi lưu dữ liệu sửa trực tiếp trên bảng |
+| Production | Mọi câu lệnh ghi đi qua [Safe run](safe-run.md) |
+
+Nếu bạn đánh dấu **Máy cục bộ** cho một server ở máy khác, hoặc đi qua SSH tunnel, Raica hỏi lại cho chắc.
+
+Tích **Chỉ đọc** để chặn mọi câu lệnh ghi ở mức phiên, bất kể loại nào.
+
+## Nhập từ DBeaver hoặc .pgpass
+
+1. Bấm nút nhập trên thanh công cụ.
+2. Chọn **DBeaver** hoặc **.pgpass**. Raica tìm ở các chỗ quen thuộc. **Chọn file…** để lấy file khác.
+3. Tích các kết nối muốn lấy. Kết nối đã có sẵn thì không được tích.
+4. Chọn loại cho từng kết nối đã tích.
+5. Bấm **Nhập**.
+
+Từ DBeaver, Raica đọc kết nối kèm SSH tunnel, SSL và chế độ chỉ đọc. Loại Production của DBeaver thành Production, Test thành Staging, Development trỏ vào chính máy này thành Phát triển. Các kết nối còn lại bạn tự chọn loại.
+
+Với `.pgpass`, Raica đọc `~/.pgpass` hoặc file trong biến `PGPASSFILE`. Dòng nào cũng cần bạn chọn loại. Tích **Nhập cả mật khẩu** nếu muốn lưu luôn mật khẩu.
+
+Raica không đọc mật khẩu lưu trong DBeaver, bạn điền lại sau khi nhập. Nó cũng không lấy chứng chỉ client, proxy, mật khẩu SSH và jump host, nhưng sẽ báo kết nối nào có những thứ đó.
+
+## Đi qua SSH tunnel
+
+1. Mở trang **SSH** của kết nối, tích **Kết nối qua SSH tunnel**.
+2. Điền **SSH host**. Để trống port, user và file khoá thì lấy theo `~/.ssh/config`.
+3. Ở trang **Chính**, điền host và port của database theo góc nhìn của máy SSH. Database nằm ngay trên máy SSH thì điền `localhost`.
+4. Bấm **Thử tunnel**.
+
+Raica chạy lệnh `ssh` của hệ thống, nên `~/.ssh/config`, ssh-agent và jump host hoạt động y như trong terminal. Nó không bao giờ hỏi mật khẩu hay passphrase SSH, và không tự chấp nhận host key lạ. Khi `ssh` từ chối, Raica hiện thông báo lỗi, kèm lệnh cần chạy một lần trong terminal nếu có.
+
+## Mã hoá bằng TLS
+
+Chọn chế độ SSL ở trang **Thuộc tính driver**.
+
+| Chế độ | Mã hoá | Raica kiểm gì |
+|---|---|---|
+| `disable` | Không | Không kiểm |
+| `prefer` | Nếu server hỗ trợ | Không kiểm |
+| `require` | Luôn luôn | Không kiểm |
+| `verify-ca` | Luôn luôn | Chứng chỉ theo file CA của bạn, không kiểm tên host |
+| `verify-full` | Luôn luôn | Chứng chỉ và tên host bạn đã gõ |
+
+Kết nối mới tới máy khác mặc định là `require`, tới máy đang dùng là `prefer`. Đi qua mạng không tin cậy thì dùng `verify-full`. Không chọn file CA thì `verify-full` dùng chứng chỉ của hệ thống. `verify-ca` bắt buộc có file CA định dạng PEM. Chứng chỉ client chưa được hỗ trợ.
+
+Thanh trạng thái cho biết kết nối đang mở thực sự ra sao: **Không mã hoá**, **Mã hoá, chưa xác thực** hoặc **Đã xác thực**.
+
+## Mật khẩu
+
+Raica lưu mật khẩu vào keyring của hệ điều hành: Secret Service trên Linux, Keychain trên macOS. Tích **Hỏi mỗi lần nối** thì không lưu gì. Hộp thoại ghi rõ mật khẩu sẽ nằm ở đâu.
+
+## Sửa hoặc xoá kết nối
+
+Bấm chuột phải vào kết nối trong cây để sửa, nhân bản hoặc xoá. Chọn kết nối rồi bấm `F4` cũng mở màn sửa.
+
+Xoá một kết nối là xoá luôn mật khẩu đã lưu, các script của nó trong Raica và dữ liệu hoàn tác. File `.sql` bạn tự lưu ra đĩa vẫn còn.

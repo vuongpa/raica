@@ -2,7 +2,7 @@
 
 Raica is built so that damaging production data by accident is hard. It is not a permission system. The only thing that reliably stops a write is a database account that is not allowed to make it.
 
-Every promise below names the test that proves it. `cargo test --workspace` runs them against real PostgreSQL, MySQL and SQLite, as described in the [README](../README.md#develop). Promises marked "by hand" have no automated test and were checked on screen.
+Every promise below names the test that proves it. `cargo test --workspace` runs them against real PostgreSQL, MySQL and SQLite, as described in [Build and develop Raica](develop.md#run-the-tests). Promises marked "by hand" have no automated test and were checked on screen.
 
 ## Production writes
 

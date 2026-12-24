@@ -1,0 +1,67 @@
+# Daily work
+
+## Find things in the tree
+
+Open a connection to see its databases, schemas, tables, views, functions, sequences, triggers, and types. Type in **Filter objects** to narrow the tree. Press `Ctrl+Shift+D` to find a table or view by name.
+
+Right-click a table to open its data, start a script, generate `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or DDL, export it, or copy its name.
+
+## Look at a table
+
+Double-click a table to open it. The **Data** view shows the rows. The **Properties** view shows columns, keys, foreign keys, referencing tables, indexes, and DDL.
+
+- Type a condition such as `status = 'paid'` in the box above the grid and press `Enter` to filter.
+- Click a column header to sort. `Alt`+click adds the column to the sort.
+- Right-click a cell and choose **Filter by this value**.
+- Rows load 200 at a time. Scroll to the end, or use the buttons under the grid, to load more.
+- Press `Tab` to switch between the grid and a record view of one row.
+- Press `F7` or `Shift+Enter` to see a long value, format JSON, or save it to a file.
+
+## Follow foreign keys
+
+Click the link in a foreign key cell, or press `Alt+Space`, to open the referenced row. `Ctrl`+click opens it in a new tab. To go the other way, right-click a cell and choose **Referencing tables**. `Alt+Left` and `Alt+Right` go back and forward.
+
+## Edit data
+
+1. Double-click a cell, or press `Enter` or `F2`, and type the new value.
+2. Use `Alt+Insert` to add a row, `Ctrl+Alt+Insert` to duplicate one, and `Alt+Delete` to delete one.
+3. Check the statements with **View SQL**.
+4. Press `Ctrl+S` to save, or `Ctrl+R` to discard.
+
+A save writes all changes or none. You cannot edit views and query results. In a table without a primary key you can only add rows.
+
+## Copy and count
+
+Select cells with `Shift`+click or `Shift`+arrows. The status bar shows their count, sum, average, minimum, and maximum. `Ctrl+C` copies them with tabs between columns. The right-click menu copies as CSV, JSON, Markdown, or SQL `INSERT`.
+
+`Ctrl+V` puts the whole clipboard text into each selected cell.
+
+## Write SQL
+
+Press `Ctrl+]` for a new script. Raica saves scripts as you type and opens your tabs again after a restart. `F3` lists the scripts of the connection, and `F2` renames one. `Ctrl+O` opens a `.sql` file and `Ctrl+Shift+S` saves the script as a file.
+
+A semicolon or a blank line ends a statement.
+
+| To | Press |
+|---|---|
+| Run the statement at the cursor, or the selection | `Ctrl+Enter` |
+| Run it into a new result tab | `Ctrl+\` |
+| Run the whole script | `Alt+X` |
+| Show the plan as a tree, without running the statement | `Ctrl+Shift+E` |
+| Cancel a running statement | `Esc` |
+
+Completion opens as you type, or with `Ctrl+Space`. After `JOIN` or `ON` it offers joins from foreign keys. Right after `*` it offers the list of columns. `Ctrl`+click a table name or alias, or press `F4` on it, to open the table.
+
+## Work with results
+
+Each run shows its rows under the editor. Pin a result tab with `Ctrl+Shift+P` to keep it. You can filter and sort query results too.
+
+Choose **Export** under the results to write CSV or JSON. If only part of the rows are loaded, you can export **All rows**. Raica then runs the query again, and on Production it asks first.
+
+## History
+
+Press `Ctrl+H` outside the SQL editor, or choose the clock button. History shows the last 500 statements with their time, connection, and duration, and marks the ones that were cancelled, rolled back, or failed. Type to filter. Click a statement to open it in a new script.
+
+## Language and theme
+
+The toolbar switches between English and Vietnamese, and between the light, dark, and system themes.
