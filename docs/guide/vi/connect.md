@@ -30,9 +30,9 @@ Chọn **MySQL** cho MariaDB và TiDB, chọn **PostgreSQL** cho CockroachDB. C�
 
 | Server | Cần biết |
 |---|---|
-| MariaDB | `SET STATEMENT … FOR` và `ANALYZE` được xét theo câu lệnh chúng chạy |
-| CockroachDB | Safe run chưa chạy được, nên kết nối Production chưa ghi được dòng nào. Cây có thể không liệt kê được bảng. Raica luôn tắt `autocommit_before_ddl`, nên câu đổi cấu trúc không commit các thay đổi đang chờ |
-| TiDB | Kết nối chỉ đọc bị từ chối, vì TiDB không ép được. Câu `SET` thường không đổi được thiết lập của cả server |
+| MariaDB | `SET STATEMENT … FOR` và `ANALYZE` được xét theo câu lệnh chúng chạy. Khi còn thay đổi đang chờ, `BACKUP` và `EXECUTE` bị từ chối vì chúng có thể commit các thay đổi đó |
+| CockroachDB | Safe run chưa chạy được, nên kết nối Production chưa ghi được dòng nào. Cây có thể không liệt kê được bảng. Raica luôn tắt `autocommit_before_ddl` và `force_savepoint_restart`, nên câu đổi cấu trúc hay việc release một savepoint không commit các thay đổi đang chờ. `SHOW COMMIT TIMESTAMP` và `RELEASE SAVEPOINT cockroach_restart` có commit, khi đó Raica hiện là không còn gì để rollback |
+| TiDB | Kết nối chỉ đọc bị từ chối, vì TiDB không ép được. Câu `SET` thường không đổi được thiết lập của cả server. SQL nằm trong `/*T! … */` vẫn được tính vì TiDB chạy nó. Khi còn thay đổi đang chờ, các câu như `FLASHBACK` và `EXECUTE` bị từ chối vì chúng có thể commit các thay đổi đó |
 
 ## Chọn loại kết nối
 

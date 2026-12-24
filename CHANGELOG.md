@@ -3,6 +3,14 @@
 ## 0.4.1
 
 - Fixed: on MariaDB, CockroachDB and TiDB, connected through the MySQL or PostgreSQL choice, some statements that write were taken for reads or session settings and ran without Safe run or a warning: MariaDB `SET STATEMENT … FOR` and `ANALYZE` of a write; CockroachDB `SET CLUSTER SETTING`, `RESET CLUSTER SETTING`, `EXPLAIN ANALYZE` of a write or a table change, and `[DELETE …]` inside a query; TiDB `SET CONFIG`, `SET BINDING`, `DESC ANALYZE` of a write, and instance settings changed with a plain `SET`. `SET DEFAULT ROLE`, on MySQL and MariaDB too, committed pending work behind Safe run. On CockroachDB a schema change no longer commits the changes waiting before it, a statement that already committed is no longer offered Rollback, and a `SELECT` no longer fails. A commit the server cannot confirm is reported as unknown. A TiDB server set to ignore read-only now refuses a read-only connection instead of accepting and ignoring it.
+- Fixed: on PostgreSQL, a script with `ROLLBACK` or `ABORT` between its writes ran in Safe run, committed the writes after it, and Rollback did not take them back. Such a script is now refused before anything runs.
+- Fixed: on PostgreSQL, some statements that write were taken for reads and ran on Production without a question: `EXPLAIN ("analyze")` and other quoted or escaped option names, `EXPLAIN ANALYZE` of a `WITH RECURSIVE … SEARCH` or `CYCLE` that deletes or updates, `DECLARE … CURSOR` for a query that writes, `COMMIT PREPARED` and `ROLLBACK PREPARED`, also on a read-only connection, and a setting with an escaped name such as `SET U&"…"`.
+- Fixed: `COPY … FROM PROGRAM` was offered Rollback after the program had already run.
+- Fixed: on TiDB, SQL inside a `/*T! … */` comment was not checked, so it could write on Production without a question.
+- Fixed: `EXPLAIN` options with values, such as `(analyze 1)`, `serialize none` or TiDB `format=row`, hid a `DELETE` without `WHERE` from the warning, and made a read-only connection refuse a `SELECT`.
+- Fixed: on CockroachDB, `EXPLAIN ANALYZE SET autocommit_before_ddl`, `SHOW COMMIT TIMESTAMP` and releasing a restart savepoint committed the changes waiting while Rollback was still offered.
+- Fixed: with changes waiting on MySQL, MariaDB or TiDB, `EXECUTE`, `BACKUP`, `FLASHBACK` and `RECOVER` could commit them. A statement that may commit is now refused until you commit or roll back.
+- Fixed: on a TiDB server that ignores locking clauses, `LOCK IN SHARE MODE`, `SQL_CALC_FOUND_ROWS` and exporting all rows failed.
 
 ## 0.4.0
 

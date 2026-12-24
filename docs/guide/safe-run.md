@@ -25,7 +25,7 @@ A safe run gives up after 5 seconds if someone else holds a lock it needs. On Po
 
 Some statements take effect at once, for example MySQL `TRUNCATE` and changes to MySQL table structure, or a write to a table without transactions. Raica asks first and says **This cannot be rolled back**. There is no preview and no undo.
 
-In Safe run, Raica refuses `BEGIN`, `COMMIT`, and other statements that control transactions. It also refuses a script that mixes statements that can be rolled back with statements that cannot.
+In Safe run, Raica refuses `BEGIN`, `COMMIT`, a `ROLLBACK` next to a write, and other statements that control transactions. It also refuses a script that mixes statements that can be rolled back with statements that cannot.
 
 ## Destructive statements
 

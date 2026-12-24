@@ -42,7 +42,7 @@ A safe run waits 30 seconds. A manual transaction on Production is rolled back a
 
 ## Raica refuses my script
 
-In Safe run, `BEGIN` and `COMMIT` are refused, and so is a script that mixes statements that can and cannot be rolled back. Run the parts on their own, or choose **Manual commit**.
+In Safe run, `BEGIN`, `COMMIT` and a `ROLLBACK` next to a write are refused, and so is a script that mixes statements that can and cannot be rolled back. Run the parts on their own, or choose **Manual commit**.
 
 ## Why is there no Undo
 

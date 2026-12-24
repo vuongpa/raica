@@ -44,6 +44,8 @@ Then run the tests of that server, for example:
 cargo test -p raica-drivers --test compatible -- --include-ignored mariadb_
 ```
 
+To also exercise a real prepared transaction, add `-c max_prepared_transactions=10` at the end of the `raica-pg` command.
+
 The TLS tests need a PostgreSQL and a MySQL server with certificates from a throwaway authority, on `127.0.0.1:55434` and `127.0.0.1:53307`. The script generates the certificates under `target/tls-test` and needs Docker and `openssl`:
 
 ```bash

@@ -42,7 +42,7 @@ Safe run chờ 30 giây. Transaction thủ công trên Production bị rollback 
 
 ## Raica từ chối chạy script
 
-Trong Safe run, `BEGIN` và `COMMIT` bị từ chối, script trộn câu rollback được với câu không rollback được cũng vậy. Chạy riêng từng phần, hoặc chọn **Commit thủ công**.
+Trong Safe run, `BEGIN`, `COMMIT` và `ROLLBACK` đi cùng câu ghi bị từ chối, script trộn câu rollback được với câu không rollback được cũng vậy. Chạy riêng từng phần, hoặc chọn **Commit thủ công**.
 
 ## Sao không thấy nút hoàn tác
 
