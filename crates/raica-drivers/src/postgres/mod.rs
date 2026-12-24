@@ -49,6 +49,8 @@ const KEY_SETTINGS: &str =
     "SELECT current_setting('client_encoding') || ' ' || current_setting('lc_monetary')";
 const READ_ONLY_DEFAULT: &str = "SET default_transaction_read_only = on";
 const CHECK_TRANSACTION: &str = "SAVEPOINT raica_proof; RELEASE SAVEPOINT raica_proof";
+const DDL_AUTOCOMMIT: &str = "autocommit_before_ddl";
+const KEEP_DDL_IN_TRANSACTION: &str = "SET autocommit_before_ddl = off";
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
 const KEEPALIVE_RETRIES: u32 = 3;
@@ -182,18 +184,26 @@ impl Connector for PostgresConnector {
         let (client, connection) = config.connect(tls.clone()).await.map_err(|failed| {
             tls::rejection(&failed, &self.host).unwrap_or_else(|| error::connection(failed))
         })?;
+        let cockroach = connection.parameter("crdb_version").is_some();
         let heard = Arc::new(Mutex::new(ServerMessages::default()));
         tokio::spawn(listen(connection, heard.clone()));
         client
             .batch_execute(SESSION_FORMATS)
             .await
             .map_err(error::connection)?;
+        if cockroach {
+            client
+                .batch_execute(KEEP_DDL_IN_TRANSACTION)
+                .await
+                .map_err(error::connection)?;
+        }
         let interrupter = Arc::new(PostgresInterrupter {
             token: client.cancel_token(),
             tls,
         });
         let link = Box::new(PostgresLink {
             client,
+            cockroach,
             read_only: false,
             show_all_databases: self.show_all_databases,
             counted_before: HashMap::new(),
@@ -257,6 +267,7 @@ impl Interrupter for PostgresInterrupter {
 
 struct PostgresLink {
     client: Client,
+    cockroach: bool,
     read_only: bool,
     show_all_databases: bool,
     counted_before: HashMap<i64, [i64; 3]>,
@@ -270,6 +281,30 @@ fn leading_keyword(statement: &str) -> String {
         .take_while(char::is_ascii_alphabetic)
         .collect::<String>()
         .to_ascii_uppercase()
+}
+
+fn turns_on_ddl_autocommit(script: &str) -> bool {
+    statements(script, Engine::Postgres)
+        .into_iter()
+        .any(|range| {
+            let single = script[range].to_ascii_lowercase();
+            single.contains(DDL_AUTOCOMMIT)
+                && (matches!(
+                    first_word(&single, Engine::Postgres).as_deref(),
+                    Some("SET" | "RESET")
+                ) || single.contains("set_config"))
+        })
+}
+
+fn resets_settings(script: &str) -> bool {
+    statements(script, Engine::Postgres)
+        .into_iter()
+        .any(|range| {
+            matches!(
+                first_word(&script[range], Engine::Postgres).as_deref(),
+                Some("RESET" | "DISCARD")
+            )
+        })
 }
 
 impl PostgresLink {
@@ -322,26 +357,29 @@ impl PostgresLink {
     async fn in_transaction(&mut self) -> Result<bool> {
         self.probe()
             .await
-            .map(|status| status == LinkTransaction::Active)
+            .map(|status| status != LinkTransaction::Idle)
             .map_err(|error| self.failure(error))
     }
 
     async fn probe(&mut self) -> std::result::Result<LinkTransaction, tokio_postgres::Error> {
-        let probe = "SELECT now() <> statement_timestamp()";
+        let probe = if self.cockroach {
+            "SHOW transaction_status"
+        } else {
+            "SELECT now() <> statement_timestamp()"
+        };
         let outcome = rows::read(&self.client, probe, Default::default(), 1).await?;
-        let inside = matches!(
-            &outcome,
-            Outcome::Rows(result) if result
+        let answer = match &outcome {
+            Outcome::Rows(result) => result
                 .rows
                 .first()
                 .and_then(|row| row.first())
-                .and_then(|cell| cell.as_text())
-                == Some("t")
-        );
-        Ok(if inside {
-            LinkTransaction::Active
-        } else {
-            LinkTransaction::Idle
+                .and_then(|cell| cell.as_text()),
+            Outcome::Affected(_) => None,
+        };
+        Ok(match answer {
+            Some("t" | "Open") => LinkTransaction::Active,
+            Some("Aborted") => LinkTransaction::Aborted,
+            _ => LinkTransaction::Idle,
         })
     }
 
@@ -542,7 +580,16 @@ impl Link for PostgresLink {
     }
 
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
-        self.answer(statement, max_rows, "").await
+        if self.cockroach && turns_on_ddl_autocommit(statement) {
+            return Err(Error::Refused(Refusal::SettingKeptOff(
+                DDL_AUTOCOMMIT.into(),
+            )));
+        }
+        let outcome = self.answer(statement, max_rows, "").await?;
+        if self.cockroach && resets_settings(statement) {
+            self.run(KEEP_DDL_IN_TRANSACTION).await?;
+        }
+        Ok(outcome)
     }
 
     async fn read_page(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
