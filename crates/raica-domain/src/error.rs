@@ -107,7 +107,7 @@ pub enum Refusal {
     CommitUnknown,
     #[error("This statement would commit {0} pending statement(s), COMMIT or ROLLBACK first")]
     ImplicitCommit(u32),
-    #[error("{0} stays off: with it on, a schema change commits the changes that are waiting")]
+    #[error("{0} stays off: with it on, changes that are waiting can be committed on their own")]
     SettingKeptOff(String),
     #[error("Column {0} holds binary data and cannot be written as SQL")]
     BinaryExport(String),

@@ -105,6 +105,7 @@ fn read_bare(statement: &str, engine: Engine) -> Effect {
     match head {
         "BEGIN" => Effect::Begin,
         "START" if second == Some("TRANSACTION") => Effect::Begin,
+        "SHOW" if second == Some("COMMIT") && has("TIMESTAMP") => Effect::Commit,
         "COMMIT" | "END" if chains => Effect::Chain,
         "COMMIT" | "END" => Effect::Commit,
         "ROLLBACK" if has("TO") => Effect::Read,

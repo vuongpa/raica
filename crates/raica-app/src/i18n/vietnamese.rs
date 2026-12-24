@@ -175,7 +175,7 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
                 self.number(u64::from(*writes))
             ),
             Refusal::SettingKeptOff(name) => format!(
-                "{name} luôn tắt: nếu bật, một câu đổi cấu trúc sẽ commit các thay đổi đang chờ"
+                "{name} luôn tắt: nếu bật, các thay đổi đang chờ có thể bị tự commit"
             ),
             Refusal::BinaryExport(column) => {
                 format!("Cột {column} là dữ liệu nhị phân, không xuất thành SQL INSERT được")
