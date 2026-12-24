@@ -1,6 +1,6 @@
 use super::{
     calls::{advances_mysql_sequence, calls_any},
-    effect::{Effect, effect_of, read_as},
+    effect::{Effect, effect_of, read_as, words},
     hazard::Reader,
     lex::{Kind, readings, tokens},
     risk::{Risk, risk_as},
@@ -52,14 +52,6 @@ const MAY_ONLY_CALL: [&str; 6] = ["SELECT", "VALUES", "WITH", "TABLE", "EXPLAIN"
 const MYSQL_REVERSIBLE: [&str; 8] = [
     "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH", "SELECT", "DO", "EXPLAIN",
 ];
-
-fn words(statement: &str, engine: Engine) -> Vec<String> {
-    tokens(statement, engine)
-        .into_iter()
-        .filter(|token| token.kind == Kind::Word)
-        .map(|token| statement[token.range].to_ascii_uppercase())
-        .collect()
-}
 
 pub fn safety_of(statement: &str, engine: Engine) -> Safety {
     let sent = statements(statement, engine).len();

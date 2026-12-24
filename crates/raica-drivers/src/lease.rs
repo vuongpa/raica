@@ -7,7 +7,7 @@ use std::{
 use raica_domain::{
     CommitMode, Engine, Error, Outcome, Refusal, Result, ServerMessages, TableRef,
     TransactionState, Transport,
-    sql::{Effect, effect_of, statements},
+    sql::{Effect, effect_of, may_end_transaction, statements},
 };
 use tokio::{
     sync::{Mutex, MutexGuard},
@@ -458,7 +458,7 @@ impl<'a> Lease<'a> {
             return Err(Error::Cancelled);
         }
         let ledger = &self.core.ledger;
-        ledger.admit(self.core.engine, part.effect)?;
+        ledger.admit(self.core.engine, part.effect, part.may_end)?;
         if ledger.is_open() && part.commits(self.core.engine) {
             self.check_pending().await?;
         }
@@ -694,6 +694,7 @@ pub(crate) fn rows_of(outcome: &Outcome) -> u64 {
 pub(crate) struct Part {
     pub(crate) text: String,
     pub(crate) effect: Effect,
+    may_end: bool,
 }
 
 impl Part {
@@ -714,6 +715,7 @@ pub(crate) fn parts(script: &str, engine: Engine) -> Vec<Part> {
             let single = &script[range];
             Part {
                 effect: effect_of(single, engine),
+                may_end: may_end_transaction(single, engine),
                 text: if whole { script } else { single }.to_string(),
             }
         })

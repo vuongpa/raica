@@ -119,7 +119,7 @@ impl Ledger {
         }
     }
 
-    pub fn admit(&self, engine: Engine, effect: Effect) -> Result<()> {
+    pub fn admit(&self, engine: Engine, effect: Effect, may_end: bool) -> Result<()> {
         if let Some(refusal) = self.refusal()
             && effect != Effect::Rollback
         {
@@ -127,7 +127,8 @@ impl Ledger {
         }
         let writes = self.transaction().pending_writes();
         let commits = effect == Effect::ImplicitCommit
-            || (engine == Engine::Mysql && effect == Effect::Begin);
+            || (engine == Engine::Mysql && effect == Effect::Begin)
+            || (may_end && matches!(effect, Effect::Read | Effect::Write));
         if commits && writes > 0 && self.is_open() {
             return Err(Error::Refused(Refusal::ImplicitCommit(writes)));
         }
@@ -218,8 +219,8 @@ mod tests {
         let ledger = open(CommitMode::Manual, 2);
         ledger.discard();
         assert_eq!(ledger.transaction(), TransactionState::Lost { writes: 2 });
-        assert!(ledger.admit(Engine::Postgres, Effect::Read).is_err());
-        assert!(ledger.admit(Engine::Postgres, Effect::Rollback).is_ok());
+        assert!(ledger.admit(Engine::Postgres, Effect::Read, false).is_err());
+        assert!(ledger.admit(Engine::Postgres, Effect::Rollback, false).is_ok());
 
         let ledger = open(CommitMode::Auto, 0);
         ledger.discard();
@@ -280,10 +281,18 @@ mod tests {
         let ledger = open(CommitMode::Manual, 1);
         for effect in [Effect::ImplicitCommit, Effect::Begin] {
             assert_eq!(
-                ledger.admit(Engine::Mysql, effect),
+                ledger.admit(Engine::Mysql, effect, false),
                 Err(Error::Refused(Refusal::ImplicitCommit(1)))
             );
         }
-        assert!(ledger.admit(Engine::Postgres, Effect::Begin).is_ok());
+        assert_eq!(
+            ledger.admit(Engine::Mysql, Effect::Write, true),
+            Err(Error::Refused(Refusal::ImplicitCommit(1)))
+        );
+        assert!(
+            ledger
+                .admit(Engine::Postgres, Effect::Begin, false)
+                .is_ok()
+        );
     }
 }

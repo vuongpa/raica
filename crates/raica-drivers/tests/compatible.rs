@@ -826,7 +826,7 @@ fn refused_while_prepared(bench: &Bench) {
     let ran = block_on(session.execute(None, "execute raica_drop", 10));
     assert_eq!(
         ran.map(drop),
-        Err(Error::Refused(Refusal::ImplicitCommit(1)))
+        Err(Error::Refused(Refusal::ImplicitCommit(2)))
     );
     block_on(session.rollback()).unwrap();
     assert_eq!(bench.values(), ["1", "2", "3"]);
