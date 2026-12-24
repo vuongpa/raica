@@ -47,7 +47,7 @@ const POSTGRES_LASTING_FUNCTIONS: [&str; 9] = [
     "DBLINK_EXEC",
 ];
 
-const MAY_ONLY_CALL: [&str; 5] = ["SELECT", "VALUES", "WITH", "TABLE", "EXPLAIN"];
+const MAY_ONLY_CALL: [&str; 6] = ["SELECT", "VALUES", "WITH", "TABLE", "EXPLAIN", "DECLARE"];
 
 const MYSQL_REVERSIBLE: [&str; 8] = [
     "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH", "SELECT", "DO", "EXPLAIN",

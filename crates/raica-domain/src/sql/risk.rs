@@ -127,9 +127,9 @@ impl<'a> Analysis<'a> {
             return Risk::Read;
         };
         match self.terms[head].text.as_str() {
-            "SELECT" | "VALUES" | "TABLE" | "WITH" => self.query(head),
+            "SELECT" | "VALUES" | "TABLE" | "WITH" | "DECLARE" => self.query(head),
             "SHOW" | "EXPLAIN" | "DESCRIBE" | "DESC" | "USE" | "HELP" | "FETCH" | "CLOSE"
-            | "MOVE" | "DECLARE" | "LISTEN" | "UNLISTEN" | "DEALLOCATE" => Risk::Read,
+            | "MOVE" | "LISTEN" | "UNLISTEN" | "DEALLOCATE" => Risk::Read,
             "BEGIN" | "COMMIT" | "END" | "ROLLBACK" | "SAVEPOINT" | "RELEASE" | "ABORT" => {
                 write_if(self.lifts_read_only())
             }
