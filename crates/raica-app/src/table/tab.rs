@@ -6,9 +6,9 @@ use gpui::{
     WeakEntity, Window, div, prelude::FluentBuilder as _,
 };
 use raica_domain::{
-    Cell, CommitMode, ConnectionId, CsvImport, Engine, Error, Failure, Outcome, PageRequest,
-    Refusal, Result, ResultSet, RowChange, RowsDone, SAFE_RUN_HOLD, ServerMessages, Sort,
-    TableKind, TableRef, TableStructure, Totals, UndoId, Verdict, Work,
+    Cell, CommitMode, ConnectionId, CsvImport, Engine, Error, Failure, Feature, Outcome,
+    PageRequest, Refusal, Result, ResultSet, RowChange, RowsDone, SAFE_RUN_HOLD, ServerMessages,
+    Sort, TableKind, TableRef, TableStructure, Totals, UndoId, Verdict, Work,
     sql::{
         TemplateKind, change_statement, full_query, insert_head, key_filter, narrow_filter,
         stable_order, value_filter,
@@ -379,6 +379,9 @@ impl TableTab {
         }
         if self.kind != TableKind::Table {
             return EditAccess::locked(Lock::View);
+        }
+        if !self.engine(cx).capabilities().allows(Feature::Editing) {
+            return EditAccess::locked(Lock::Engine);
         }
         let keys = self
             .structure
@@ -1122,7 +1125,10 @@ impl TableTab {
     }
 
     fn choose_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.kind != TableKind::Table || self.is_read_only(cx) {
+        if self.kind != TableKind::Table
+            || self.is_read_only(cx)
+            || !self.engine(cx).capabilities().allows(Feature::Import)
+        {
             return;
         }
         self.guard_discard(window, cx, |tab, window, cx| {
@@ -1534,7 +1540,7 @@ impl TableTab {
         let mut request = self.request(0, 0);
         request.sort = stable_order(&request.sort, &self.structure.as_ref()?.primary_key());
         let engine = self.engine(cx);
-        let database = if engine == Engine::Mysql {
+        let database = if engine.capabilities().database_is_schema() {
             self.table.schema.clone()
         } else {
             self.database.clone()

@@ -11,8 +11,8 @@ use std::{
 use chrono::Utc;
 use futures::executor::block_on;
 use raica_domain::{
-    Cell, ConnectionProfile, DriverRegistry, Engine, HistoryEntry, HistoryStore, ProfileStore,
-    ReadLimits, ResultSet, Session, TableKind, sql::assistant_gate,
+    Cell, ConnectionProfile, DriverRegistry, Feature, HistoryEntry, HistoryStore, Layout,
+    ProfileStore, ReadLimits, ResultSet, Session, TableKind, sql::assistant_gate,
 };
 use serde_json::{Value, json};
 
@@ -113,12 +113,12 @@ fn within<T>(session: &Arc<dyn Session>, work: impl Future<Output = T>) -> T {
 }
 
 fn database_shown(profile: &ConnectionProfile) -> String {
-    match profile.engine {
-        Engine::Sqlite => Path::new(&profile.database)
+    match profile.engine.capabilities().layout {
+        Layout::Files => Path::new(&profile.database)
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        Engine::Postgres | Engine::Mysql => profile.database.clone(),
+        Layout::DatabasesOfSchemas | Layout::Databases => profile.database.clone(),
     }
 }
 
@@ -190,7 +190,9 @@ impl Assistant {
             .profiles
             .profiles()
             .map_err(|error| error.to_string())?;
-        profiles.retain(|profile| profile.ai_access);
+        profiles.retain(|profile| {
+            profile.ai_access && profile.engine.capabilities().allows(Feature::AiTools)
+        });
         Ok(profiles)
     }
 
@@ -228,7 +230,7 @@ impl Assistant {
     }
 
     fn password(&self, profile: &ConnectionProfile) -> Result<Option<String>, String> {
-        if profile.engine == Engine::Sqlite {
+        if !profile.engine.capabilities().on_a_server() {
             return Ok(None);
         }
         self.profiles
@@ -275,7 +277,7 @@ impl Assistant {
             let schemas = within(&session, session.schemas()).map_err(|error| error.to_string())?;
             let schema = match arguments["schema"].as_str() {
                 Some(schema) => Some(schema.to_string()),
-                None if profile.engine == Engine::Sqlite => Some("main".to_string()),
+                None if !profile.engine.capabilities().has_databases() => Some("main".to_string()),
                 None => session.current_schema(),
             };
             let Some(schema) = schema else {
@@ -321,7 +323,7 @@ impl Assistant {
             let session = self.session(&profile, secret)?;
             let schema = match arguments["schema"].as_str() {
                 Some(schema) => schema.to_string(),
-                None if profile.engine == Engine::Sqlite => "main".to_string(),
+                None if !profile.engine.capabilities().has_databases() => "main".to_string(),
                 None => session
                     .current_schema()
                     .ok_or("Pass the schema of the table")?,

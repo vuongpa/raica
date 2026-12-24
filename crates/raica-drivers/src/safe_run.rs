@@ -6,9 +6,9 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    Capture, CsvImport, Dialect, Error, Execution, Failure, NoUndo, Outcome, Refusal, Result,
-    Reversibility, RowChange, RunReport, SafeRun, ServerMessages, TableRef, TransactionState,
-    Verdict, Work,
+    Capture, CsvImport, Dialect, Error, Execution, Failure, Feature, NoUndo, Outcome, Refusal,
+    Result, Reversibility, Rollback, RowChange, RunReport, SafeRun, ServerMessages, TableRef,
+    TransactionState, Verdict, Work,
     sql::{Effect, Safety, left_changed, safety_of, write_targets},
 };
 use tokio::{
@@ -35,7 +35,7 @@ pub(crate) enum Plan {
 }
 
 impl Plan {
-    pub fn new(dialect: Dialect, work: Work) -> Result<Self> {
+    pub fn new(dialect: Dialect, rollback: Rollback, work: Work) -> Result<Self> {
         match work {
             Work::Script(scripts) => {
                 let scripts: Vec<Vec<Part>> = scripts
@@ -43,7 +43,7 @@ impl Plan {
                     .map(|script| parts(script, dialect))
                     .collect();
                 for part in scripts.iter().flatten() {
-                    match safety_of(&part.text, dialect) {
+                    match safety_of(&part.text, dialect, rollback) {
                         Safety::Read | Safety::Reversible => {}
                         Safety::Control => return Err(Error::Refused(Refusal::OwnTransaction)),
                         Safety::Irreversible => {
@@ -238,12 +238,19 @@ async fn attempt(
     let dialect = lease.core().dialect;
     let mut executions = Vec::new();
     let mut ran = Vec::new();
-    let mut prepared = undo::Prepared::Nothing;
+    let keeps_undo = lease.core().capabilities.allows(Feature::Undo);
+    let mut prepared = if keeps_undo {
+        undo::Prepared::Nothing
+    } else {
+        undo::Prepared::Refused(NoUndo::Unsupported)
+    };
     let mut new_keys = Vec::new();
     let mut restoration = None;
     match &request.plan {
         Plan::Script(scripts) => {
-            prepared = undo::prepare(lease, scripts).await?;
+            if keeps_undo {
+                prepared = undo::prepare(lease, scripts).await?;
+            }
             for script in scripts {
                 let started = Instant::now();
                 let mut outcome = Outcome::Affected(0);
@@ -271,7 +278,9 @@ async fn attempt(
         }
         Plan::Changes { table, batch } => {
             let changes: Vec<&RowChange> = batch.changes().collect();
-            prepared = undo::prepare_changes(lease, table, &changes).await?;
+            if keeps_undo {
+                prepared = undo::prepare_changes(lease, table, &changes).await?;
+            }
             let named = match &prepared {
                 undo::Prepared::Read(before) => Some(&before.table),
                 _ => None,

@@ -7,7 +7,7 @@ use super::{
     split::statements,
     wrapped::{Shell, unwrap},
 };
-use crate::{Dialect, TableRef};
+use crate::{Dialect, Rollback, TableRef};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Safety {
@@ -49,6 +49,10 @@ const POSTGRES_LASTING_FUNCTIONS: [&str; 9] = [
 
 const MAY_ONLY_CALL: [&str; 5] = ["SELECT", "VALUES", "WITH", "TABLE", "EXPLAIN"];
 
+const ROW_WRITES: [&str; 7] = [
+    "INSERT", "UPDATE", "DELETE", "REPLACE", "UPSERT", "WITH", "SELECT",
+];
+
 const MYSQL_REVERSIBLE: [&str; 8] = [
     "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH", "SELECT", "DO", "EXPLAIN",
 ];
@@ -61,7 +65,7 @@ fn words(statement: &str, dialect: Dialect) -> Vec<String> {
         .collect()
 }
 
-pub fn safety_of(statement: &str, dialect: Dialect) -> Safety {
+pub fn safety_of(statement: &str, dialect: Dialect, rollback: Rollback) -> Safety {
     let sent = statements(statement, dialect).len();
     readings(statement, dialect)
         .iter()
@@ -70,7 +74,7 @@ pub fn safety_of(statement: &str, dialect: Dialect) -> Safety {
             let uncountable = dialect.rules().counts_by_statement && found.len() > sent;
             let worst = found
                 .into_iter()
-                .map(|range| safety_as(&reading[range], dialect))
+                .map(|range| safety_as(&reading[range], dialect, rollback))
                 .max()
                 .unwrap_or(Safety::Read);
             match worst {
@@ -82,7 +86,7 @@ pub fn safety_of(statement: &str, dialect: Dialect) -> Safety {
         .unwrap_or(Safety::Read)
 }
 
-fn safety_as(statement: &str, dialect: Dialect) -> Safety {
+fn safety_as(statement: &str, dialect: Dialect, rollback: Rollback) -> Safety {
     let looked_through = match dialect {
         Dialect::Mysql => Some(Shell::SetStatement),
         Dialect::Postgres => Some(Shell::Explain),
@@ -100,13 +104,13 @@ fn safety_as(statement: &str, dialect: Dialect) -> Safety {
         && skipped
             .iter()
             .any(|prefix| risk_as(prefix, dialect) != Risk::Read);
-    match bare_safety(&statement[start..], dialect) {
+    match bare_safety(&statement[start..], dialect, rollback) {
         Safety::Read | Safety::Reversible if writes_around => Safety::Irreversible,
         safety => safety,
     }
 }
 
-fn bare_safety(statement: &str, dialect: Dialect) -> Safety {
+fn bare_safety(statement: &str, dialect: Dialect, rollback: Rollback) -> Safety {
     let words = words(statement, dialect);
     let head = words.first().map(String::as_str).unwrap_or_default();
     let has = |wanted: &str| words.iter().any(|word| word == wanted);
@@ -119,7 +123,9 @@ fn bare_safety(statement: &str, dialect: Dialect) -> Safety {
     match read_as(statement, dialect) {
         Effect::Begin | Effect::Commit | Effect::Chain => Safety::Control,
         Effect::Read | Effect::Rollback => Safety::Read,
-        Effect::Write | Effect::ImplicitCommit if reversible(statement, &words, dialect) => {
+        Effect::Write | Effect::ImplicitCommit
+            if reversible(statement, &words, dialect) && within(&words, dialect, rollback) =>
+        {
             Safety::Reversible
         }
         Effect::Write | Effect::ImplicitCommit => Safety::Irreversible,
@@ -163,6 +169,21 @@ fn reversible(statement: &str, words: &[String], dialect: Dialect) -> bool {
     }
 }
 
+fn within(words: &[String], dialect: Dialect, rollback: Rollback) -> bool {
+    match (dialect, rollback) {
+        (Dialect::Mysql, _) | (Dialect::Postgres | Dialect::Sqlite, Rollback::AllButListed) => true,
+        (Dialect::Postgres | Dialect::Sqlite, Rollback::RowWritesOnly) => {
+            let head = words.first().map(String::as_str).unwrap_or_default();
+            let inserts = |word: &str| matches!(word, "INSERT" | "UPSERT" | "REPLACE" | "MERGE");
+            let creates = !inserts(head)
+                && words
+                    .windows(2)
+                    .any(|pair| pair[1] == "INTO" && !inserts(&pair[0]));
+            ROW_WRITES.contains(&head) && !creates
+        }
+    }
+}
+
 fn changes_data(words: &[String]) -> bool {
     words
         .iter()
@@ -177,13 +198,17 @@ fn changes_data(words: &[String]) -> bool {
         })
 }
 
-pub fn route<'a>(scripts: impl IntoIterator<Item = &'a str>, dialect: Dialect) -> Route {
+pub fn route<'a>(
+    scripts: impl IntoIterator<Item = &'a str>,
+    dialect: Dialect,
+    rollback: Rollback,
+) -> Route {
     let found: Vec<Safety> = scripts
         .into_iter()
         .flat_map(|script| {
             statements(script, dialect)
                 .into_iter()
-                .map(move |range| safety_of(&script[range], dialect))
+                .map(move |range| safety_of(&script[range], dialect, rollback))
         })
         .collect();
     let has = |safety| found.contains(&safety);
@@ -295,6 +320,14 @@ fn targets_of(statement: &str, dialect: Dialect) -> Vec<TableRef> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn safety_of(statement: &str, dialect: Dialect) -> Safety {
+        let rollback = match dialect {
+            Dialect::Mysql => Rollback::RowWritesOnly,
+            Dialect::Postgres | Dialect::Sqlite => Rollback::AllButListed,
+        };
+        super::safety_of(statement, dialect, rollback)
+    }
 
     fn check(dialect: Dialect, safety: Safety, statements: &[&str]) {
         for statement in statements {
@@ -527,8 +560,38 @@ mod tests {
     }
 
     #[test]
+    fn row_writes_only_keeps_everything_else_out_of_a_safe_run() {
+        let safety =
+            |statement| super::safety_of(statement, Dialect::Postgres, Rollback::RowWritesOnly);
+        for statement in [
+            "insert into t values (1)",
+            "insert into t select * from u",
+            "update t set a = 1",
+            "delete from t",
+            "upsert into t values (1)",
+            "with gone as (delete from t returning a) insert into u select a from gone",
+            "explain analyze delete from t",
+        ] {
+            assert_eq!(safety(statement), Safety::Reversible, "{statement}");
+        }
+        for statement in [
+            "create table u (a int)",
+            "alter table t add column b int",
+            "drop table t",
+            "truncate t",
+            "grant select on t to someone",
+            "select * into u from t",
+            "with a as (select 1) select * into u from a",
+            "do $$ begin delete from t; end $$",
+            "explain analyze create table u as select 1",
+        ] {
+            assert_eq!(safety(statement), Safety::Irreversible, "{statement}");
+        }
+    }
+
+    #[test]
     fn a_script_takes_one_route() {
-        let route = |script| route([script], Dialect::Mysql);
+        let route = |script| route([script], Dialect::Mysql, Rollback::RowWritesOnly);
         assert_eq!(route("select 1; show tables"), Route::Direct);
         assert_eq!(route("select 1; delete from t"), Route::SafeRun);
         assert_eq!(route("truncate t; drop table u"), Route::Irreversible);

@@ -5,8 +5,8 @@ use std::{
 };
 
 use raica_domain::{
-    CommitMode, Dialect, Engine, Error, Outcome, Refusal, Result, ServerMessages, TableRef,
-    TransactionState, Transport,
+    Capabilities, CommitMode, Dialect, Engine, Error, Feature, Outcome, Refusal, Result,
+    ServerMessages, TableRef, TransactionState, Transport,
     sql::{Effect, effect_of, statements},
 };
 use tokio::{
@@ -20,7 +20,6 @@ use crate::{
     ledger::Ledger,
     link::{Connector, Link, LinkTransaction, Opened},
     runtime::runtime,
-    session::database_is_schema,
     session::heads,
     tunnel::Forward,
 };
@@ -35,6 +34,7 @@ type Slot = Option<Box<dyn Link>>;
 pub(crate) struct Core {
     pub(crate) engine: Engine,
     pub(crate) dialect: Dialect,
+    pub(crate) capabilities: &'static Capabilities,
     connector: Box<dyn Connector>,
     pub(crate) forward: Option<Forward>,
     pub(crate) ledger: Ledger,
@@ -55,10 +55,16 @@ impl Drop for Core {
 }
 
 impl Core {
-    pub fn new(connector: Box<dyn Connector>, forward: Option<Forward>, ledger: Ledger) -> Self {
+    pub fn new(
+        connector: Box<dyn Connector>,
+        forward: Option<Forward>,
+        ledger: Ledger,
+        capabilities: &'static Capabilities,
+    ) -> Self {
         Self {
             engine: connector.engine(),
-            dialect: connector.engine().dialect(),
+            dialect: capabilities.dialect,
+            capabilities,
             connector,
             forward,
             ledger,
@@ -69,6 +75,10 @@ impl Core {
             link: Mutex::new(None),
             cancellation: Cancellation::default(),
         }
+    }
+
+    pub fn require(&self, feature: Feature) -> Result<()> {
+        declared(self.engine, self.capabilities, feature)
     }
 
     pub async fn lease(&self, ticket: u64) -> Result<Lease<'_>> {
@@ -149,7 +159,7 @@ impl Core {
 
     async fn open(&self) -> Result<Box<dyn Link>> {
         let forwarded = self.forwarded().await?;
-        let opened = match self.configured(forwarded).await {
+        let mut opened = match self.configured(forwarded).await {
             Ok(opened) => opened,
             Err(error) => {
                 let Some(forward) = &self.forward else {
@@ -160,6 +170,9 @@ impl Core {
                 return Err(error);
             }
         };
+        if self.capabilities.writes.is_none() {
+            opened.link.set_read_only(true).await?;
+        }
         self.cancellation.arm(opened.interrupter);
         *self
             .transport
@@ -239,7 +252,7 @@ impl<'a> Lease<'a> {
         database: Option<&str>,
         script: impl Iterator<Item = &'p Part>,
     ) -> Result<()> {
-        if !database_is_schema(self.core.dialect) {
+        if !self.core.capabilities.database_is_schema() {
             return Ok(());
         }
         let only_uses = script
@@ -709,6 +722,18 @@ impl Part {
             self.effect,
             Effect::Commit | Effect::Chain | Effect::ImplicitCommit
         ) && !heads(&self.text, dialect).any(|head| head == "ROLLBACK" || head == "ABORT")
+    }
+}
+
+pub(crate) fn declared(
+    engine: Engine,
+    capabilities: &Capabilities,
+    feature: Feature,
+) -> Result<()> {
+    if capabilities.allows(feature) {
+        Ok(())
+    } else {
+        Err(Error::Refused(Refusal::Unsupported(engine, feature)))
     }
 }
 

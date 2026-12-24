@@ -18,8 +18,8 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    ColumnValues, ConnectionProfile, Dialect, Driver, Engine, Error, Impact, NoUndo, Outcome,
-    ReadLimits, Refusal, Result, ResultSet, Reversed, RowEffect, RowSink, SchemaObject,
+    ColumnValues, ConnectionProfile, Dialect, Driver, Engine, Error, Feature, Impact, NoUndo,
+    Outcome, ReadLimits, Refusal, Result, ResultSet, Reversed, RowEffect, RowSink, SchemaObject,
     ServerMessage, ServerMessages, ServerSession, ServerSessions, Session, SessionAction, Severity,
     SslMode, TableRef, TableStructure, TableSummary, Transport, Uncounted, UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, first_word, qualified_name, quote_identifier, risk_of, statements},
@@ -32,6 +32,7 @@ use tokio_postgres::{
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::{
+    lease::declared,
     link::{Connector, Counted, Interrupter, Link, LinkTransaction, Opened, Ran},
     read_only::{self, Answer},
     session::ManagedSession,
@@ -93,6 +94,11 @@ impl Driver for PostgresDriver {
         statement: &str,
         limits: ReadLimits,
     ) -> Result<ResultSet> {
+        declared(
+            self.engine(),
+            self.engine().capabilities(),
+            Feature::AiTools,
+        )?;
         let forward = Forward::of(&self.ssh, profile)?;
         read_only::query(connector(profile, password), forward, statement, limits).await
     }
@@ -964,5 +970,51 @@ impl Link for PostgresLink {
         self.run("ROLLBACK TO SAVEPOINT raica_read; RELEASE SAVEPOINT raica_read")
             .await
             .map(drop)
+    }
+
+    async fn mark_transaction(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn unwritable_columns(&mut self, _table: &TableRef) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
+    async fn non_transactional(&mut self, _tables: &[TableRef]) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    async fn refuse_inexact_keys(
+        &mut self,
+        _table: &TableRef,
+        _keys: &[ColumnValues],
+        _loaded_here: bool,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    async fn begin_import(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn end_import(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn roll_back_safe_run(&mut self) -> Result<bool> {
+        self.run("ROLLBACK").await?;
+        Ok(false)
+    }
+
+    async fn end_safe_run(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn unfaithful_column(
+        &mut self,
+        _table: &UndoTable,
+        _condition: &str,
+    ) -> Result<Option<String>> {
+        Ok(None)
     }
 }

@@ -164,6 +164,8 @@ pub fn shown(column: &UndoColumn, literal: &str) -> String {
 pub enum NoUndo {
     #[error("rows imported from a file cannot be undone")]
     Import,
+    #[error("this engine has no undo yet")]
+    Unsupported,
     #[error("only a single statement can be undone")]
     Script,
     #[error("only a plain UPDATE or DELETE on one table can be undone")]

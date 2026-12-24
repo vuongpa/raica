@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use raica_domain::{ConnectionProfile, Engine, Error, Refusal, Result, SshFault, SshTunnel};
+use raica_domain::{ConnectionProfile, Dialect, Error, Refusal, Result, SshFault, SshTunnel};
 use tokio::{
     io::{AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, AsyncWriteExt as _, BufReader},
     net::TcpStream,
@@ -297,11 +297,15 @@ impl Forward {
         }
     }
 
-    async fn reach(&self, engine: Engine) -> Result<()> {
+    async fn reach(&self, dialect: Dialect) -> Result<()> {
+        let server_speaks_first = match dialect {
+            Dialect::Postgres => false,
+            Dialect::Mysql | Dialect::Sqlite => true,
+        };
         let port = self.port().await?;
         let answered = timeout(REACH_TIMEOUT, async {
             let mut socket = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
-            if engine == Engine::Postgres {
+            if !server_speaks_first {
                 socket.write_all(&SSL_REQUEST).await?;
             }
             socket.read_exact(&mut [0]).await
@@ -318,8 +322,8 @@ impl Forward {
 pub(crate) async fn probe(ssh: &Path, profile: &ConnectionProfile) -> Result<()> {
     let forward = Forward::of(ssh, profile)?
         .ok_or(Error::Refused(Refusal::SshSettings(SshFault::MissingHost)))?;
-    let engine = profile.engine;
-    on_runtime(async move { forward.reach(engine).await }).await
+    let dialect = profile.engine.dialect();
+    on_runtime(async move { forward.reach(dialect).await }).await
 }
 
 struct Listed {

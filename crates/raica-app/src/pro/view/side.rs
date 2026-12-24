@@ -4,7 +4,7 @@ use gpui::{
     AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render,
     Styled as _, Subscription, Task, Window, div, prelude::FluentBuilder as _,
 };
-use raica_domain::{ConnectionId, Engine, Error, Session, TableKind, TableRef};
+use raica_domain::{ConnectionId, Engine, Error, Layout, Session, TableKind, TableRef};
 use raica_ui::{
     Select, Spinner,
     theme::{Theme, Tone, size},
@@ -144,9 +144,11 @@ impl Side {
                 cx.background_executor()
                     .spawn(async move {
                         session.set_read_only(true).await?;
-                        let schemas = match session.engine() {
-                            Engine::Sqlite => vec!["main".to_string()],
-                            Engine::Postgres | Engine::Mysql => session.schemas().await?,
+                        let schemas = match session.engine().capabilities().layout {
+                            Layout::Files => vec!["main".to_string()],
+                            Layout::DatabasesOfSchemas | Layout::Databases => {
+                                session.schemas().await?
+                            }
                         };
                         Ok::<_, Error>((session, schemas))
                     })
@@ -159,10 +161,10 @@ impl Side {
                     Ok((session, schemas)) => {
                         side.session = Some(session);
                         side.schemas = schemas;
-                        let preferred = match engine {
-                            Engine::Postgres => "public",
-                            Engine::Mysql => home.as_str(),
-                            Engine::Sqlite => "main",
+                        let preferred = match engine.capabilities().layout {
+                            Layout::DatabasesOfSchemas => "public",
+                            Layout::Databases => home.as_str(),
+                            Layout::Files => "main",
                         };
                         let chosen = side.schemas.iter().find(|name| *name == preferred);
                         match chosen.cloned() {
@@ -251,7 +253,16 @@ impl Render for Side {
         let strings = tr(cx);
         let danger = Theme::of(cx).ink(Tone::Danger);
         let hub = self.hub.read(cx);
-        let profiles = hub.profiles();
+        let offered = |engine: Engine| match self.depth {
+            Depth::Connection => true,
+            Depth::Schema => engine.capabilities().schema_compare,
+            Depth::Table => engine.capabilities().data_compare,
+        };
+        let profiles: Vec<_> = hub
+            .profiles()
+            .iter()
+            .filter(|profile| offered(profile.engine))
+            .collect();
         let ids: Vec<ConnectionId> = profiles.iter().map(|profile| profile.id).collect();
         let names: Vec<String> = profiles
             .iter()
@@ -276,17 +287,20 @@ impl Render for Side {
                     entity.update(cx, |side, cx| side.choose_connection(id, cx));
                 }
             });
-        let schemas =
-            (self.depth >= Depth::Schema && self.engine() != Some(Engine::Sqlite)).then(|| {
-                self.picker(
-                    "pro-schema",
-                    self.schemas.clone(),
-                    self.schema.as_ref(),
-                    strings.schema(),
-                    Side::choose_schema,
-                    cx,
-                )
-            });
+        let schemas = (self.depth >= Depth::Schema
+            && self
+                .engine()
+                .is_none_or(|engine| engine.capabilities().has_databases()))
+        .then(|| {
+            self.picker(
+                "pro-schema",
+                self.schemas.clone(),
+                self.schema.as_ref(),
+                strings.schema(),
+                Side::choose_schema,
+                cx,
+            )
+        });
         let tables = (self.depth == Depth::Table).then(|| {
             self.picker(
                 "pro-table",

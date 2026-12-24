@@ -41,6 +41,9 @@ impl SqlTab {
             editor.dismiss_completion(cx);
         });
         let engine = self.engine(cx);
+        if !engine.capabilities().explain {
+            return;
+        }
         let segments: Vec<Segment> = {
             let state = self.editor.read(cx).state().read(cx);
             plan(

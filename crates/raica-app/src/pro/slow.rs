@@ -1,5 +1,5 @@
 use raica_domain::{
-    Dialect, Engine, Error, Result, Session,
+    Dialect, Error, Result, Session,
     sql::{quote_identifier, text_literal},
 };
 
@@ -57,10 +57,14 @@ pub enum Report {
 }
 
 pub async fn read(session: &dyn Session, measure: Measure) -> Result<Report> {
-    let outcome = match session.engine() {
-        Engine::Postgres => postgres(session, measure).await,
-        Engine::Mysql => mysql(session, measure).await,
-        Engine::Sqlite => Ok(Report::Blocked(Blocked::NoStatistics)),
+    let capabilities = session.engine().capabilities();
+    if !capabilities.slow_queries {
+        return Ok(Report::Blocked(Blocked::NoStatistics));
+    }
+    let outcome = match capabilities.dialect {
+        Dialect::Postgres => postgres(session, measure).await,
+        Dialect::Mysql => mysql(session, measure).await,
+        Dialect::Sqlite => Ok(Report::Blocked(Blocked::NoStatistics)),
     };
     match outcome {
         Err(error) => blocked(&error).map(Report::Blocked).ok_or(error),

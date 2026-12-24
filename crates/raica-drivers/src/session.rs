@@ -5,10 +5,11 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    Catalog, CommitMode, ConnectionProfile, CsvImport, Dialect, Engine, Error, Execution, Failure,
-    Outcome, PageRequest, Refusal, Result, ResultSet, RowChange, RowSink, SafeRun, SchemaObject,
-    ServerMessages, ServerSession, ServerSessions, Session, SessionAction, SessionState, TableRef,
-    TableStructure, TableSummary, TransactionControl, TransactionState, Transport, Work,
+    Capabilities, Catalog, CommitMode, ConnectionProfile, CsvImport, Dialect, Engine, Error,
+    Execution, Failure, Feature, Outcome, PageRequest, Refusal, Result, ResultSet, RowChange,
+    RowSink, SafeRun, SchemaObject, ServerMessages, ServerSession, ServerSessions, Session,
+    SessionAction, SessionState, TableRef, TableStructure, TableSummary, TransactionControl,
+    TransactionState, Transport, Work,
     sql::{
         Effect, Risk, Safety, can_rerun, count_query, first_word, page_query, risk_of, safety_of,
         statements, write_targets,
@@ -37,9 +38,25 @@ impl ManagedSession {
         forward: Option<Forward>,
         profile: &ConnectionProfile,
     ) -> Result<Arc<dyn Session>> {
+        let capabilities = connector.engine().capabilities();
+        Self::connect_declaring(connector, forward, profile, capabilities).await
+    }
+
+    async fn connect_declaring(
+        connector: impl Connector + 'static,
+        forward: Option<Forward>,
+        profile: &ConnectionProfile,
+        capabilities: &'static Capabilities,
+    ) -> Result<Arc<dyn Session>> {
         let commit_mode = profile.environment.policy().commit_mode;
-        let ledger = Ledger::new(commit_mode, profile.read_only);
-        let core = Arc::new(Core::new(Box::new(connector), forward, ledger));
+        let read_only = profile.read_only || capabilities.writes.is_none();
+        let ledger = Ledger::new(commit_mode, read_only);
+        let core = Arc::new(Core::new(
+            Box::new(connector),
+            forward,
+            ledger,
+            capabilities,
+        ));
         let opening = core.clone();
         on_runtime(async move { opening.lease(0).await.map(drop) }).await?;
         let database = Some(profile.database.trim().to_string()).filter(|name| !name.is_empty());
@@ -71,6 +88,9 @@ impl ManagedSession {
         let (done, messages) = on_runtime(async move {
             let parts = parts(&statement, core.dialect);
             let reads = risk_of(&statement, core.dialect) == Risk::Read;
+            if !reads {
+                core.require(Feature::Writes)?;
+            }
             let commits = parts.iter().any(|part| {
                 matches!(
                     part.effect,
@@ -117,7 +137,7 @@ impl ManagedSession {
             let mut switched = None;
             if may_move(core.dialect, &statement) {
                 lease.observe_schema().await;
-                if database_is_schema(core.dialect) {
+                if core.capabilities.database_is_schema() {
                     switched = core.current().filter(|now| before.as_ref() != Some(now));
                 }
             }
@@ -177,6 +197,7 @@ impl ManagedSession {
     }
 
     async fn load(&self, import: &CsvImport) -> Result<u64> {
+        self.core.require(Feature::Import)?;
         let (core, ticket) = self.begin();
         let import = import.clone();
         let importing = Importing::start(core.clone());
@@ -206,6 +227,7 @@ impl ManagedSession {
         changes: &[RowChange],
         confirmed: bool,
     ) -> std::result::Result<(u64, ServerMessages), Failure> {
+        self.core.require(Feature::Editing)?;
         let (core, ticket) = self.begin();
         let batch = Batch::plan(core.dialect, table, changes)?;
         let table = table.clone();
@@ -301,8 +323,9 @@ impl Drop for Importing {
 
 async fn guard(lease: &mut Lease<'_>, parts: &[Part], sent: &str, confirmed: bool) -> Result<()> {
     let dialect = lease.core().dialect;
+    let rollback = lease.core().capabilities.rollback();
     for text in parts.iter().map(|part| part.text.as_str()).chain([sent]) {
-        let allowed = match safety_of(text, dialect) {
+        let allowed = match safety_of(text, dialect, rollback) {
             Safety::Read => true,
             Safety::Control => return Err(Error::Refused(Refusal::OwnTransaction)),
             Safety::Irreversible => confirmed,
@@ -339,15 +362,8 @@ fn may_move(dialect: Dialect, script: &str) -> bool {
     heads(script, dialect).any(|head| movers.contains(&head.as_str()))
 }
 
-pub(crate) fn database_is_schema(dialect: Dialect) -> bool {
-    match dialect {
-        Dialect::Mysql => true,
-        Dialect::Postgres | Dialect::Sqlite => false,
-    }
-}
-
-fn home_of(dialect: Dialect, request: &PageRequest) -> Option<String> {
-    (database_is_schema(dialect) && !request.table.schema.is_empty())
+fn home_of(capabilities: &Capabilities, request: &PageRequest) -> Option<String> {
+    (capabilities.database_is_schema() && !request.table.schema.is_empty())
         .then(|| request.table.schema.clone())
 }
 
@@ -459,6 +475,9 @@ impl TransactionControl for ManagedSession {
     }
 
     async fn set_commit_mode(&self, commit_mode: CommitMode) -> Result<()> {
+        if commit_mode == CommitMode::Manual {
+            self.core.require(Feature::Writes)?;
+        }
         let (core, ticket) = self.begin();
         on_runtime(async move {
             let mut lease = core.lease(ticket).await?;
@@ -472,6 +491,9 @@ impl TransactionControl for ManagedSession {
     }
 
     async fn set_read_only(&self, read_only: bool) -> Result<()> {
+        if !read_only {
+            self.core.require(Feature::Writes)?;
+        }
         let (core, ticket) = self.begin();
         on_runtime(async move {
             let mut lease = core.lease(ticket).await?;
@@ -586,9 +608,15 @@ impl Session for ManagedSession {
         max_rows: usize,
         hold: Duration,
     ) -> std::result::Result<Arc<dyn SafeRun>, Failure> {
+        self.core.require(match &work {
+            Work::Script(_) => Feature::Writes,
+            Work::Changes { .. } => Feature::Editing,
+            Work::Undo(_) => Feature::Undo,
+            Work::Import(_) => Feature::Import,
+        })?;
         let (core, ticket) = self.begin();
         let request = Request {
-            plan: Plan::new(core.dialect, work)?,
+            plan: Plan::new(core.dialect, core.capabilities.rollback(), work)?,
             database: self.database_for(database),
             max_rows,
             hold,
@@ -609,7 +637,7 @@ impl Session for ManagedSession {
     async fn fetch_page(&self, request: &PageRequest) -> Result<ResultSet> {
         let (core, ticket) = self.begin();
         let statement = page_statement(core.dialect, request)?;
-        let database = home_of(core.dialect, request);
+        let database = home_of(core.capabilities, request);
         let limit = usize::try_from(request.limit).unwrap_or(usize::MAX);
         let table = request.table.clone();
         let from_top = request.offset == 0;
@@ -641,7 +669,7 @@ impl Session for ManagedSession {
     async fn count_rows(&self, request: &PageRequest) -> Result<u64> {
         let (core, ticket) = self.begin();
         let statement = single_read(core.dialect, count_query(core.dialect, request))?;
-        let database = home_of(core.dialect, request);
+        let database = home_of(core.capabilities, request);
         on_runtime(async move {
             let mut lease = core.lease(ticket).await?;
             if let Some(database) = &database {
@@ -678,6 +706,7 @@ impl Session for ManagedSession {
     }
 
     async fn server_sessions(&self) -> Result<ServerSessions> {
+        self.core.require(Feature::Sessions)?;
         let (core, ticket) = self.begin();
         on_runtime(async move {
             let mut lease = core.lease(ticket).await?;
@@ -689,6 +718,7 @@ impl Session for ManagedSession {
     }
 
     async fn end_session(&self, seen: &ServerSession, action: SessionAction) -> Result<()> {
+        self.core.require(Feature::Sessions)?;
         let (core, ticket) = self.begin();
         let seen = seen.clone();
         on_runtime(async move {
@@ -701,5 +731,170 @@ impl Session for ManagedSession {
             lease.conclude(shielded, result).await
         })
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_executor::block_on;
+    use raica_domain::{
+        Cell, ConnectionId, CsvFormat, Environment, ImportColumn, Reversibility, RowsDone, Writes,
+    };
+    use rusqlite::OpenFlags;
+
+    use super::*;
+    use crate::sqlite::connector;
+
+    const HOLD: Duration = Duration::from_secs(30);
+
+    const READS_ONLY: &Capabilities = &Capabilities {
+        writes: None,
+        ..*Engine::Sqlite.capabilities()
+    };
+
+    const ROWS_WITHOUT_EXTRAS: &Capabilities = &Capabilities {
+        writes: Some(Writes {
+            rollback: raica_domain::Rollback::RowWritesOnly,
+            editing: false,
+            undo: false,
+            import: false,
+        }),
+        ..*Engine::Sqlite.capabilities()
+    };
+
+    fn open(profile: &ConnectionProfile, capabilities: &'static Capabilities) -> Arc<dyn Session> {
+        let connector = connector(profile, OpenFlags::SQLITE_OPEN_READ_WRITE);
+        block_on(ManagedSession::connect_declaring(
+            connector,
+            None,
+            profile,
+            capabilities,
+        ))
+        .unwrap()
+    }
+
+    fn unsupported<T>(result: Result<T>, feature: Feature) {
+        assert_eq!(
+            result.err(),
+            Some(Error::Refused(Refusal::Unsupported(
+                Engine::Sqlite,
+                feature
+            ))),
+            "{feature:?}"
+        );
+    }
+
+    fn count(session: &Arc<dyn Session>) -> String {
+        let execution = block_on(session.execute(None, "select count(*) from t", 1)).unwrap();
+        match execution.outcome {
+            Outcome::Rows(rows) => format!("{:?}", rows.rows[0][0]),
+            Outcome::Affected(_) => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn an_engine_refuses_what_it_does_not_declare() {
+        let folder = std::env::temp_dir().join(format!("raica-{}", ConnectionId::new().0));
+        std::fs::create_dir(&folder).unwrap();
+        let database = folder.join("shop.db");
+        rusqlite::Connection::open(&database)
+            .unwrap()
+            .execute_batch("create table t (id integer primary key); insert into t values (1)")
+            .unwrap();
+        let file = folder.join("rows.csv");
+        std::fs::write(&file, "id\n2\n").unwrap();
+        let profile = ConnectionProfile {
+            engine: Engine::Sqlite,
+            database: database.display().to_string(),
+            environment: Environment::Local,
+            ..ConnectionProfile::default()
+        };
+        let table = TableRef {
+            schema: "main".into(),
+            name: "t".into(),
+        };
+        let import = CsvImport {
+            path: file,
+            format: CsvFormat::default(),
+            table: table.clone(),
+            columns: vec![ImportColumn {
+                source: 0,
+                name: "id".into(),
+            }],
+            first: vec!["id".into()],
+            done: RowsDone::default(),
+        };
+        let added = [RowChange::Insert {
+            values: vec![("id".into(), Cell::Text("3".into()))],
+        }];
+        let script = || Work::Script(vec!["delete from t".into()]);
+        let edit = || Work::Changes {
+            table: table.clone(),
+            changes: added.to_vec(),
+        };
+
+        let full = open(&profile, Engine::Sqlite.capabilities());
+        unsupported(block_on(full.server_sessions()), Feature::Sessions);
+        let run = block_on(full.safe_run(None, script(), 0, HOLD)).unwrap();
+        let Reversibility::Ready(capture) = run.report().undo.clone() else {
+            panic!("{:?}", run.report().undo);
+        };
+        run.decide(false);
+        block_on(run.verdict()).unwrap();
+
+        let reader = open(&profile, READS_ONLY);
+        assert!(reader.state().read_only);
+        assert_eq!(count(&reader), count(&full));
+        unsupported(
+            block_on(reader.execute(None, "delete from t", 1)),
+            Feature::Writes,
+        );
+        unsupported(
+            block_on(reader.execute_irreversible(None, "drop table t", 1)),
+            Feature::Writes,
+        );
+        unsupported(
+            block_on(reader.safe_run(None, script(), 0, HOLD)).map(drop),
+            Feature::Writes,
+        );
+        unsupported(block_on(reader.set_read_only(false)), Feature::Writes);
+        unsupported(
+            block_on(reader.set_commit_mode(CommitMode::Manual)),
+            Feature::Writes,
+        );
+        unsupported(block_on(reader.apply(&table, &added)), Feature::Editing);
+        unsupported(block_on(reader.import(&import)), Feature::Import);
+
+        let limited = open(&profile, ROWS_WITHOUT_EXTRAS);
+        unsupported(block_on(limited.apply(&table, &added)), Feature::Editing);
+        unsupported(
+            block_on(limited.safe_run(None, edit(), 0, HOLD)).map(drop),
+            Feature::Editing,
+        );
+        unsupported(block_on(limited.import(&import)), Feature::Import);
+        unsupported(
+            block_on(limited.safe_run(None, Work::Import(import.clone()), 0, HOLD)).map(drop),
+            Feature::Import,
+        );
+        unsupported(
+            block_on(limited.safe_run(None, Work::Undo(capture), 0, HOLD)).map(drop),
+            Feature::Undo,
+        );
+        assert_eq!(
+            block_on(limited.safe_run(None, Work::Script(vec!["drop table t".into()]), 0, HOLD))
+                .err(),
+            Some(Error::Refused(Refusal::MixedRollback))
+        );
+        let run = block_on(limited.safe_run(None, script(), 0, HOLD)).unwrap();
+        assert_eq!(
+            run.report().undo,
+            Reversibility::Refused(raica_domain::NoUndo::Unsupported)
+        );
+        run.decide(false);
+        block_on(run.verdict()).unwrap();
+
+        assert_eq!(count(&full), "Text(\"1\")");
+        drop((full, reader, limited));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

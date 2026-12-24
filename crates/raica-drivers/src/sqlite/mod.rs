@@ -10,8 +10,9 @@ use std::{
 use async_trait::async_trait;
 use raica_domain::{
     Cell, Column, ColumnKind, ColumnValues, ConnectionProfile, Dialect, Driver, Engine, Error,
-    ErrorAt, NoUndo, Outcome, ReadLimits, Refusal, Result, ResultSet, Reversed, RowSink,
-    SchemaObject, Session, TableRef, TableStructure, TableSummary, UndoColumn, UndoTable,
+    ErrorAt, Feature, NoUndo, Outcome, ReadLimits, Refusal, Result, ResultSet, Reversed, RowSink,
+    SchemaObject, ServerMessages, ServerSession, ServerSessions, Session, SessionAction, TableRef,
+    TableStructure, TableSummary, UndoColumn, UndoTable,
     sql::{WriteTarget, qualified_name, quote_identifier, statements, text_literal},
 };
 use rusqlite::{
@@ -23,7 +24,8 @@ use rusqlite::{
 use tokio::task::block_in_place;
 
 use crate::{
-    link::{Connector, Counted, Interrupter, Link, LinkTransaction, Opened, Ran},
+    lease::declared,
+    link::{Connector, Counted, Interrupter, Link, LinkTransaction, Opened, Ran, one_row_each},
     paths::expand_home,
     read_only::{self, Answer},
     session::ManagedSession,
@@ -70,19 +72,24 @@ impl Driver for SqliteDriver {
         statement: &str,
         limits: ReadLimits,
     ) -> Result<ResultSet> {
+        declared(
+            self.engine(),
+            self.engine().capabilities(),
+            Feature::AiTools,
+        )?;
         let connector = connector(profile, OpenFlags::SQLITE_OPEN_READ_ONLY);
         read_only::query(connector, None, statement, limits).await
     }
 }
 
-fn connector(profile: &ConnectionProfile, access: OpenFlags) -> SqliteConnector {
+pub(crate) fn connector(profile: &ConnectionProfile, access: OpenFlags) -> SqliteConnector {
     SqliteConnector {
         path: expand_home(profile.database.trim()),
         access,
     }
 }
 
-struct SqliteConnector {
+pub(crate) struct SqliteConnector {
     path: String,
     access: OpenFlags,
 }
@@ -370,6 +377,117 @@ impl Link for SqliteLink {
         })?;
         self.read_only = read_only;
         Ok(())
+    }
+
+    async fn databases(&mut self) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
+    fn take_messages(&mut self) -> ServerMessages {
+        ServerMessages::default()
+    }
+
+    async fn mark_transaction(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn check_transaction(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn use_schema(&mut self, _schema: &str) -> Result<()> {
+        Ok(())
+    }
+
+    async fn current_schema(&mut self) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    async fn shield(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn unshield(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn unwritable_columns(&mut self, _table: &TableRef) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
+    async fn non_transactional(&mut self, _tables: &[TableRef]) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    async fn refuse_other_charset(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn key_settings(&mut self) -> Result<String> {
+        Ok(String::new())
+    }
+
+    async fn read_page(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
+        self.query(statement, max_rows).await
+    }
+
+    async fn begin_import(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn end_import(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn end_safe_run(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn rows_for(
+        &mut self,
+        table: &UndoTable,
+        reversed: Reversed,
+        conditions: &[String],
+    ) -> Result<Vec<Option<Vec<String>>>> {
+        one_row_each(self, table, reversed, conditions).await
+    }
+
+    async fn unfaithful_column(
+        &mut self,
+        _table: &UndoTable,
+        _condition: &str,
+    ) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    async fn enter_exact(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn leave_exact(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn backend(&mut self) -> Result<Option<u64>> {
+        Ok(None)
+    }
+
+    async fn blocked_by(&mut self, _backend: u64) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
+    async fn server_sessions(&mut self) -> Result<ServerSessions> {
+        Err(Error::Refused(Refusal::Unsupported(
+            Engine::Sqlite,
+            Feature::Sessions,
+        )))
+    }
+
+    async fn end_session(&mut self, _seen: &ServerSession, _action: SessionAction) -> Result<()> {
+        Err(Error::Refused(Refusal::Unsupported(
+            Engine::Sqlite,
+            Feature::Sessions,
+        )))
     }
 }
 

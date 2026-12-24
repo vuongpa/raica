@@ -6,8 +6,8 @@ use gpui::{
     Task, Window, div, prelude::FluentBuilder as _,
 };
 use raica_domain::{
-    ConnectionProfile, Engine, Environment, ImportCandidate, ImportFault, ImportList,
-    PasswordUpdate, read_dbeaver, read_pgpass,
+    ConnectionProfile, Environment, ImportCandidate, ImportFault, ImportList, PasswordUpdate,
+    read_dbeaver, read_pgpass,
 };
 use raica_store::{dbeaver_data_sources, pgpass_file};
 use raica_ui::{
@@ -290,7 +290,7 @@ impl ImportForm {
     fn lacks_user(&self) -> bool {
         self.rows.iter().any(|row| {
             let profile = &row.candidate.profile;
-            row.ticked && profile.engine != Engine::Sqlite && profile.user.is_empty()
+            row.ticked && profile.engine.capabilities().on_a_server() && profile.user.is_empty()
         })
     }
 
@@ -303,7 +303,7 @@ impl ImportForm {
             .map(|(row, environment)| {
                 let mut profile = row.candidate.profile.clone();
                 profile.environment = environment;
-                if profile.engine != Engine::Sqlite && profile.user.is_empty() {
+                if profile.engine.capabilities().on_a_server() && profile.user.is_empty() {
                     profile.user = user.clone();
                 }
                 let password = row
@@ -382,7 +382,7 @@ impl ImportForm {
         let row = &self.rows[index];
         let profile = &row.candidate.profile;
         let mut address = vec![profile.engine.label().to_string(), endpoint(profile)];
-        if profile.engine != Engine::Sqlite {
+        if profile.engine.capabilities().on_a_server() {
             address.push(format!("SSL {}", profile.ssl.label()));
         }
         if profile.read_only {

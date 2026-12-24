@@ -328,10 +328,10 @@ pub fn objects(
         .map(|summary| {
             let table = summary.table.clone();
             let label = format!("{}.{}", table.schema, table.name);
-            let database = match state.engine(connection) {
-                raica_domain::Engine::Mysql => table.schema.clone(),
-                raica_domain::Engine::Sqlite => String::new(),
-                raica_domain::Engine::Postgres => key.database.clone(),
+            let database = match state.engine(connection).capabilities().layout {
+                raica_domain::Layout::Databases => table.schema.clone(),
+                raica_domain::Layout::Files => String::new(),
+                raica_domain::Layout::DatabasesOfSchemas => key.database.clone(),
             };
             (
                 SharedString::from(label),

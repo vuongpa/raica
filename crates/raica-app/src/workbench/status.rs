@@ -4,7 +4,7 @@ use gpui::{
     App, Entity, IntoElement, ParentElement as _, Styled as _, div, prelude::FluentBuilder as _,
 };
 use raica_domain::{
-    Engine, Environment, IDLE_ROLLBACK, IDLE_WARNING, Totals, TransactionState, Transport,
+    Environment, IDLE_ROLLBACK, IDLE_WARNING, Layout, Totals, TransactionState, Transport,
 };
 use raica_ui::{
     Button, StatusBar,
@@ -40,10 +40,10 @@ pub fn status_bar(
         return bar.child(div().child(strings.no_connection_selected()));
     };
     let link = state.state(&key);
-    let place = match profile.engine {
-        Engine::Postgres => endpoint(&profile.for_database(&key.database)),
-        Engine::Mysql => endpoint(&profile.for_database(&database)),
-        Engine::Sqlite => endpoint(profile),
+    let place = match profile.engine.capabilities().layout {
+        Layout::DatabasesOfSchemas => endpoint(&profile.for_database(&key.database)),
+        Layout::Databases => endpoint(&profile.for_database(&database)),
+        Layout::Files => endpoint(profile),
     };
     bar = bar.child(div().child(format!("{} · {place}", profile.engine.label())));
     if let Some(transport) = state.transport(&key) {

@@ -366,7 +366,7 @@ impl SessionsTab {
             let engine = self.hub.read(cx).engine(self.connection);
             notices.push((
                 Tone::Warning,
-                strings.sessions_others_hidden(engine).to_string(),
+                strings.sessions_others_hidden(engine.dialect()).to_string(),
             ));
         }
         if let Some(reason) = blockers_unknown {

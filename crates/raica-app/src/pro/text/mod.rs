@@ -2,7 +2,7 @@ mod english;
 mod vietnamese;
 
 use gpui::App;
-use raica_domain::{Engine, Language};
+use raica_domain::{Dialect, Engine, Language};
 
 use crate::{
     i18n,
@@ -98,7 +98,7 @@ pub fn tr(cx: &App) -> &'static dyn ProStrings {
 }
 
 pub fn command(blocked: &Blocked, engine: Engine) -> Option<&'static str> {
-    match (blocked, engine) {
+    match (blocked, engine.dialect()) {
         (Blocked::ExtensionMissing, _) => Some("CREATE EXTENSION pg_stat_statements;"),
         (Blocked::NotPreloaded, _) => Some("shared_preload_libraries = 'pg_stat_statements'"),
         (Blocked::SchemaOff, _) => Some("performance_schema = ON"),
@@ -106,10 +106,10 @@ pub fn command(blocked: &Blocked, engine: Engine) -> Option<&'static str> {
             "UPDATE performance_schema.setup_consumers SET ENABLED = 'YES' \
              WHERE NAME = 'statements_digest';",
         ),
-        (Blocked::NoAccess(_), Engine::Mysql) => {
+        (Blocked::NoAccess(_), Dialect::Mysql) => {
             Some("GRANT SELECT ON performance_schema.* TO 'user'@'host';")
         }
-        (Blocked::NoAccess(_), Engine::Postgres) => Some("GRANT pg_read_all_stats TO \"user\";"),
+        (Blocked::NoAccess(_), Dialect::Postgres) => Some("GRANT pg_read_all_stats TO \"user\";"),
         (Blocked::NoAccess(_) | Blocked::NoStatistics, _) => None,
     }
 }

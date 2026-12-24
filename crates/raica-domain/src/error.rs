@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use crate::{Engine, NoUndo, SshFault};
+use crate::{Engine, Feature, NoUndo, SshFault};
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum Error {
@@ -42,6 +42,17 @@ impl Error {
     }
 }
 
+fn feature_name(feature: Feature) -> &'static str {
+    match feature {
+        Feature::Writes => "changing data",
+        Feature::Editing => "editing rows",
+        Feature::Undo => "undo",
+        Feature::Import => "importing files",
+        Feature::Sessions => "listing sessions",
+        Feature::AiTools => "AI tools",
+    }
+}
+
 fn run_once(command: &Option<String>) -> String {
     command
         .as_ref()
@@ -65,6 +76,8 @@ pub enum Refusal {
     UnknownConnection,
     #[error("{} is not supported yet", .0.label())]
     UnsupportedEngine(Engine),
+    #[error("{} does not support {} yet", .0.label(), feature_name(*.1))]
+    Unsupported(Engine, Feature),
     #[error("Driver failure: {0}")]
     Driver(String),
     #[error("Connecting timed out after {0} seconds")]

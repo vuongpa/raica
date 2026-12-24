@@ -156,7 +156,7 @@ fn written(engine: Engine, name: &str) -> String {
     let plain = name.chars().enumerate().all(|(index, c)| {
         c == '_'
             || c.is_ascii_lowercase()
-            || (engine != Engine::Postgres && c.is_ascii_uppercase())
+            || (!engine.dialect().rules().lowercases_names && c.is_ascii_uppercase())
             || (index > 0 && c.is_ascii_digit())
     });
     if plain && !RESERVED.iter().any(|word| word.eq_ignore_ascii_case(name)) {

@@ -3,8 +3,8 @@ use gpui::{
     Render, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
 };
 use raica_domain::{
-    ConnectionProfile, ConnectionUrl, Engine, Environment, Error, PasswordHome, PasswordUpdate,
-    Result, SslMode, looks_like_url,
+    Address, ConnectionProfile, ConnectionUrl, Engine, Environment, Error, Feature, PasswordHome,
+    PasswordUpdate, Result, SslMode, looks_like_url,
 };
 use raica_ui::{
     Badge, Button, Checkbox, Dialog, Form, InputEvent, InputState, PasswordField, Segmented,
@@ -666,10 +666,9 @@ impl ConnectionForm {
     fn set_engine(&mut self, engine: Engine, window: &mut Window, cx: &mut Context<Self>) {
         self.draft.engine = engine;
         let strings = tr(cx);
-        let (user, database) = match engine {
-            Engine::Postgres => ("postgres", strings.database_placeholder()),
-            Engine::Mysql => ("root", strings.database_placeholder()),
-            Engine::Sqlite => ("", strings.sqlite_path_placeholder()),
+        let (user, database) = match engine.capabilities().address {
+            Address::Server { user, .. } => (user, strings.database_placeholder()),
+            Address::File => ("", strings.sqlite_path_placeholder()),
         };
         self.user
             .update(cx, |input, cx| input.set_placeholder(user, window, cx));
@@ -710,7 +709,7 @@ impl ConnectionForm {
 impl Render for ConnectionForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let engine = self.draft.engine;
-        let networked = engine != Engine::Sqlite;
+        let networked = engine.capabilities().on_a_server();
         let strings = tr(cx);
         let palette = Theme::of(cx).clone();
         let form = cx.entity();
@@ -880,7 +879,7 @@ impl Render for ConnectionForm {
                 },
             ));
         }
-        if engine == Engine::Postgres {
+        if engine.capabilities().session_per_database() {
             let picked = form.clone();
             fields = fields.unlabeled(
                 Checkbox::new("show-all")
@@ -894,11 +893,14 @@ impl Render for ConnectionForm {
                     }),
             );
         }
+        let writes = engine.capabilities().allows(Feature::Writes);
+        let assisted = engine.capabilities().allows(Feature::AiTools);
         let picked = form.clone();
         fields = fields.unlabeled(
             Checkbox::new("read-only")
                 .label(strings.read_only_option())
-                .checked(self.draft.read_only)
+                .checked(self.draft.read_only || !writes)
+                .disabled(!writes)
                 .on_change(move |checked, _, cx| {
                     picked.update(cx, |form, cx| {
                         form.draft.read_only = checked;
@@ -906,19 +908,21 @@ impl Render for ConnectionForm {
                     });
                 }),
         );
-        let picked = form.clone();
-        fields = fields.unlabeled(
-            Checkbox::new("ai-access")
-                .label(strings.ai_access_option())
-                .checked(self.draft.ai_access)
-                .on_change(move |checked, _, cx| {
-                    picked.update(cx, |form, cx| {
-                        form.draft.ai_access = checked;
-                        cx.notify();
-                    });
-                }),
-        );
-        if self.draft.ai_access {
+        if assisted {
+            let picked = form.clone();
+            fields = fields.unlabeled(
+                Checkbox::new("ai-access")
+                    .label(strings.ai_access_option())
+                    .checked(self.draft.ai_access)
+                    .on_change(move |checked, _, cx| {
+                        picked.update(cx, |form, cx| {
+                            form.draft.ai_access = checked;
+                            cx.notify();
+                        });
+                    }),
+            );
+        }
+        if assisted && self.draft.ai_access {
             let unusable = networked && self.draft.ask_password;
             fields = fields.unlabeled(
                 div()

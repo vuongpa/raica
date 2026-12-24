@@ -74,6 +74,8 @@ A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, c
 
 | Promise | Proof |
 |---|---|
+| What an engine cannot do safely is refused by the driver, not only hidden on screen | `an_engine_refuses_what_it_does_not_declare`, `only_profiles_and_drivers_name_an_engine` |
+| An engine declared to roll back row writes only lets nothing else into Safe run | `row_writes_only_keeps_everything_else_out_of_a_safe_run` |
 | Destructive statements (`DROP`, `TRUNCATE`, `DELETE` or `UPDATE` without `WHERE`) are confirmed, with the target named | `names_what_each_destructive_statement_would_destroy`, `a_delete_without_where_names_the_table_on_the_button`, `a_safe_run_replaces_the_write_confirmation_but_not_the_destructive_one` |
 | A write that was cut off at a blank line is confirmed | `a_write_cut_at_a_blank_line_is_confirmed_on_any_connection` |
 | A read-only connection refuses writes, in the app and on the server | `enforces_read_only` |

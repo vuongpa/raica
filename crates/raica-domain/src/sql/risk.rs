@@ -276,7 +276,15 @@ fn write_if(condition: bool) -> Risk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sql::{Safety, safety_of};
+    use crate::{Rollback, sql::Safety};
+
+    fn safety_of(statement: &str, dialect: Dialect) -> Safety {
+        let rollback = match dialect {
+            Dialect::Mysql => Rollback::RowWritesOnly,
+            Dialect::Postgres | Dialect::Sqlite => Rollback::AllButListed,
+        };
+        crate::sql::safety_of(statement, dialect, rollback)
+    }
 
     fn check(risk: Risk, dialect: Dialect, statements: &[&str]) {
         for statement in statements {

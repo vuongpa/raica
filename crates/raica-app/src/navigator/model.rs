@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use gpui::SharedString;
 use raica_domain::{
-    ConnectionId, ConnectionProfile, Engine, ObjectKind, SchemaObject, TableKind, TableRef,
+    ConnectionId, ConnectionProfile, Layout, ObjectKind, SchemaObject, TableKind, TableRef,
     TableSummary,
 };
 use raica_ui::{IconName, TreeNode, theme::Tone};
@@ -186,9 +186,9 @@ impl NavigatorModel {
     }
 
     fn tree_database(&self, hub: &ConnectionHub, id: ConnectionId, database: &str) -> String {
-        match hub.engine(id) {
-            Engine::Postgres => hub.key(id, database).database,
-            _ => database.to_string(),
+        match hub.engine(id).capabilities().layout {
+            Layout::DatabasesOfSchemas => hub.key(id, database).database,
+            Layout::Databases | Layout::Files => database.to_string(),
         }
     }
 
@@ -254,13 +254,15 @@ impl NavigatorModel {
             children.push(self.note(id, "failed", scope.strings.error(error)));
         }
         if let Some(catalog) = catalog {
-            match scope.profile.engine {
-                Engine::Sqlite => {
+            match scope.profile.engine.capabilities().layout {
+                Layout::Files => {
                     for schema in &catalog.schemas {
                         children.extend(self.folders(&scope, &key, "", schema));
                     }
                 }
-                _ => children.extend(self.databases(&scope, &key)),
+                Layout::DatabasesOfSchemas | Layout::Databases => {
+                    children.extend(self.databases(&scope, &key));
+                }
             }
             if let Some(error) = &catalog.error {
                 children.push(self.note(id, "catalog", scope.strings.error(error)));
@@ -283,7 +285,7 @@ impl NavigatorModel {
             .loading(
                 state == LinkState::Connecting || catalog.is_some_and(|catalog| catalog.loading),
             );
-        if scope.profile.engine != Engine::Sqlite {
+        if scope.profile.engine.capabilities().on_a_server() {
             let reached_through = scope.profile.ssh.as_ref().map(|ssh| &ssh.host);
             node = node.detail(
                 reached_through
@@ -307,9 +309,9 @@ impl NavigatorModel {
                 .get(*schema)
                 .is_some_and(|tables| !tables.is_empty())
         };
-        let preferred = match scope.profile.engine {
-            Engine::Mysql => scope.profile.database.as_str(),
-            _ => "public",
+        let preferred = match scope.profile.engine.capabilities().layout {
+            Layout::Databases => scope.profile.database.as_str(),
+            Layout::DatabasesOfSchemas | Layout::Files => "public",
         };
         let Some(schema) = catalog
             .schemas
@@ -319,10 +321,10 @@ impl NavigatorModel {
         else {
             return;
         };
-        let database = match scope.profile.engine {
-            Engine::Postgres => key.database.clone(),
-            Engine::Mysql => schema.clone(),
-            Engine::Sqlite => String::new(),
+        let database = match scope.profile.engine.capabilities().layout {
+            Layout::DatabasesOfSchemas => key.database.clone(),
+            Layout::Databases => schema.clone(),
+            Layout::Files => String::new(),
         };
         self.defaulted.insert(id);
         self.expanded.extend([
@@ -338,13 +340,13 @@ impl NavigatorModel {
     fn databases(&mut self, scope: &Scope, main: &SessionKey) -> Option<TreeNode> {
         let id = scope.profile.id;
         let catalog = scope.hub.catalog(main)?;
-        let postgres = scope.profile.engine == Engine::Postgres;
-        let mut names = if postgres {
+        let separate = scope.profile.engine.capabilities().session_per_database();
+        let mut names = if separate {
             catalog.databases.clone()
         } else {
             catalog.schemas.clone()
         };
-        if postgres && !names.contains(&main.database) {
+        if separate && !names.contains(&main.database) {
             names.insert(0, main.database.clone());
         }
         let mut children = Vec::new();
@@ -374,7 +376,7 @@ impl NavigatorModel {
             database: database.to_string(),
         };
         let filtering = !scope.needle.is_empty();
-        if scope.profile.engine != Engine::Postgres {
+        if !scope.profile.engine.capabilities().session_per_database() {
             let key = scope.hub.key(id, "");
             let folders = self.folders(scope, &key, database, database);
             if filtering && folders.is_empty() {

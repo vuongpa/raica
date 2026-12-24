@@ -6,7 +6,7 @@ pub use message::Message;
 
 use gpui::{App, Context, Global, Subscription, Window};
 use raica_domain::{
-    CertificateFault, Engine, Environment, Error, ImportFault, ImportNote, Language, NoUndo,
+    CertificateFault, Dialect, Environment, Error, ImportFault, ImportNote, Language, NoUndo,
     PasswordHome, Refusal, RowEffect, Skip, SkipReason, SslMode, Totals, Transport, Uncounted,
     UrlFault, sql::Hazard,
 };
@@ -433,7 +433,7 @@ pub trait Strings: Sync {
     fn cancel_sent(&self, session: u64) -> String;
     fn terminate_sent(&self, session: u64) -> String;
     fn sessions_read_only(&self) -> &'static str;
-    fn sessions_others_hidden(&self, engine: Engine) -> &'static str;
+    fn sessions_others_hidden(&self, dialect: Dialect) -> &'static str;
     fn sessions_blockers_unknown(&self, reason: &str) -> String;
     fn sessions_this_list(&self) -> &'static str;
     fn lock_holder_without_session(&self) -> &'static str;

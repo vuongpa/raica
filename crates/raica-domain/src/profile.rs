@@ -5,39 +5,227 @@ use uuid::Uuid;
 
 use crate::sql::Dialect;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Engine {
+macro_rules! engines {
+    ($($(#[$attribute:meta])* $engine:ident),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        pub enum Engine {
+            $($(#[$attribute])* $engine),+
+        }
+
+        impl Engine {
+            pub const ALL: [Engine; [$(Engine::$engine),+].len()] = [$(Engine::$engine),+];
+        }
+    };
+}
+
+engines! {
     #[default]
     Postgres,
     Mysql,
     Sqlite,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Address {
+    Server { port: u16, user: &'static str },
+    File,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    DatabasesOfSchemas,
+    Databases,
+    Files,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadOnly {
+    ByServer { ai_tools: bool },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rollback {
+    AllButListed,
+    RowWritesOnly,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Writes {
+    pub rollback: Rollback,
+    pub editing: bool,
+    pub undo: bool,
+    pub import: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Feature {
+    Writes,
+    Editing,
+    Undo,
+    Import,
+    Sessions,
+    AiTools,
+}
+
+impl Feature {
+    pub const ALL: [Feature; 6] = [
+        Feature::Writes,
+        Feature::Editing,
+        Feature::Undo,
+        Feature::Import,
+        Feature::Sessions,
+        Feature::AiTools,
+    ];
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Capabilities {
+    pub name: &'static str,
+    pub dialect: Dialect,
+    pub address: Address,
+    pub layout: Layout,
+    pub read_only: ReadOnly,
+    pub writes: Option<Writes>,
+    pub sessions: bool,
+    pub explain: bool,
+    pub schema_compare: bool,
+    pub data_compare: bool,
+    pub slow_queries: bool,
+}
+
+const POSTGRES: Capabilities = Capabilities {
+    name: "PostgreSQL",
+    dialect: Dialect::Postgres,
+    address: Address::Server {
+        port: 5432,
+        user: "postgres",
+    },
+    layout: Layout::DatabasesOfSchemas,
+    read_only: ReadOnly::ByServer { ai_tools: true },
+    writes: Some(Writes {
+        rollback: Rollback::AllButListed,
+        editing: true,
+        undo: true,
+        import: true,
+    }),
+    sessions: true,
+    explain: true,
+    schema_compare: true,
+    data_compare: true,
+    slow_queries: true,
+};
+
+const MYSQL: Capabilities = Capabilities {
+    name: "MySQL",
+    dialect: Dialect::Mysql,
+    address: Address::Server {
+        port: 3306,
+        user: "root",
+    },
+    layout: Layout::Databases,
+    read_only: ReadOnly::ByServer { ai_tools: true },
+    writes: Some(Writes {
+        rollback: Rollback::RowWritesOnly,
+        editing: true,
+        undo: true,
+        import: true,
+    }),
+    sessions: true,
+    explain: true,
+    schema_compare: true,
+    data_compare: true,
+    slow_queries: true,
+};
+
+const SQLITE: Capabilities = Capabilities {
+    name: "SQLite",
+    dialect: Dialect::Sqlite,
+    address: Address::File,
+    layout: Layout::Files,
+    read_only: ReadOnly::ByServer { ai_tools: true },
+    writes: Some(Writes {
+        rollback: Rollback::AllButListed,
+        editing: true,
+        undo: true,
+        import: true,
+    }),
+    sessions: false,
+    explain: true,
+    schema_compare: true,
+    data_compare: true,
+    slow_queries: false,
+};
+
+impl Capabilities {
+    pub fn allows(&self, feature: Feature) -> bool {
+        match feature {
+            Feature::Writes => self.writes.is_some(),
+            Feature::Editing => self.writes.is_some_and(|writes| writes.editing),
+            Feature::Undo => self.writes.is_some_and(|writes| writes.undo),
+            Feature::Import => self.writes.is_some_and(|writes| writes.import),
+            Feature::Sessions => self.sessions,
+            Feature::AiTools => match self.read_only {
+                ReadOnly::ByServer { ai_tools } => ai_tools,
+            },
+        }
+    }
+
+    pub fn rollback(&self) -> Rollback {
+        self.writes
+            .map_or(Rollback::RowWritesOnly, |writes| writes.rollback)
+    }
+
+    pub fn on_a_server(&self) -> bool {
+        match self.address {
+            Address::Server { .. } => true,
+            Address::File => false,
+        }
+    }
+
+    pub fn database_is_schema(&self) -> bool {
+        match self.layout {
+            Layout::Databases => true,
+            Layout::DatabasesOfSchemas | Layout::Files => false,
+        }
+    }
+
+    pub fn has_databases(&self) -> bool {
+        match self.layout {
+            Layout::DatabasesOfSchemas | Layout::Databases => true,
+            Layout::Files => false,
+        }
+    }
+
+    pub fn session_per_database(&self) -> bool {
+        match self.layout {
+            Layout::DatabasesOfSchemas => true,
+            Layout::Databases | Layout::Files => false,
+        }
+    }
+}
+
 impl Engine {
-    pub const ALL: [Engine; 3] = [Engine::Postgres, Engine::Mysql, Engine::Sqlite];
+    pub const fn capabilities(self) -> &'static Capabilities {
+        match self {
+            Engine::Postgres => &POSTGRES,
+            Engine::Mysql => &MYSQL,
+            Engine::Sqlite => &SQLITE,
+        }
+    }
 
     pub fn label(self) -> &'static str {
-        match self {
-            Engine::Postgres => "PostgreSQL",
-            Engine::Mysql => "MySQL",
-            Engine::Sqlite => "SQLite",
-        }
+        self.capabilities().name
     }
 
     pub fn dialect(self) -> Dialect {
-        match self {
-            Engine::Postgres => Dialect::Postgres,
-            Engine::Mysql => Dialect::Mysql,
-            Engine::Sqlite => Dialect::Sqlite,
-        }
+        self.capabilities().dialect
     }
 
     pub fn default_port(self) -> Option<u16> {
-        match self {
-            Engine::Postgres => Some(5432),
-            Engine::Mysql => Some(3306),
-            Engine::Sqlite => None,
+        match self.capabilities().address {
+            Address::Server { port, .. } => Some(port),
+            Address::File => None,
         }
     }
 }
@@ -236,7 +424,8 @@ impl ConnectionProfile {
     }
 
     pub fn is_remote(&self) -> bool {
-        self.engine != Engine::Sqlite && (self.ssh.is_some() || !is_local_host(&self.host))
+        self.engine.capabilities().on_a_server()
+            && (self.ssh.is_some() || !is_local_host(&self.host))
     }
 
     pub fn for_database(&self, database: &str) -> Self {

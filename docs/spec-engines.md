@@ -14,7 +14,7 @@ DuckDB đứng trước SQL Server: DuckDB có rollback và chỉ đọc do engi
 
 ## 0. Lỗ hổng đang có với server tương thích
 
-Người dùng đã nối được các server này qua lựa chọn MySQL hoặc PostgreSQL. Các điểm dưới đây rút từ đọc code và tài liệu, chưa chạy thử. Sửa trước mọi việc khác.
+Người dùng đã nối được các server này qua lựa chọn MySQL hoặc PostgreSQL. Sửa trước mọi việc khác. Phase 0 đã chạy các điểm này trên server thật (MariaDB 11.8.10, CockroachDB 26.4.3, TiDB 8.5.8, MySQL 8.4) và đã sửa.
 
 | Server | Chuyện gì | Vì sao |
 |---|---|---|
@@ -24,6 +24,17 @@ Người dùng đã nối được các server này qua lựa chọn MySQL hoặ
 | CockroachDB | DDL trong transaction tự commit các câu ghi trước đó | `autocommit_before_ddl` mặc định `on`, Raica cho DDL vào Safe run của PostgreSQL |
 | CockroachDB | `COMMIT` trả `40003` (không rõ kết quả) bị báo là thất bại | `lease.rs` chỉ báo không rõ khi mất kết nối |
 | TiDB | Server bật `tidb_enable_noop_functions` nhận `READ ONLY` rồi bỏ qua | tài liệu TiDB ghi transaction vẫn ghi được; lớp kiểm câu lệnh của Raica vẫn còn |
+
+Cả sáu điểm trong bảng đều có thật, riêng `SET CONFIG` chỉ kiểm được ở mức phân loại: TiDB chạy `unistore` chỉ trả cảnh báo. Chạy server thật còn ra thêm:
+
+| Server | Chuyện gì |
+|---|---|
+| MySQL, MariaDB | `SET DEFAULT ROLE` vừa ghi vừa commit các câu đang chờ, kể cả trong Safe run, mà được coi là câu đọc |
+| CockroachDB | `SELECT * FROM [DELETE ... RETURNING ...]` và `[UPDATE ...]` là câu ghi mà được coi là câu đọc |
+| CockroachDB | `EXPLAIN ANALYZE` của `UPSERT`, `TRUNCATE`, `ALTER`, `SET CLUSTER SETTING` chạy thật; `RESET CLUSTER SETTING` được coi là câu đọc |
+| CockroachDB | `now() <> statement_timestamp()` trả đúng cả khi không có transaction, nên mọi `SELECT` lỗi và sau một lỗi thì câu đã commit hiện là đang chờ |
+| TiDB | `DESC ANALYZE <DML>` chạy thật; `SET BINDING` và `SET` thường của biến instance đổi server |
+| MariaDB | khối `begin not atomic ... end` nằm trong `/*M! */` chạy thật mà được coi là câu đọc |
 
 ## 1. Chỗ hành vi khác nhau theo engine hôm nay
 
@@ -52,15 +63,15 @@ Hai điểm trong code cho phép engine mới lọt qua mà không ai quyết:
 `Engine` là thứ người dùng chọn. `Dialect` là luật đọc và viết SQL. Driver là giao thức. Khả năng là một bản ghi đầy đủ cho từng engine.
 
 ```rust
-pub enum Engine { Postgres, Cockroach, Mysql, Mariadb, Tidb, Sqlite, Duckdb, Clickhouse, SqlServer }
+pub enum Engine { Postgres, Mysql, Sqlite }
 
 pub enum Dialect { Postgres, Mysql, Sqlite }
 
-pub enum Address { Server { port: u16 }, File }
+pub enum Address { Server { port: u16, user: &'static str }, File }
 
 pub enum Layout { DatabasesOfSchemas, Databases, Files }
 
-pub enum ReadOnly { ByServer { ai_tools: bool }, ByTextCheck }
+pub enum ReadOnly { ByServer { ai_tools: bool } }
 
 pub enum Rollback { AllButListed, RowWritesOnly }
 
@@ -89,14 +100,15 @@ Luật:
 
 - `capabilities` là một `match` không có `_`. Mỗi engine viết đủ mọi trường, không dùng `..`, không có `Default`. Thêm engine hay thêm trường thì compiler bắt quyết.
 - `Engine::ALL` sinh cùng enum bằng một `macro_rules` nhỏ để không quên được.
-- `Dialect` chỉ có biến thể đang có engine dùng. Phase thêm engine thêm biến thể của nó (`Duckdb`, `Clickhouse`, `Tsql`) và compiler chỉ ra mọi chỗ phải quyết.
-- Hàm trong `sql/` nhận `Dialect` thay cho `Engine`. Luật đọc SQL dạng có hoặc không (comment `/*!`, dollar quote, `[..]`, commit ngầm...) nằm trong một bảng `Rules` mà mỗi dialect điền đủ mọi trường; chỗ còn lại `match` hết các dialect, không so sánh `==`. Code ngoài driver đọc `capabilities()`, không so sánh engine. Một test đọc mã nguồn và fail khi thấy so sánh hay nhánh `match` trên `Engine` ngoài `profile.rs`, `url.rs`, `import.rs` và thư mục driver.
-- `writes: None` nghĩa là Raica từ chối mọi câu ghi: không Safe run, manual commit, sửa lưới, undo, import. Engine mới lên bản đầu với `None` rồi mở dần.
+- `Engine`, `Dialect` và `ReadOnly` chỉ có biến thể đang có engine dùng và có code giữ lời. Phase thêm engine thêm biến thể của nó (`Duckdb`, `Clickhouse`, `Tsql`, `ByTextCheck`) cùng lúc với phần thực thi, và compiler chỉ ra mọi chỗ phải quyết. Khai một biến thể chưa ai thực thi sẽ khiến người làm sau tưởng câu ghi đã bị chặn.
+- Hàm trong `sql/` nhận `Dialect` thay cho `Engine`. Luật đọc SQL dạng có hoặc không (comment `/*!`, dollar quote, `[..]`, commit ngầm...) nằm trong một bảng `Rules` mà mỗi dialect điền đủ mọi trường; chỗ còn lại `match` hết các dialect, không so sánh `==`.
+- Code ngoài driver đọc `capabilities()`. Test `only_profiles_and_drivers_name_an_engine` đọc mã nguồn và fail khi thấy tên một engine (`Engine::Postgres`...) ngoài `profile.rs`, `url.rs`, `import.rs` của domain và ba thư mục driver. Cấm cả việc nhắc tên chứ không riêng so sánh, vì đơn giản và không lách được bằng `matches!`.
+- `writes: None` nghĩa là Raica từ chối mọi câu ghi: không Safe run, manual commit, sửa lưới, undo, import. Phiên mở ở chế độ chỉ đọc, cả ở ledger lẫn bằng `set_read_only(true)` trên server, và không tắt được. Engine mới lên bản đầu với `None` rồi mở dần.
 - `ai_tools` nằm trong `ByServer`, nên không khai được AI tools cho engine mà server không chặn ghi.
-- `ByTextCheck` chỉ nhận câu qua danh sách cho phép (một câu, mở đầu bằng từ đọc, không gọi hàm vượt ra ngoài). Form kết nối ghi: server không ép được chỉ đọc, hãy dùng tài khoản không có quyền ghi.
-- `AllButListed` là cách hiện tại của PostgreSQL và SQLite. `RowWritesOnly` là cách của MySQL: chỉ `INSERT`, `UPDATE`, `DELETE`, `REPLACE` (CockroachDB thêm `UPSERT`) và câu đọc được vào Safe run. Engine mới luôn bắt đầu bằng `RowWritesOnly`.
+- `ByTextCheck` (phase 5 thêm) chỉ nhận câu qua danh sách cho phép (một câu, mở đầu bằng từ đọc, không gọi hàm vượt ra ngoài). Form kết nối ghi: server không ép được chỉ đọc, hãy dùng tài khoản không có quyền ghi.
+- `AllButListed` là cách hiện tại của PostgreSQL và SQLite. `RowWritesOnly` là cách của MySQL: chỉ `INSERT`, `UPDATE`, `DELETE`, `REPLACE` (CockroachDB thêm `UPSERT`) và câu đọc được vào Safe run. `safety_of` nhận `rollback`: với dialect PostgreSQL hoặc SQLite, `RowWritesOnly` đẩy mọi câu khác, kể cả `SELECT ... INTO` và khối `DO`, sang không rollback được; dialect MySQL vốn đã theo danh sách của nó. Engine mới luôn bắt đầu bằng `RowWritesOnly`.
 
-Từ chối ở driver: `session.rs` kiểm khả năng ở đầu mỗi lối vào và trả `Refusal::Unsupported(engine, feature)`. `Link` bỏ hết thân mặc định, nên driver mới phải viết ra từng phương thức. Một trait `Link` là đủ. Không tách trait đọc và ghi vì chỗ kiểm chung đã chặn trước khi tới driver.
+Từ chối ở driver: `session.rs` kiểm khả năng ở đầu mỗi lối vào và trả `Refusal::Unsupported(engine, feature)`; `read_only_query` của mỗi driver kiểm `AiTools`. `Link` không còn thân mặc định, nên driver mới phải viết ra từng phương thức. Một trait `Link` là đủ. Không tách trait đọc và ghi vì chỗ kiểm chung đã chặn trước khi tới driver.
 
 Dùng chung driver:
 
@@ -142,15 +154,16 @@ RAM container là ước lượng chưa đo, trừ SQL Server. Cỡ image là b�
 - Driver: `tokio-postgres` 0.7.19, MIT OR Apache-2.0, không thêm build. Server theo CockroachDB Software License; một node cho phát triển và test không cần key.
 - Test: `cockroachdb/cockroach:v26.4.3 start-single-node --insecure --cache=256MiB --max-sql-memory=256MiB`, 209 MB, RAM khoảng 1 GB.
 - Bản đầu: duyệt, chạy, Safe run (`RowWritesOnly`), sửa lưới, import, huỷ câu, AI tools.
+- Phase 0 thấy trên server thật, phải sửa trước khi bật lựa chọn này: `backend()` đọc `pg_backend_pid()` bằng `i32` trong khi CockroachDB trả `int8`, nên Safe run hỏng ngay (không ghi gì); `tables()` lỗi vì một cột `NULL`; `primary_key()` trả rỗng.
 - Chưa làm: undo, sessions, explain, so schema, so dữ liệu, slow queries.
 - Ghi sai dòng hoặc ghi khi chỉ đọc:
-  - Lập phiên với `autocommit_before_ddl = off`; từ chối câu đổi lại biến này.
-  - `40003` là không rõ kết quả commit. `40001` là đã rollback; Raica không tự chạy lại.
+  - Lập phiên với `autocommit_before_ddl = off`; từ chối câu đổi lại biến này (đã làm ở phase 0).
+  - `40003` là không rõ kết quả commit (đã làm ở phase 0). `40001` là đã rollback; Raica không tự chạy lại.
   - `pg_stat_xact_user_tables` có thể rỗng, khiến Safe run báo 0 dòng (chưa kiểm). Đếm theo số dòng từng câu trả về, liệt kê cascade và trigger là chưa đếm.
   - Bảng không khai khoá chính có `rowid` ẩn mà catalog có thể báo là khoá (chưa kiểm). Coi như không có khoá chính, không cho sửa lưới.
   - Lệnh ngoài `RowWritesOnly` (`BACKUP`, `RESTORE`, `IMPORT INTO`, `CANCEL`, DDL) phải xác nhận, không có nút Rollback.
   - Hàm `crdb_internal.*` bị AI tools và lớp chỉ đọc từ chối.
-  - `probe` dùng `now() <> statement_timestamp()` để biết có transaction: kiểm lại trên CockroachDB.
+  - `probe` dùng `SHOW transaction_status` thay cho `now() <> statement_timestamp()` (đã làm ở phase 0).
 
 ### TiDB
 

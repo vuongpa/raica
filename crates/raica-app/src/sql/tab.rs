@@ -14,7 +14,7 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use raica_domain::{
-    CommitMode, ConnectionId, Engine, Error, Execution, Failure, Outcome, Refusal, Result,
+    CommitMode, ConnectionId, Dialect, Engine, Error, Execution, Failure, Outcome, Refusal, Result,
     SAFE_RUN_HOLD, ScriptFile, ScriptId, ScriptInfo, ServerMessages, Session, Sort, TableSummary,
     Totals, UndoId, Verdict, Work,
     sql::{
@@ -100,7 +100,10 @@ fn writes(segments: &[Segment], engine: Engine) -> usize {
                 .into_iter()
                 .map(|range| &segment.text[range])
         })
-        .filter(|statement| safety_of(statement, engine.dialect()) != Safety::Read)
+        .filter(|statement| {
+            let rollback = engine.capabilities().rollback();
+            safety_of(statement, engine.dialect(), rollback) != Safety::Read
+        })
         .count()
 }
 
@@ -124,8 +127,12 @@ async fn restore_settings(
             .background_executor()
             .spawn(async move { worker.execute(Some(&database), restore, 0).await })
             .await;
+        let reported = match engine.dialect() {
+            Dialect::Mysql => true,
+            Dialect::Postgres | Dialect::Sqlite => false,
+        };
         if let Err(error) = restored
-            && engine == Engine::Mysql
+            && reported
         {
             this.update(cx, |tab, cx| {
                 tab.notice = Some(Message::error(error));
@@ -537,6 +544,7 @@ impl SqlTab {
             match route(
                 segments.iter().map(|segment| segment.text.as_str()),
                 engine.dialect(),
+                engine.capabilities().rollback(),
             ) {
                 Route::Direct => How::Direct,
                 Route::SafeRun => How::SafeRun,
@@ -1326,7 +1334,7 @@ impl SqlTab {
                 RunScope::Script,
                 Placement::Script,
             ))
-            .child({
+            .children(self.engine(cx).capabilities().explain.then(|| {
                 let tab = cx.entity();
                 Button::new("explain")
                     .ghost()
@@ -1336,7 +1344,7 @@ impl SqlTab {
                     .on_click(move |_, window, cx| {
                         tab.update(cx, |tab, cx| tab.explain(window, cx))
                     })
-            })
+            }))
     }
 
     fn message(&self, tone: Option<Tone>, text: String, cx: &App) -> gpui::AnyElement {

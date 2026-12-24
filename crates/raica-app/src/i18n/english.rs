@@ -1,5 +1,5 @@
 use raica_domain::{
-    CertificateFault, Engine, Environment, Error, ImportFault, ImportNote, NoUndo, PasswordHome,
+    CertificateFault, Dialect, Environment, Error, ImportFault, ImportNote, NoUndo, PasswordHome,
     Refusal, RowEffect, Skip, SkipReason, SshFault, SslMode, Totals, Transport, Uncounted,
     UrlFault, sql::Hazard,
 };
@@ -580,6 +580,7 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
             }
             Lock::BitColumn(column) => self.refusal(&Refusal::BitColumn(column.clone())),
             Lock::BinaryValue => "Binary data cannot be edited".into(),
+            Lock::Engine => "Rows of this engine cannot be edited from the grid yet".into(),
             Lock::Busy => "Wait until saving or loading finishes".into(),
         }
     }
@@ -1362,12 +1363,12 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
         "This connection is read-only, so no statement can be cancelled and no session ended."
     }
 
-    fn sessions_others_hidden(&self, engine: Engine) -> &'static str {
-        match engine {
-            Engine::Mysql => {
+    fn sessions_others_hidden(&self, dialect: Dialect) -> &'static str {
+        match dialect {
+            Dialect::Mysql => {
                 "This account lacks the PROCESS privilege and sees only its own sessions."
             }
-            _ => {
+            Dialect::Postgres | Dialect::Sqlite => {
                 "This account is not a member of pg_read_all_stats, so the statements and states \
                  of other users are hidden."
             }

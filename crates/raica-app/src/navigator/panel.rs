@@ -6,7 +6,7 @@ use gpui::{
     Window, div,
 };
 use raica_domain::{
-    ConnectionId, Engine, SchemaObject, TableKind, TableRef,
+    ConnectionId, Feature, SchemaObject, TableKind, TableRef,
     sql::{TableChange, TemplateKind, table_change_template},
 };
 use raica_ui::{
@@ -194,7 +194,13 @@ impl NavigatorPanel {
                 database,
             }) => {
                 let (connection, database) = (*connection, database.clone());
-                if self.hub.read(cx).engine(connection) == Engine::Postgres {
+                if self
+                    .hub
+                    .read(cx)
+                    .engine(connection)
+                    .capabilities()
+                    .session_per_database()
+                {
                     self.connect(connection, &database, cx);
                 }
             }
@@ -478,7 +484,7 @@ fn context_menu(
         NodeRef::Connection(connection) => {
             let hub = owner.hub.read(cx);
             let open = hub.state(&hub.key(connection, "")) != LinkState::Closed;
-            let served = hub.engine(connection) != Engine::Sqlite;
+            let served = hub.engine(connection).capabilities().sessions;
             let menu = menu.submenu(strings.sql_editor(), editor);
             let menu = if served {
                 menu.item(
@@ -512,6 +518,10 @@ fn context_menu(
             let hub = owner.hub.read(cx);
             let writable = summary.kind == TableKind::Table
                 && !hub.is_read_only(&hub.key(node.connection(), &node.database()));
+            let imports = hub
+                .engine(node.connection())
+                .capabilities()
+                .allows(Feature::Import);
             let changes = [
                 (strings.rename_table(), IconName::Edit, TableChange::Rename),
                 (
@@ -542,7 +552,7 @@ fn context_menu(
                 .submenu(strings.sql_editor(), editor)
                 .submenu(strings.generate_sql(), templates)
                 .submenu(strings.export_data(), export);
-            let menu = if writable {
+            let menu = if writable && imports {
                 menu.item(entry(strings.csv_import(), Command::Import).icon(IconName::Upload))
             } else {
                 menu
@@ -565,7 +575,12 @@ fn context_menu(
             menu.item(refresh)
         }
         NodeRef::Database { connection, .. }
-            if owner.hub.read(cx).engine(connection) != Engine::Sqlite =>
+            if owner
+                .hub
+                .read(cx)
+                .engine(connection)
+                .capabilities()
+                .sessions =>
         {
             menu.submenu(strings.sql_editor(), editor)
                 .item(entry(strings.sessions_and_locks(), Command::Sessions).icon(IconName::Lock))

@@ -1,7 +1,7 @@
 use raica_domain::{
-    CertificateFault, CsvFault, Engine, Environment, Error, ImportFault, ImportNote, NoUndo,
-    PasswordHome, Refusal, RowEffect, Skip, SkipReason, SshFault, SslMode, Totals, Transport,
-    Uncounted, UrlFault, sql::Hazard,
+    CertificateFault, CsvFault, Dialect, Environment, Error, Feature, ImportFault, ImportNote,
+    NoUndo, PasswordHome, Refusal, RowEffect, Skip, SkipReason, SshFault, SslMode, Totals,
+    Transport, Uncounted, UrlFault, sql::Hazard,
 };
 
 use super::Strings;
@@ -113,6 +113,17 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
                 "Tab này chưa có database, chọn trên thanh công cụ hoặc chạy USE trước".into()
             }
             Refusal::UnsupportedEngine(engine) => format!("Chưa hỗ trợ {}", engine.label()),
+            Refusal::Unsupported(engine, feature) => {
+                let feature = match feature {
+                    Feature::Writes => "sửa dữ liệu",
+                    Feature::Editing => "sửa dòng",
+                    Feature::Undo => "hoàn tác",
+                    Feature::Import => "nhập file",
+                    Feature::Sessions => "xem danh sách phiên",
+                    Feature::AiTools => "công cụ AI",
+                };
+                format!("{} chưa hỗ trợ {feature}", engine.label())
+            }
             Refusal::Driver(detail) => format!("Lỗi nội bộ của driver: {detail}"),
             Refusal::ConnectTimeout(seconds) => {
                 format!("Hết thời gian chờ kết nối ({seconds} giây)")
@@ -257,6 +268,7 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
 
     fn no_undo(&self, reason: &NoUndo) -> String {
         match reason {
+            NoUndo::Unsupported => "engine này chưa hỗ trợ hoàn tác".into(),
             NoUndo::Import => "không hoàn tác được các dòng nhập từ file".into(),
             NoUndo::Script => "chỉ hoàn tác được khi chạy đúng một câu".into(),
             NoUndo::Statement => {
@@ -792,6 +804,7 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
                 "Cột {column} có kiểu BIT nên không sửa được từ lưới, hãy dùng câu lệnh SQL"
             ),
             Lock::BinaryValue => "Không sửa được dữ liệu nhị phân".into(),
+            Lock::Engine => "Engine này chưa sửa được dòng trên lưới".into(),
             Lock::Busy => "Chờ lưu hoặc tải xong rồi sửa".into(),
         }
     }
@@ -1552,12 +1565,12 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
         "Kết nối này chỉ đọc nên không huỷ được câu lệnh hay kết thúc phiên nào."
     }
 
-    fn sessions_others_hidden(&self, engine: Engine) -> &'static str {
-        match engine {
-            Engine::Mysql => {
+    fn sessions_others_hidden(&self, dialect: Dialect) -> &'static str {
+        match dialect {
+            Dialect::Mysql => {
                 "Tài khoản này không có quyền PROCESS nên chỉ thấy phiên của chính nó."
             }
-            _ => {
+            Dialect::Postgres | Dialect::Sqlite => {
                 "Tài khoản này không thuộc pg_read_all_stats nên câu lệnh và trạng thái của người \
                  dùng khác bị ẩn."
             }

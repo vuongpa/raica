@@ -117,7 +117,7 @@ impl ConnectionHub {
 
     pub fn key(&self, connection: ConnectionId, database: &str) -> SessionKey {
         let database = match self.profile(connection) {
-            Some(profile) if profile.engine == Engine::Postgres => {
+            Some(profile) if profile.engine.capabilities().session_per_database() => {
                 if database.is_empty() {
                     profile.database.clone()
                 } else {
@@ -258,7 +258,8 @@ impl ConnectionHub {
             cx.notify();
             return Task::ready(Err(error)).shared();
         };
-        if profile.engine == Engine::Postgres && profile.database != key.database {
+        if profile.engine.capabilities().session_per_database() && profile.database != key.database
+        {
             profile = profile.for_database(&key.database);
         }
         let store = self.services.profiles.clone();
@@ -453,9 +454,10 @@ impl ConnectionHub {
             let listed = cx
                 .background_executor()
                 .spawn(async move {
-                    let databases = match engine {
-                        Engine::Sqlite => Vec::new(),
-                        _ => lister.databases().await?,
+                    let databases = if engine.capabilities().has_databases() {
+                        lister.databases().await?
+                    } else {
+                        Vec::new()
                     };
                     Ok::<_, Error>((databases, lister.schemas().await?))
                 })

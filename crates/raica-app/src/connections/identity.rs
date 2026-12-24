@@ -28,7 +28,7 @@ pub fn reconnects(old: &ConnectionProfile, new: &ConnectionProfile) -> bool {
 }
 
 pub fn unverified_risk(engine: Engine, environment: Environment, host: &str, ssl: SslMode) -> bool {
-    engine != Engine::Sqlite
+    engine.capabilities().on_a_server()
         && matches!(environment, Environment::Staging | Environment::Prod)
         && !host.trim().starts_with('/')
         && !ssl.verifies()
@@ -49,7 +49,7 @@ pub fn opens_production_to_ai(saved: Option<&ConnectionProfile>, next: &Connecti
 }
 
 pub fn endpoint(profile: &ConnectionProfile) -> String {
-    if profile.engine == Engine::Sqlite {
+    if !profile.engine.capabilities().on_a_server() {
         return profile.database.clone();
     }
     let port = profile

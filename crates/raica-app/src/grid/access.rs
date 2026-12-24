@@ -1,4 +1,4 @@
-use raica_domain::{Column, ColumnKind, Engine};
+use raica_domain::{Column, ColumnKind, Dialect, Engine};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Lock {
@@ -6,6 +6,7 @@ pub enum Lock {
     QueryResult,
     ReadOnlyConnection,
     View,
+    Engine,
     NoPrimaryKey,
     BinaryKey,
     BinaryColumn(String),
@@ -67,15 +68,28 @@ impl EditAccess {
     pub fn read_only(&self) -> bool {
         matches!(
             self.insert,
-            Some(Lock::GridResult | Lock::QueryResult | Lock::ReadOnlyConnection | Lock::View)
+            Some(
+                Lock::GridResult
+                    | Lock::QueryResult
+                    | Lock::ReadOnlyConnection
+                    | Lock::View
+                    | Lock::Engine
+            )
         )
+    }
+}
+
+fn has_bit_text(dialect: Dialect) -> bool {
+    match dialect {
+        Dialect::Mysql => true,
+        Dialect::Postgres | Dialect::Sqlite => false,
     }
 }
 
 fn column_lock(engine: Engine, column: &Column) -> Option<Lock> {
     if column.kind == ColumnKind::Binary {
         Some(Lock::BinaryColumn(column.name.clone()))
-    } else if engine == Engine::Mysql && column.type_name == "bit" {
+    } else if has_bit_text(engine.dialect()) && column.type_name == "bit" {
         Some(Lock::BitColumn(column.name.clone()))
     } else {
         None

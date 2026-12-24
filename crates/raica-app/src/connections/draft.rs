@@ -1,6 +1,6 @@
 use raica_domain::{
-    ConnectionId, ConnectionProfile, ConnectionUrl, Engine, Environment, PasswordUpdate, SshFault,
-    SshTunnel, SslMode,
+    ConnectionId, ConnectionProfile, ConnectionUrl, Engine, Environment, Feature, PasswordUpdate,
+    SshFault, SshTunnel, SslMode,
 };
 
 pub const DEFAULT_HOST: &str = "localhost";
@@ -75,7 +75,7 @@ impl From<&ConnectionProfile> for ProfileDraft {
 
 impl ProfileDraft {
     fn ssh(&self, database_host: &str) -> Result<Option<SshTunnel>, DraftError> {
-        if self.engine == Engine::Sqlite || !self.tunnel {
+        if !self.engine.capabilities().on_a_server() || !self.tunnel {
             return Ok(None);
         }
         let tunnel = SshTunnel {
@@ -124,7 +124,7 @@ impl ProfileDraft {
     }
 
     pub fn build(&self) -> Result<ConnectionProfile, DraftError> {
-        let networked = self.engine != Engine::Sqlite;
+        let networked = self.engine.capabilities().on_a_server();
         let database = self.database.trim();
         let host = match self.host.trim() {
             "" => DEFAULT_HOST,
@@ -172,8 +172,9 @@ impl ProfileDraft {
             ask_password: networked && self.ask_password,
             environment,
             read_only: self.read_only,
-            show_all_databases: self.show_all_databases && self.engine == Engine::Postgres,
-            ai_access: self.ai_access,
+            show_all_databases: self.show_all_databases
+                && self.engine.capabilities().session_per_database(),
+            ai_access: self.ai_access && self.engine.capabilities().allows(Feature::AiTools),
         })
     }
 }

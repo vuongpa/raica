@@ -12,15 +12,17 @@ use mysql_async::{
     prelude::Queryable,
 };
 use raica_domain::{
-    ColumnValues, ConnectionProfile, Dialect, Driver, Engine, Error, ErrorAt, KEPT_MESSAGES,
-    NoUndo, Outcome, ReadLimits, Refusal, Result, ResultSet, Reversed, RowSink, SchemaObject,
-    ServerMessage, ServerMessages, ServerSession, ServerSessions, Session, SessionAction, Severity,
-    SslMode, TableRef, TableStructure, TableSummary, Transport, UndoColumn, UndoTable,
+    ColumnValues, ConnectionProfile, Dialect, Driver, Engine, Error, ErrorAt, Feature,
+    KEPT_MESSAGES, NoUndo, Outcome, ReadLimits, Refusal, Result, ResultSet, Reversed, RowSink,
+    SchemaObject, ServerMessage, ServerMessages, ServerSession, ServerSessions, Session,
+    SessionAction, Severity, SslMode, TableRef, TableStructure, TableSummary, Transport,
+    UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, quote_identifier, risk_of, statements, text_literal},
 };
 
 use crate::{
-    link::{Connector, Counted, Interrupter, Link, LinkTransaction, Opened, Ran},
+    lease::declared,
+    link::{Connector, Counted, Interrupter, Link, LinkTransaction, Opened, Ran, one_row_each},
     read_only::{self, Answer},
     session::ManagedSession,
     tls,
@@ -100,6 +102,11 @@ impl Driver for MysqlDriver {
         statement: &str,
         limits: ReadLimits,
     ) -> Result<ResultSet> {
+        declared(
+            self.engine(),
+            self.engine().capabilities(),
+            Feature::AiTools,
+        )?;
         let forward = Forward::of(&self.ssh, profile)?;
         read_only::query(connector(profile, password), forward, statement, limits).await
     }
@@ -926,5 +933,26 @@ impl Link for MysqlLink {
             .await
             .map(Option::flatten)
             .map_err(|error| self.failure(error))
+    }
+
+    async fn shield(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn unshield(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    async fn read_page(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
+        self.query(statement, max_rows).await
+    }
+
+    async fn rows_for(
+        &mut self,
+        table: &UndoTable,
+        reversed: Reversed,
+        conditions: &[String],
+    ) -> Result<Vec<Option<Vec<String>>>> {
+        one_row_each(self, table, reversed, conditions).await
     }
 }

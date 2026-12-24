@@ -66,7 +66,9 @@ impl WorkTab {
 
     pub fn place(&self, engine: Engine, cx: &App) -> String {
         match self {
-            WorkTab::Table(tab) if engine == Engine::Mysql => tab.read(cx).table.schema.clone(),
+            WorkTab::Table(tab) if engine.capabilities().database_is_schema() => {
+                tab.read(cx).table.schema.clone()
+            }
             _ => self.database(cx),
         }
     }

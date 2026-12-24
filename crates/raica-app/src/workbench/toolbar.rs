@@ -2,7 +2,7 @@ use gpui::{
     App, ClickEvent, Context, Entity, IntoElement, ParentElement as _, Pixels, Styled as _, Window,
     div,
 };
-use raica_domain::{CommitMode, ConnectionId, Engine, Language, ThemeChoice, TransactionState};
+use raica_domain::{CommitMode, ConnectionId, Feature, Language, ThemeChoice, TransactionState};
 use raica_ui::{
     Badge, Button, IconName, MenuItem, Select, Separator, TitleBar,
     theme::{Appearance, Surface, Theme, size},
@@ -48,7 +48,7 @@ impl Workbench {
         let key = key?;
         let hub = self.hub.read(cx);
         let engine = hub.engine(key.connection);
-        if engine == Engine::Sqlite {
+        if !engine.capabilities().has_databases() {
             return None;
         }
         let editing = matches!(self.tabs.get(self.active), Some(WorkTab::Sql(_)));
@@ -61,7 +61,7 @@ impl Workbench {
         let mut labels: Vec<String> = Vec::new();
         let mut choices: Vec<(String, Option<String>)> = Vec::new();
         let selected;
-        if engine == Engine::Postgres {
+        if engine.capabilities().session_per_database() {
             let current = hub.current_schema(key).unwrap_or_else(|| "public".into());
             let schemas = catalog.map(|c| c.schemas.clone()).unwrap_or_default();
             for schema in &schemas {
@@ -193,6 +193,8 @@ impl Workbench {
         };
         let read_only = session.map_or(fixed_read_only, |s| s.read_only);
         let has_connection = connection.is_some();
+        let writes =
+            connection.is_none_or(|id| hub.engine(id).capabilities().allows(Feature::Writes));
         let tone = environment.and_then(environment_tone);
 
         let connect = if connected || link == Some(LinkState::Connecting) {
@@ -220,7 +222,7 @@ impl Workbench {
             .width(narrow)
             .options([automatic_label, strings.manual_commit()])
             .selected(Some(usize::from(manual)))
-            .disabled(!connected)
+            .disabled(!connected || !writes)
             .on_select(move |index, window, cx| {
                 mode_shell.update(cx, |shell, cx| {
                     let mode = if index == 0 {
@@ -244,7 +246,7 @@ impl Workbench {
             } else {
                 strings.read_only_off()
             },
-            connected && !fixed_read_only,
+            connected && !fixed_read_only && writes,
             |shell, window, cx| shell.toggle_read_only(window, cx),
         )
         .selected(read_only);
