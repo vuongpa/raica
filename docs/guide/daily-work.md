@@ -4,7 +4,7 @@
 
 Open a connection to see its databases, schemas, tables, views, functions, sequences, triggers, and types. Type in **Filter objects** to narrow the tree. Press `Ctrl+Shift+D` to find a table or view by name.
 
-Right-click a table to open its data, start a script, generate `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or DDL, export it, or copy its name.
+Right-click a table to open its data, start a script, generate `SELECT`, `INSERT`, `UPDATE`, `DELETE`, or DDL, export it, import a CSV file into it, or copy its name.
 
 ## Look at a table
 
@@ -29,6 +29,21 @@ Click the link in a foreign key cell, or press `Alt+Space`, to open the referenc
 4. Press `Ctrl+S` to save, or `Ctrl+R` to discard.
 
 A save writes all changes or none. You cannot edit views and query results. In a table without a primary key you can only add rows.
+
+## Import a CSV file
+
+1. Right-click a table and choose **Import CSV**, or choose **Import** under its grid.
+2. Choose the file, its delimiter, whether the first line holds column names, and which text means `NULL`.
+3. Match each column of the file to a column of the table, or **Skip** it. Columns are matched by name, or by position when the file has no names.
+4. Check the first 20 rows, then choose **Import**.
+
+On a Production connection the rows are tried in a safe run first, and nothing is kept until you choose **Commit**. Imported rows cannot be undone from History.
+
+- All rows go in one transaction. If one row fails, none is kept, and Raica shows its line in the file with the server's message.
+- Only an unquoted value can become `NULL`, so `""` stays an empty text. A file that Raica exported reads back the same way.
+- The file must be UTF-8. There is no option to empty or recreate the table first.
+- A MySQL import uses strict mode, so a value that does not fit is an error. SQLite stores any text in any column unless the table is `STRICT`.
+- You cannot import into binary or MySQL `BIT` columns, views, or read-only connections.
 
 ## Copy and count
 

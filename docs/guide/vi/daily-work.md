@@ -4,7 +4,7 @@
 
 Mở một kết nối để thấy database, schema, bảng, view, hàm, sequence, trigger và kiểu dữ liệu. Gõ vào ô **Lọc đối tượng** để thu gọn cây. Bấm `Ctrl+Shift+D` để tìm bảng hoặc view theo tên.
 
-Bấm chuột phải vào bảng để mở dữ liệu, mở script, tạo sẵn câu `SELECT`, `INSERT`, `UPDATE`, `DELETE` hoặc DDL, xuất bảng, hoặc chép tên.
+Bấm chuột phải vào bảng để mở dữ liệu, mở script, tạo sẵn câu `SELECT`, `INSERT`, `UPDATE`, `DELETE` hoặc DDL, xuất bảng, nhập file CSV vào bảng, hoặc chép tên.
 
 ## Xem một bảng
 
@@ -29,6 +29,21 @@ Bấm vào biểu tượng liên kết trong ô khoá ngoại, hoặc bấm `Alt
 4. Bấm `Ctrl+S` để lưu, hoặc `Ctrl+R` để bỏ.
 
 Lưu là ghi tất cả hoặc không ghi gì. View và kết quả truy vấn không sửa được. Bảng không có khoá chính chỉ thêm dòng được.
+
+## Nhập file CSV
+
+1. Bấm chuột phải vào bảng, chọn **Nhập CSV**, hoặc bấm **Nhập** dưới lưới của bảng.
+2. Chọn file, dấu phân cách, dòng đầu có phải tên cột không, và chuỗi nào nghĩa là `NULL`.
+3. Ghép từng cột trong file với một cột của bảng, hoặc **Bỏ qua**. Mặc định ghép theo tên, file không có dòng tên thì ghép theo vị trí.
+4. Xem 20 dòng đầu rồi bấm **Nhập**.
+
+Trên kết nối Production, các dòng được chạy thử bằng Safe run trước, chỉ được ghi khi bạn bấm **Commit**. Dòng đã nhập không hoàn tác được từ Lịch sử.
+
+- Mọi dòng nằm trong một transaction. Một dòng lỗi thì không dòng nào được giữ, Raica báo số dòng trong file và thông báo của server.
+- Chỉ giá trị không nằm trong dấu nháy mới thành `NULL`, nên `""` vẫn là chuỗi rỗng. File do Raica xuất ra đọc lại đúng như vậy.
+- File phải là UTF-8. Không có tuỳ chọn xoá sạch hay tạo lại bảng.
+- Với MySQL, việc nhập chạy ở chế độ strict nên giá trị không vừa cột sẽ báo lỗi. SQLite chứa được chữ trong mọi cột, trừ bảng `STRICT`.
+- Không nhập được vào cột nhị phân hay cột `BIT` của MySQL, vào view, hay qua kết nối chỉ đọc.
 
 ## Chép và đếm
 

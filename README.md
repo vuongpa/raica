@@ -46,7 +46,7 @@ Select the image to watch an `UPDATE` being committed and undone. The data in th
 | Production safety | Safe run, undo from history, confirmation for `DROP`, `TRUNCATE`, and `DELETE` or `UPDATE` without `WHERE`, read-only connections |
 | Connecting | TLS with certificate checks, SSH tunnels through your `ssh`, passwords in the system keyring, connection URLs, import from DBeaver or `.pgpass` |
 | SQL editor | Completion with joins from foreign keys, `*` expansion, find and replace, query plans as a tree, saved scripts, history |
-| Data | Edit in the grid, filter, sort, find, follow foreign keys, export to CSV or JSON |
+| Data | Edit in the grid, filter, sort, find, follow foreign keys, import CSV, export to CSV or JSON |
 | Object tree | Tables, views, functions, sequences, triggers, types, find a table by name |
 | Interface | English or Vietnamese, light, dark, or system theme, keyboard shortcuts |
 

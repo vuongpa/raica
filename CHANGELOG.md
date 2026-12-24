@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Saves from the data grid through Safe run can be undone from History for 7 days: changed rows get their old values, deleted rows come back, and added rows are removed. Rows someone touched since are left alone.
+- Import a CSV file into a table from the tree or the table tab. All rows go in one transaction, a bad row is reported with its line, and on Production it goes through Safe run.
 
 ## 0.3.0
 

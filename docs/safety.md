@@ -69,6 +69,22 @@ A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, c
 | On Prod, exporting all rows asks before it runs the query again | by hand |
 | MySQL statements that would commit your pending work by themselves are refused | `mysql_statements_that_would_commit_pending_work_are_refused`, `refuses_to_commit_pending_work_as_a_side_effect` |
 
+## CSV import
+
+Imported rows cannot be undone, and the safe run says so before Commit.
+
+| Promise | Proof |
+|---|---|
+| On Prod an import goes through Safe run; Rollback keeps nothing and Commit writes every value as it is in the file | `production_and_read_only_connections_hold_an_import_back`, `a_file_arrives_exactly_on_every_engine` |
+| One bad row keeps nothing and is named by its line in the file | `one_bad_row_leaves_nothing_and_names_its_line`, `a_nul_character_stops_a_postgres_import_at_its_line` |
+| A read-only connection takes no import | `production_and_read_only_connections_hold_an_import_back` |
+| A cancelled import keeps nothing | `a_running_import_can_be_cancelled_and_leaves_nothing` |
+| With manual commit the import joins your transaction and Rollback removes it | `an_import_runs_on_its_own_or_joins_an_open_transaction` |
+| A file whose first line changed since the preview is refused | `a_file_that_changed_since_the_preview_is_refused` |
+| MySQL does not shorten or convert a value to make it fit | `mysql_does_not_bend_values_to_fit` |
+| A table without transactions is refused | `mysql_tables_without_transactions_take_no_import` |
+| An import never replaces a row, even in a SQLite table declared `ON CONFLICT REPLACE` | `sqlite_never_replaces_a_row_on_import` |
+
 ## Choosing the connection type
 
 | Promise | Proof |
