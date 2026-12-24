@@ -153,6 +153,9 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
             Refusal::SkippedInsert => {
                 "Bảng đã bỏ qua một dòng mới, do quy tắc trùng dữ liệu hoặc do trigger, đã hoàn tác toàn bộ".into()
             }
+            Refusal::UndecodedText(column) => format!(
+                "Cột {column} có chữ không giải mã được nên không ghi lại đúng được"
+            ),
             Refusal::UnsafeFilter => "Bộ lọc WHERE chỉ được là một điều kiện đọc dữ liệu".into(),
             Refusal::OpenTransaction => {
                 "Phiên này đang mở một transaction, hãy COMMIT hoặc ROLLBACK trước khi lưu".into()

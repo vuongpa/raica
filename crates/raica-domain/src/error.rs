@@ -89,6 +89,10 @@ pub enum Refusal {
         "The table skipped a new row, through a conflict rule or a trigger, everything was rolled back"
     )]
     SkippedInsert,
+    #[error(
+        "Column {0} holds text that could not be decoded and would not be written back as it is"
+    )]
+    UndecodedText(String),
     #[error("The WHERE filter must be a single read-only condition")]
     UnsafeFilter,
     #[error("COMMIT or ROLLBACK the open transaction first")]

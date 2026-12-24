@@ -251,6 +251,7 @@ fn expression(engine: Engine, form: Form, name: &str) -> String {
              WHEN 'real' THEN CASE WHEN {column} = 9e999 THEN '9e999' \
              WHEN {column} = -9e999 THEN '-9e999' ELSE printf('%!.17g', {column}) END \
              WHEN 'text' THEN CASE WHEN instr(CAST({column} AS BLOB), x'00') > 0 \
+             OR instr({column}, char(65533)) > 0 \
              THEN 'CAST(x''' || hex({column}) || ''' AS TEXT)' ELSE quote({column}) END \
              ELSE quote({column}) END"
         ),

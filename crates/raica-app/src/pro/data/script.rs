@@ -98,33 +98,76 @@ pub fn script(plan: &Plan, comparison: &Comparison, ticks: Ticks) -> Option<Stri
             _ => {}
         }
     }
-    let mut statements: Vec<String> = [deletes, updates, inserts].concat();
+    let statements: Vec<String> = [deletes, updates, inserts].concat();
     if statements.is_empty() {
         return Some(String::new());
     }
-    let timed = plan
-        .columns
-        .iter()
-        .zip(&written)
-        .any(|(column, written)| *written && column.form == Form::Timestamp);
-    if timed {
-        statements.insert(0, "SET @raica_time_zone = @@time_zone".to_string());
-        statements.insert(1, "SET time_zone = '+00:00'".to_string());
-        statements.push("SET time_zone = @raica_time_zone".to_string());
-    }
-    if inserted_zero {
-        statements.insert(0, "SET @raica_sql_mode = @@sql_mode".to_string());
-        statements.insert(
-            1,
-            "SET sql_mode = CONCAT(@@sql_mode, ',NO_AUTO_VALUE_ON_ZERO')".to_string(),
-        );
-        statements.push("SET sql_mode = @raica_sql_mode".to_string());
-    }
+    let timed = plan.columns.iter().enumerate().any(|(index, column)| {
+        column.form == Form::Timestamp && (written[index] || plan.key.contains(&index))
+    });
     Some(
-        statements
+        kept_as_meant(engine, statements, timed, inserted_zero)
             .iter()
             .map(|statement| format!("{statement};"))
             .collect::<Vec<_>>()
             .join("\n"),
     )
+}
+
+fn kept_as_meant(
+    engine: Engine,
+    mut statements: Vec<String>,
+    timed: bool,
+    inserted_zero: bool,
+) -> Vec<String> {
+    let beyond_ascii = !statements.iter().all(|statement| statement.is_ascii());
+    let escaped = statements.iter().any(|statement| statement.contains('\\'));
+    let mut around = |before: &[&str], after: &str| {
+        statements.splice(0..0, before.iter().map(|line| line.to_string()));
+        statements.push(after.to_string());
+    };
+    match engine {
+        Engine::Mysql => {
+            if timed {
+                around(
+                    &[
+                        "SET @raica_time_zone = @@time_zone",
+                        "SET time_zone = '+00:00'",
+                    ],
+                    "SET time_zone = @raica_time_zone",
+                );
+            }
+            if escaped || inserted_zero {
+                let wanted = match inserted_zero {
+                    true => {
+                        "SET sql_mode = CONCAT_WS(',', NULLIF(REPLACE(@@sql_mode, \
+                         'NO_BACKSLASH_ESCAPES', ''), ''), 'NO_AUTO_VALUE_ON_ZERO')"
+                    }
+                    false => "SET sql_mode = REPLACE(@@sql_mode, 'NO_BACKSLASH_ESCAPES', '')",
+                };
+                around(
+                    &["SET @raica_sql_mode = @@sql_mode", wanted],
+                    "SET sql_mode = @raica_sql_mode",
+                );
+            }
+            if beyond_ascii {
+                around(
+                    &[
+                        "SET @raica_client = @@character_set_client, \
+                         @raica_results = @@character_set_results, \
+                         @raica_collation = @@collation_connection",
+                        "SET NAMES utf8mb4",
+                    ],
+                    "SET character_set_client = @raica_client, \
+                     character_set_results = @raica_results, \
+                     collation_connection = @raica_collation",
+                );
+            }
+        }
+        Engine::Postgres if beyond_ascii => {
+            statements.insert(0, "SET client_encoding = 'UTF8'".to_string());
+        }
+        Engine::Postgres | Engine::Sqlite => {}
+    }
+    statements
 }

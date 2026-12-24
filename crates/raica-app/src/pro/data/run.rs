@@ -7,7 +7,7 @@ use std::{
     thread,
 };
 
-use raica_domain::{Cell, Column, Error, Result, RowSink, Session};
+use raica_domain::{Cell, Column, Engine, Error, Refusal, Result, RowSink, Session};
 use tokio::task::block_in_place;
 
 use super::{Comparison, Plan, Problem, Values, merge::merge};
@@ -29,6 +29,8 @@ enum Message {
 struct Feed {
     sender: SyncSender<Message>,
     run: Run,
+    engine: Engine,
+    columns: Vec<String>,
 }
 
 impl RowSink for Feed {
@@ -38,8 +40,15 @@ impl RowSink for Feed {
         }
         let values = cells
             .into_iter()
-            .map(|cell| match cell {
+            .zip(&self.columns)
+            .map(|(cell, column)| match cell {
                 Cell::Null => Ok(None),
+                Cell::Text(value)
+                    if self.engine == Engine::Sqlite
+                        && value.contains(char::REPLACEMENT_CHARACTER) =>
+                {
+                    Err(Error::Refused(Refusal::UndecodedText(column.clone())))
+                }
                 Cell::Text(value) => Ok(Some(value.to_string())),
                 Cell::Binary(_) => Err(Error::Query(
                     "A column came back as binary and cannot be compared".to_string(),
@@ -78,10 +87,16 @@ impl Iterator for Rows {
     }
 }
 
-fn feed(session: &dyn Session, query: &str, sender: SyncSender<Message>, run: Run) {
+fn feed(session: &dyn Session, plan: &Plan, query: &str, sender: SyncSender<Message>, run: Run) {
     let sink = Feed {
         sender: sender.clone(),
         run,
+        engine: plan.engine,
+        columns: plan
+            .columns
+            .iter()
+            .map(|column| column.name.clone())
+            .collect(),
     };
     let last = match futures::executor::block_on(session.stream(None, query, Box::new(sink))) {
         Ok(()) => Message::Done,
@@ -100,9 +115,25 @@ pub fn compare(
     let (target_sender, target_receiver) = sync_channel(BUFFERED_ROWS);
     thread::scope(|scope| {
         let side = run.clone();
-        scope.spawn(move || feed(source.as_ref(), &plan.source_query, source_sender, side));
+        scope.spawn(move || {
+            feed(
+                source.as_ref(),
+                plan,
+                &plan.source_query,
+                source_sender,
+                side,
+            )
+        });
         let side = run.clone();
-        scope.spawn(move || feed(target.as_ref(), &plan.target_query, target_sender, side));
+        scope.spawn(move || {
+            feed(
+                target.as_ref(),
+                plan,
+                &plan.target_query,
+                target_sender,
+                side,
+            )
+        });
         let rows = |receiver| Rows {
             receiver,
             over: false,

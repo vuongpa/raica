@@ -40,7 +40,7 @@ A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, c
 | After a grid save, rows someone else changed, deleted or recreated are listed and left alone | `grid_undo_leaves_rows_someone_else_touched` |
 | A grid save that cannot be undone says why before Commit, and can still be committed | `grid_saves_that_cannot_be_undone_say_why`, `mysql_grid_undo_is_refused_when_the_new_key_cannot_be_known` |
 | `NULL`, decimals, timestamps with time zones, binary, JSON, unicode and quotes come back exactly | `postgres_undo_puts_every_value_back`, `mysql_undo_puts_every_value_back`, `sqlite_undo_puts_every_value_back` |
-| Session settings at the time of the undo do not change what is written | `postgres_undo_is_not_moved_by_session_settings`, `mysql_undo_is_not_moved_by_session_settings` |
+| Session settings at the time of the undo do not change what is written | `postgres_undo_is_not_moved_by_session_settings`, `mysql_undo_is_not_moved_by_session_settings`, `postgres_undo_puts_text_back_whatever_character_set_the_session_uses`, `mysql_undo_puts_text_back_whatever_character_set_the_session_uses` |
 | Columns the statement did not change are not written, and an automatic update time keeps its old value | `undo_leaves_columns_the_statement_did_not_change`, `mysql_undo_keeps_an_automatic_update_time`, `sqlite_undo_gives_a_deleted_row_its_rowid_back` |
 | Rows changed by someone else are listed and not overwritten, even when only the case of a letter differs | `a_row_someone_else_changed_is_listed_and_not_overwritten`, `a_change_of_case_counts_as_someone_elses_change` |
 | Rows the statement left as they were are not part of the undo | `rows_the_statement_left_as_they_were_are_not_part_of_the_undo` |
@@ -65,6 +65,8 @@ A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, c
 | A stopped data compare shows no result | `a_stopped_data_compare_reports_no_result` |
 | More than 10,000 differences give counts and no script | `more_than_ten_thousand_changes_get_a_count_and_no_script` |
 | Slow queries enables nothing on the server | `postgres_slow_queries_say_what_is_missing_and_enable_nothing` |
+| A data script changes the rows it names, whatever the time zone, character set or quoting rules of the session that runs it | `postgres_data_script_changes_the_rows_it_names_whatever_the_session_settings`, `mysql_data_script_changes_the_rows_it_names_whatever_the_session_settings` |
+| A SQLite compare stops at text that could not be written back as it is | `sqlite_data_compare_refuses_text_it_could_not_write_back` |
 | These screens connect read-only and open scripts in the editor without running them | by hand |
 
 ## Any connection
@@ -80,6 +82,7 @@ A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, c
 | A grid edit changes the row the grid showed, whatever date format the session uses | `a_grid_save_changes_the_row_it_showed_whatever_the_session_formats` |
 | A grid save or deletion changes the row that was shown, or nothing | `postgres_a_grid_save_changes_the_shown_row_or_nothing`, `mysql_a_grid_save_changes_the_shown_row_or_nothing`, `sqlite_a_grid_save_changes_the_shown_row_or_nothing` |
 | A key that cannot name one row, or a session setting that would read it differently, stops the save | `mysql_a_timestamp_key_in_a_repeated_hour_is_refused`, `mysql_a_save_is_refused_when_the_session_reads_keys_differently`, `postgres_a_save_is_refused_when_the_session_reads_keys_differently` |
+| A new grid row is added as typed, or not at all | `postgres_a_new_row_is_added_as_typed_or_not_at_all_after_client_encoding_changes` |
 | Exported dates and floating point numbers load back unchanged | `postgres_exported_values_load_back_unchanged`, `mysql_exported_floats_load_back_unchanged`, `sqlite_exported_reals_load_back_unchanged` |
 | Losing a connection with uncommitted work is reported, not silently retried | `a_lost_connection_with_pending_work_is_reported` |
 | A connection that went silent, as after sleep or a network drop, is replaced, and uncommitted work on it is reported as lost (PostgreSQL, MySQL) | the four `*_after_the_network_goes_silent` and `*_when_the_network_goes_silent` tests |
@@ -95,6 +98,7 @@ Imported rows cannot be undone, and the safe run says so before Commit.
 | Promise | Proof |
 |---|---|
 | On Prod an import goes through Safe run; Rollback keeps nothing and Commit writes every value as it is in the file | `production_and_read_only_connections_hold_an_import_back`, `a_file_arrives_exactly_on_every_engine` |
+| An import writes what the file holds or nothing, whatever character set the session uses | `an_import_writes_what_the_file_holds_or_nothing_whatever_character_set_the_session_uses` |
 | One bad row keeps nothing and is named by its line in the file | `one_bad_row_leaves_nothing_and_names_its_line`, `a_nul_character_stops_a_postgres_import_at_its_line` |
 | A read-only connection takes no import | `production_and_read_only_connections_hold_an_import_back` |
 | A cancelled import keeps nothing, also when it is stopped during its last rows or while it waits for a lock | `a_running_import_can_be_cancelled_and_leaves_nothing`, `stop_is_obeyed_while_the_last_rows_are_going_in`, `stop_frees_an_import_that_waits_for_a_lock` |
@@ -186,6 +190,7 @@ These apply to `raica mcp`. The guide is [Let AI tools read your database](guide
 | The text is checked before it reaches the server: one statement, a query, classified as a read, no row lock, no function known to act outside a transaction | `a_second_statement_is_refused_wherever_it_hides`, `only_query_statements_open_the_door`, `the_classifier_refuses_every_way_to_write_from_a_query`, `row_locks_are_refused`, `functions_that_outlive_a_rollback_are_refused_however_they_are_written` |
 | Without that check, the server or SQLite still refuses a plain write and a second statement | `postgres_read_only_queries_cannot_write_even_without_the_classifier`, `mysql_read_only_queries_cannot_write_even_without_the_classifier`, `sqlite_read_only_queries_cannot_write_or_reach_other_files`, `postgres_read_only_queries_take_one_statement_only`, `mysql_read_only_queries_take_one_statement_only` |
 | Rows, size of an answer, size of a value, and running time are limited | `rows_bytes_and_cells_are_capped`, `a_slow_statement_is_stopped_at_the_time_limit` |
+| A MySQL `FLOAT` is returned in full | `mysql_read_only_queries_show_floats_in_full` |
 | No rows are returned when History cannot be written | `nothing_is_returned_when_history_cannot_be_written` |
 | Opening a Production connection to AI tools is asked again when its server changes | `opening_production_to_ai_tools_is_asked_once_per_server` |
 | A duplicate is not open to AI tools, nor is a connection you mark Production in the review of Local connections | `a_duplicate_keeps_the_settings_and_the_password_under_its_own_id`, `marking_a_connection_production_in_the_review_closes_it_to_ai_tools` |

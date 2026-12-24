@@ -6,7 +6,8 @@ use std::{
 
 use futures::executor::block_on;
 use raica_domain::{
-    ConnectionId, ConnectionProfile, Engine, Outcome, Session, TableRef, sql::script_statements,
+    ConnectionId, ConnectionProfile, Engine, Error, Outcome, Refusal, Session, TableRef,
+    sql::script_statements,
 };
 use raica_drivers::registry;
 
@@ -897,4 +898,161 @@ fn mysql_slow_queries_list_statements_or_name_the_missing_grant() {
         report(&limited),
         Report::Blocked(Blocked::NoAccess(_))
     ));
+}
+
+#[test]
+fn mysql_data_script_changes_the_rows_it_names_whatever_the_session_settings() {
+    let writer = mysql();
+    let (s, t) = ("raica_pro_k_src", "raica_pro_k_tgt");
+    let mut statements = vec!["SET time_zone = '+00:00'".to_string()];
+    for database in [s, t] {
+        statements.push(format!(
+            "CREATE TABLE {database}.moment (at timestamp PRIMARY KEY, note text)"
+        ));
+        statements.push(format!(
+            "CREATE TABLE {database}.word (id varchar(40) PRIMARY KEY, note text) \
+             CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"
+        ));
+    }
+    statements.extend([
+        format!(
+            "INSERT INTO {s}.moment VALUES ('2026-01-01 00:00:00', 'same'), \
+             ('2026-01-01 07:00:00', 'new'), ('2026-02-01 00:00:00', 'kept'), \
+             ('2026-03-01 07:00:00', 'added')"
+        ),
+        format!(
+            "INSERT INTO {t}.moment VALUES ('2026-01-01 00:00:00', 'same'), \
+             ('2026-01-01 07:00:00', 'old'), ('2026-02-01 00:00:00', 'kept'), \
+             ('2026-02-01 07:00:00', 'extra')"
+        ),
+        format!(
+            "INSERT INTO {s}.word VALUES ('é', 'ü'), ('Ã©', 'same'), ('a\\\\b', 'new'), \
+             ('a\\\\\\\\b', 'same')"
+        ),
+        format!(
+            "INSERT INTO {t}.word VALUES ('é', 'old'), ('Ã©', 'same'), ('a\\\\b', 'old'), \
+             ('a\\\\\\\\b', 'same')"
+        ),
+    ]);
+    let _scratch = mysql_databases(&writer, s, t, &statements);
+    for setting in [
+        "SET time_zone = '+07:00'",
+        "SET NAMES latin1",
+        "SET sql_mode = 'NO_BACKSLASH_ESCAPES'",
+    ] {
+        run(&writer, setting);
+    }
+    let source = reader(mysql());
+    let target = reader(mysql());
+    for (name, expected) in [("moment", (1, 1, 1)), ("word", (0, 2, 0))] {
+        same_after_script(
+            &source,
+            &table(s, name),
+            &target,
+            &table(t, name),
+            &writer,
+            expected,
+        );
+    }
+    let Outcome::Rows(rows) = run(
+        &writer,
+        "SELECT CONCAT_WS(' ', @@time_zone, @@character_set_client, @@sql_mode)",
+    ) else {
+        panic!("no rows");
+    };
+    assert_eq!(
+        rows.rows[0][0].as_text(),
+        Some("+07:00 latin1 NO_BACKSLASH_ESCAPES")
+    );
+}
+
+#[test]
+fn postgres_data_script_changes_the_rows_it_names_whatever_the_session_settings() {
+    let writer = postgres();
+    let (s, t) = ("raica_pro_k_src", "raica_pro_k_tgt");
+    let columns = "(id text PRIMARY KEY, at timestamptz, span interval, note text)";
+    let _scratch = postgres_schemas(
+        &writer,
+        s,
+        t,
+        &[
+            format!("CREATE TABLE {s}.word {columns}"),
+            format!("CREATE TABLE {t}.word {columns}"),
+            format!(
+                "INSERT INTO {s}.word VALUES ('é', '2026-01-02 03:00:00+00', \
+                 '-1 day -02:00:00', 'ü'), ('Ã©', NULL, NULL, 'same'), (E'a\\\\b', NULL, NULL, 'new')"
+            ),
+            format!(
+                "INSERT INTO {t}.word VALUES ('é', NULL, NULL, 'old'), \
+                 ('Ã©', NULL, NULL, 'same'), (E'a\\\\b', NULL, NULL, 'old')"
+            ),
+        ],
+    );
+    for setting in [
+        "SET client_encoding = 'latin1'",
+        "SET standard_conforming_strings = off",
+        "SET datestyle = 'German'",
+        "SET intervalstyle = 'sql_standard'",
+        "SET timezone = 'Asia/Kolkata'",
+    ] {
+        run(&writer, setting);
+    }
+    let source = reader(postgres());
+    let target = reader(postgres());
+    same_after_script(
+        &source,
+        &table(s, "word"),
+        &target,
+        &table(t, "word"),
+        &writer,
+        (0, 2, 0),
+    );
+}
+
+#[test]
+fn sqlite_data_compare_refuses_text_it_could_not_write_back() {
+    let (source_file, target_file) = (File::new(), File::new());
+    let source_writer = source_file.open();
+    let writer = target_file.open();
+    for (session, note) in [(&source_writer, "new"), (&writer, "old")] {
+        run(
+            session,
+            "CREATE TABLE real (id text PRIMARY KEY, note text)",
+        );
+        run(
+            session,
+            &format!("INSERT INTO real VALUES (char(65533), '{note}'), ('é', 'same')"),
+        );
+        run(
+            session,
+            "CREATE TABLE broken (id text PRIMARY KEY, note text)",
+        );
+        run(
+            session,
+            &format!(
+                "INSERT INTO broken VALUES (cast(x'ff' AS text), '{note}'), (char(65533), 'same')"
+            ),
+        );
+    }
+    let source = reader(source_file.open());
+    let target = reader(target_file.open());
+    let real = table("main", "real");
+    same_after_script(&source, &real, &target, &real, &writer, (0, 1, 0));
+    let broken = table("main", "broken");
+    let plan = block_on(data::prepare(
+        source.as_ref(),
+        &broken,
+        target.as_ref(),
+        &broken,
+    ))
+    .expect("facts")
+    .expect("plan");
+    let outcome = data::compare(&source, &target, &plan, &Run::default());
+    assert!(
+        matches!(
+            &outcome,
+            Err(Problem::Server(Error::Refused(Refusal::UndecodedText(column)))) if column == "id"
+        ),
+        "{outcome:?}"
+    );
 }
