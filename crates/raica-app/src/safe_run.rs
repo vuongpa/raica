@@ -197,6 +197,19 @@ fn reversal(pending: &Pending, cx: &App) -> Option<AnyElement> {
     Some(block.into_any_element())
 }
 
+fn waiting_lines(
+    _engine: Engine,
+    blocked: &[String],
+    strings: &dyn Strings,
+) -> Option<(Vec<String>, Tone)> {
+    (!blocked.is_empty()).then(|| {
+        let lines = std::iter::once(strings.sessions_waiting(blocked.len() as u64))
+            .chain(blocked.iter().take(BLOCKED_SHOWN).cloned())
+            .collect();
+        (lines, Tone::Danger)
+    })
+}
+
 fn body(pending: &Pending, cx: &App) -> impl IntoElement + use<> {
     let strings = tr(cx);
     let theme = Theme::of(cx);
@@ -219,12 +232,7 @@ fn body(pending: &Pending, cx: &App) -> impl IntoElement + use<> {
         .iter()
         .map(|uncounted| strings.uncounted(uncounted))
         .collect();
-    let blocked = pending.run.waiting();
-    let waiting = (!blocked.is_empty()).then(|| {
-        std::iter::once(strings.sessions_waiting(blocked.len() as u64))
-            .chain(blocked.iter().take(BLOCKED_SHOWN).cloned())
-            .collect()
-    });
+    let waiting = waiting_lines(pending.engine, &pending.run.waiting(), strings);
     let left = report.hold.saturating_sub(pending.opened.elapsed());
     let statements = match &report.undo {
         Reversibility::Restores { statements, .. } => statements,
@@ -246,7 +254,7 @@ fn body(pending: &Pending, cx: &App) -> impl IntoElement + use<> {
         .children((!uncounted.is_empty()).then(|| lines(uncounted, Some(Tone::Warning))))
         .children((!said.is_empty()).then(|| server_messages(&said, cx)))
         .children(reversal(pending, cx))
-        .children(waiting.map(|waiting| lines(waiting, Some(Tone::Danger))))
+        .children(waiting.map(|(waiting, tone)| lines(waiting, Some(tone))))
         .child(lines(
             vec![strings.rolls_back_in(seconds)],
             Some(Tone::Warning),
@@ -388,4 +396,31 @@ pub fn announce(verdict: Verdict, window: &mut Window, cx: &mut App) -> Message 
     };
     window.toast(Toast::new(tone, outcome_text(verdict, tr(cx))), cx);
     Message::new(move |strings| outcome_text(verdict, strings).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use raica_domain::Language;
+
+    use super::*;
+    use crate::i18n::strings;
+
+    #[test]
+    fn a_safe_run_says_when_waiting_sessions_cannot_be_listed() {
+        let english = strings(Language::English);
+        for (engine, name) in [(Engine::Cockroach, "CockroachDB"), (Engine::Tidb, "TiDB")] {
+            let (lines, tone) = waiting_lines(engine, &[], english).unwrap();
+            assert_eq!(tone, Tone::Warning);
+            assert!(lines[0].starts_with(name), "{lines:?}");
+            assert!(lines[0].contains("cannot list"), "{lines:?}");
+        }
+        for engine in [
+            Engine::Postgres,
+            Engine::Mysql,
+            Engine::Mariadb,
+            Engine::Sqlite,
+        ] {
+            assert!(waiting_lines(engine, &[], english).is_none(), "{engine:?}");
+        }
+    }
 }
