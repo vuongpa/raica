@@ -1,6 +1,6 @@
 # So sánh và phân tích (Pro)
 
-Ba tính năng là **Pro**: so sánh schema, so sánh dữ liệu và thống kê query chậm từ server. Chúng miễn phí trong giai đoạn beta. Các bản sau sẽ cần tài khoản trả phí để dùng. Giá và thời điểm chưa chốt, và sẽ được ghi trong ghi chú phát hành trước khi có thay đổi. Phần còn lại vẫn miễn phí, gồm cả Safe run, hoàn tác, kết nối chỉ đọc và hộp xác nhận trước câu lệnh phá huỷ.
+Ba tính năng là **Pro**: so sánh schema, so sánh dữ liệu và thống kê query chậm từ server. So sánh dùng được với PostgreSQL, MySQL, MariaDB và SQLite, còn query chậm với PostgreSQL và MySQL. Chúng miễn phí trong giai đoạn beta. Các bản sau sẽ cần tài khoản trả phí để dùng. Giá và thời điểm chưa chốt, và sẽ được ghi trong ghi chú phát hành trước khi có thay đổi. Phần còn lại vẫn miễn phí, gồm cả Safe run, hoàn tác, kết nối chỉ đọc và hộp xác nhận trước câu lệnh phá huỷ.
 
 Mở chúng từ nút **Phân tích** trên thanh công cụ. Mỗi tính năng mở ở một tab riêng, dùng kết nối chỉ đọc riêng, nên kết nối không lưu mật khẩu sẽ hỏi lại. Các tab này không được mở lại sau khi khởi động lại.
 

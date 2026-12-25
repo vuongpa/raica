@@ -18,7 +18,7 @@ Views and read-only connections have no such items.
 
 ## Sessions and locks
 
-On PostgreSQL and MySQL, right-click a connection or a database and choose **Sessions and locks**. The tab lists each session with its user, database, client, state, time, and current statement. **Blocked by** and **Blocks** show who is waiting for whom. The list changes only when you press **Refresh** or `F5`.
+On PostgreSQL, MySQL, and MariaDB, right-click a connection or a database and choose **Sessions and locks**. The tab lists each session with its user, database, client, state, time, and current statement. **Blocked by** and **Blocks** show who is waiting for whom. The list changes only when you press **Refresh** or `F5`.
 
 Select a session, then choose **Cancel statement** to stop what it is running, or **Terminate session** to disconnect it and roll back its open transaction. Raica asks first and names the session and the connection.
 

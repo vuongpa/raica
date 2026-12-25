@@ -1,6 +1,6 @@
 # Cho công cụ AI đọc database
 
-Công cụ AI như Claude hay Cursor có thể xem danh sách bảng và chạy câu đọc qua Raica. Công cụ tự khởi động `raica mcp`, chương trình này nói giao thức Model Context Protocol (MCP) qua standard input và output. Nó không mở cửa sổ và không mở cổng mạng nào.
+Công cụ AI như Claude hay Cursor có thể xem danh sách bảng và chạy câu đọc qua Raica. Công cụ tự khởi động `raica mcp`, chương trình này nói giao thức Model Context Protocol (MCP) qua standard input và output. Nó không mở cửa sổ và không mở cổng mạng nào. Công cụ AI dùng được với mọi loại database trừ TiDB.
 
 **Những gì công cụ đọc được sẽ gửi tới dịch vụ AI phía sau nó.** Chỉ bật cho dữ liệu bạn được phép gửi tới đó.
 

@@ -1,7 +1,7 @@
 <section class="intro">
 <div class="pitch">
 <h1>Chương trình database chạy native trên Linux và macOS, khiến bạn khó lỡ tay phá production.</h1>
-<p>Dùng cho PostgreSQL, MySQL, MariaDB và SQLite. Với kết nối đánh dấu là production, câu lệnh ghi chạy trong một transaction trước. Bạn thấy mỗi bảng bị đụng bao nhiêu dòng, ai đang phải chờ mình, rồi mới chọn <b>Commit</b> hay <b>Rollback</b>.</p>
+<p>Dùng cho PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB và SQLite. Với kết nối đánh dấu là production, câu lệnh ghi chạy trong một transaction trước. Bạn thấy mỗi bảng bị đụng bao nhiêu dòng, ai đang phải chờ mình, rồi mới chọn <b>Commit</b> hay <b>Rollback</b>.</p>
 <p>Viết bằng Rust. Không gửi dữ liệu sử dụng. Phần miễn phí là mã nguồn mở theo Apache 2.0 và không cần tài khoản. <a href="@docs/guide/vi/pro.md">So sánh schema, so sánh dữ liệu và thống kê query chậm là Pro</a>: miễn phí trong giai đoạn beta, cho xem mã nguồn theo Elastic License 2.0, không phải mã nguồn mở.</p>
 </div>
 <div class="panel downloads">
@@ -64,7 +64,7 @@
 <div class="table">
 <table>
 <tbody>
-<tr><th>URL</th><td><code>postgres://</code>, <code>mysql://</code>, <code>mariadb://</code>, <code>sqlite:</code></td></tr>
+<tr><th>URL</th><td><code>postgres://</code>, <code>cockroach://</code>, <code>mysql://</code>, <code>mariadb://</code>, <code>tidb://</code>, <code>sqlite:</code></td></tr>
 <tr><th>Nhập</th><td>DBeaver, <code>.pgpass</code></td></tr>
 <tr><th>Tunnel</th><td>Lệnh <code>ssh</code> của bạn, dùng <code>~/.ssh/config</code> và jump host</td></tr>
 <tr><th>TLS</th><td>Từ <code>disable</code> tới <code>verify-full</code>, thanh trạng thái cho biết thực tế ra sao</td></tr>
@@ -85,7 +85,7 @@
 <tr><th>Dữ liệu</th><td>Sửa ngay trên bảng, lọc, sắp xếp, tìm, đi theo khoá ngoại, nhập CSV, xuất CSV hoặc JSON</td></tr>
 <tr><th>So sánh và phân tích (Pro)</th><td>So sánh schema, so sánh dữ liệu, query chậm từ server. Miễn phí trong giai đoạn beta, <a href="@docs/guide/vi/pro.md">các bản sau sẽ cần tài khoản trả phí</a></td></tr>
 <tr><th>Cây đối tượng</th><td>Bảng, view, hàm, sequence, trigger, kiểu dữ liệu, tìm bảng theo tên, viết sẵn câu đổi tên, truncate hoặc xoá bảng</td></tr>
-<tr><th>Phiên và khoá</th><td>Với PostgreSQL và MySQL: xem ai đang chặn ai, huỷ câu đang chạy, kết thúc phiên</td></tr>
+<tr><th>Phiên và khoá</th><td>Với PostgreSQL, MySQL và MariaDB: xem ai đang chặn ai, huỷ câu đang chạy, kết thúc phiên</td></tr>
 <tr><th>Công cụ AI</th><td><code>raica mcp</code> cho Claude, Cursor và công cụ tương tự <a href="@docs/guide/vi/ai-tools.md">đọc database</a>, tắt cho tới khi bạn bật ở từng kết nối</td></tr>
 <tr><th>Giao diện</th><td>Tiếng Anh hoặc tiếng Việt, sáng, tối hoặc theo hệ thống, chỉnh được phông và cỡ chữ, <a href="@docs/guide/vi/shortcuts.md">phím tắt</a></td></tr>
 </tbody>
@@ -109,6 +109,7 @@
 
 <ul>
 <li>Safe run không phải hệ thống phân quyền. Muốn chắc chắn không ghi được thì dùng tài khoản database không có quyền ghi.</li>
+<li>CockroachDB và TiDB chưa có hoàn tác, danh sách phiên, kế hoạch thực thi, so sánh và query chậm. TiDB còn không có công cụ AI và không tự chặn ghi được. <a href="@docs/guide/vi/connect.md#cockroachdb-khác-gì">Khác nhau ở đâu</a></li>
 <li>Hoàn tác chỉ áp dụng cho một câu <code>UPDATE</code> hoặc <code>DELETE</code> đơn giản, hoặc một lần lưu trên bảng, ở một bảng.</li>
 <li>Chỉ có bản cho Linux x86_64 và Mac chip Apple Silicon. Không có bản Windows.</li>
 <li>Bản macOS chưa từng chạy trên máy Mac.</li>

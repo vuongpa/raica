@@ -1,6 +1,6 @@
 # Compare and analyze (Pro)
 
-Three features are **Pro**: schema compare, data compare, and slow queries from the server. They are free during the beta. Later versions will need a paid account for them. The price and the date are not decided, and they will be written in the release notes before anything changes. Everything else stays free, including Safe run, undo, read-only connections, and the confirmation before destructive statements.
+Three features are **Pro**: schema compare, data compare, and slow queries from the server. Compare works with PostgreSQL, MySQL, MariaDB, and SQLite, and slow queries with PostgreSQL and MySQL. They are free during the beta. Later versions will need a paid account for them. The price and the date are not decided, and they will be written in the release notes before anything changes. Everything else stays free, including Safe run, undo, read-only connections, and the confirmation before destructive statements.
 
 Open them from **Analyze** in the toolbar. Each one opens in its own tab, on its own read-only connections, so a connection without a saved password asks for it again. These tabs do not come back after a restart.
 

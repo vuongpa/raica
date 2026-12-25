@@ -1,7 +1,7 @@
 <section class="intro">
 <div class="pitch">
 <h1>A native database client for Linux and macOS that makes it hard to wreck production.</h1>
-<p>For PostgreSQL, MySQL, MariaDB, and SQLite. On a connection you mark as production, a write runs in a transaction first. You see the rows it touched in each table and who is waiting on you, then you choose <b>Commit</b> or <b>Rollback</b>.</p>
+<p>For PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, and SQLite. On a connection you mark as production, a write runs in a transaction first. You see the rows it touched in each table and who is waiting on you, then you choose <b>Commit</b> or <b>Rollback</b>.</p>
 <p>Written in Rust. No telemetry. The free part is open source under Apache 2.0 and needs no account. <a href="@docs/guide/pro.md">Schema compare, data compare, and slow queries are Pro</a>: free during the beta, source-available under Elastic License 2.0, not open source.</p>
 </div>
 <div class="panel downloads">
@@ -64,7 +64,7 @@
 <div class="table">
 <table>
 <tbody>
-<tr><th>URL</th><td><code>postgres://</code>, <code>mysql://</code>, <code>mariadb://</code>, <code>sqlite:</code></td></tr>
+<tr><th>URL</th><td><code>postgres://</code>, <code>cockroach://</code>, <code>mysql://</code>, <code>mariadb://</code>, <code>tidb://</code>, <code>sqlite:</code></td></tr>
 <tr><th>Import</th><td>DBeaver, <code>.pgpass</code></td></tr>
 <tr><th>Tunnel</th><td>Your own <code>ssh</code>, with <code>~/.ssh/config</code> and jump hosts</td></tr>
 <tr><th>TLS</th><td><code>disable</code> to <code>verify-full</code>, and the status bar says what you got</td></tr>
@@ -85,7 +85,7 @@
 <tr><th>Data</th><td>Edit in the grid, filter, sort, find, follow foreign keys, import CSV, export to CSV or JSON</td></tr>
 <tr><th>Compare and analyze (Pro)</th><td>Schema compare, data compare, slow queries from the server. Free during the beta, <a href="@docs/guide/pro.md">later versions will need a paid account</a></td></tr>
 <tr><th>Object tree</th><td>Tables, views, functions, sequences, triggers, types, find a table by name, write a rename, truncate or drop statement</td></tr>
-<tr><th>Sessions and locks</th><td>On PostgreSQL and MySQL, see who blocks whom, cancel a statement, terminate a session</td></tr>
+<tr><th>Sessions and locks</th><td>On PostgreSQL, MySQL, and MariaDB, see who blocks whom, cancel a statement, terminate a session</td></tr>
 <tr><th>AI tools</th><td><code>raica mcp</code> lets tools such as Claude and Cursor <a href="@docs/guide/ai-tools.md">read a database</a>, off until you turn it on for a connection</td></tr>
 <tr><th>Interface</th><td>English or Vietnamese, light, dark, or system theme, adjustable fonts and sizes, <a href="@docs/guide/shortcuts.md">keyboard shortcuts</a></td></tr>
 </tbody>
@@ -109,6 +109,7 @@
 
 <ul>
 <li>Safe run is not a permission system. To rule out writes, use a database account that cannot write.</li>
+<li>CockroachDB and TiDB have no undo, session list, explain plans, compare, or slow queries. TiDB also has no AI tools and cannot enforce read-only. <a href="@docs/guide/connect.md#what-cockroachdb-does-differently">What differs</a></li>
 <li>Undo covers one plain <code>UPDATE</code> or <code>DELETE</code>, or one data grid save, on one table.</li>
 <li>Linux on x86_64 and Macs with Apple Silicon only. There is no Windows version.</li>
 <li>The macOS build has never been run on a Mac.</li>

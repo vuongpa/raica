@@ -82,7 +82,7 @@ Recommends: libegl1, mesa-vulkan-drivers, openssh-client, xdg-utils
 Maintainer: vuongpa <50232832+vuongpa@users.noreply.github.com>
 Homepage: https://github.com/vuongpa/raica
 Description: Database client that makes it hard to wreck production
- Native desktop client for PostgreSQL, MySQL, MariaDB and SQLite.
+ Native desktop client for PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB and SQLite.
 CONTROL
   dpkg-deb --root-owner-group --build "$stage" "$out/$name" >/dev/null
   checksum "$name"

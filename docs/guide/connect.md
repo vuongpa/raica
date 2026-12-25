@@ -38,6 +38,7 @@ A connection saved as **MySQL** that reaches a MariaDB server keeps working, and
 - `CREATE OR REPLACE` of a table, database, schema, or sequence asks first, like `DROP`.
 - Sequences are listed apart from tables.
 - A system-versioned table has no undo.
+- A table with a `uuid` or `inet6` column has no undo. `JSON` columns show as text, which is how MariaDB stores them.
 - **Sessions** names who waits for a row lock. Who waits for a change of a table is not shown while `performance_schema` is off, and the tab says so.
 
 ## What CockroachDB does differently
@@ -49,7 +50,7 @@ A connection saved as **PostgreSQL** that reaches CockroachDB is now refused. Ed
 - Raica keeps `autocommit_before_ddl` and `force_savepoint_restart` off, so a schema change or a released savepoint does not commit your pending changes. `SHOW COMMIT TIMESTAMP` and `RELEASE SAVEPOINT cockroach_restart` commit, and Raica then shows nothing left to roll back.
 - Safe run offers Rollback for `INSERT`, `UPSERT`, `UPDATE`, `DELETE`, and reads. Every other statement runs only after you confirm it.
 - Row counts come from the answer of each statement. A statement with `RETURNING`, or with a write inside a query, is listed as not counted. Cascades and triggers are listed, not counted. Writes made by a function you call are not shown.
-- A table without a primary key of its own has only a hidden `rowid`. Its rows cannot be edited.
+- A table without a primary key of its own has only a hidden `rowid`. Its rows cannot be edited. Neither can the rows of a table whose primary key has a `NOT VISIBLE` column.
 - A `crdb_internal` function is treated as a write.
 - **Stop** ends a `SELECT` because Raica reads the whole result instead of using a cursor. A very large result takes as long as the server needs to send it.
 
@@ -59,7 +60,7 @@ Choose **TiDB** to browse, run, use Safe run, edit rows, import CSV, and cancel 
 
 A connection saved as **MySQL** or **MariaDB** that reaches TiDB is now refused. Edit it and choose **TiDB**.
 
-- **TiDB cannot enforce read-only.** On a read-only connection Raica accepts only one statement at a time that it reads as a plain query, with no row lock and no function that acts outside a transaction. Use an account without write permission when nothing may be written.
+- **TiDB cannot enforce read-only.** On a read-only connection Raica accepts only one statement at a time that it reads as a plain query, with no row lock and no function that acts outside a transaction. `USE` is accepted too. `SET`, also of a user variable, is refused. Use an account without write permission when nothing may be written.
 - Safe run offers Rollback for `INSERT`, `UPDATE`, `DELETE`, `REPLACE`, and reads. `BATCH … DELETE`, `UPDATE`, and `INSERT` run as many transactions of their own, so they ask first and cannot be rolled back.
 - Raica uses pessimistic transactions.
 - Cascades are listed, not counted.

@@ -18,7 +18,7 @@ View và kết nối chỉ đọc không có các mục này.
 
 ## Phiên và khoá
 
-Với PostgreSQL và MySQL, bấm chuột phải vào kết nối hoặc database rồi chọn **Phiên và khoá**. Tab liệt kê từng phiên kèm người dùng, database, máy gọi, trạng thái, thời gian và câu lệnh hiện tại. Cột **Bị chặn bởi** và **Đang chặn** cho biết ai đang chờ ai. Danh sách chỉ đổi khi bạn bấm **Làm mới** hoặc `F5`.
+Với PostgreSQL, MySQL và MariaDB, bấm chuột phải vào kết nối hoặc database rồi chọn **Phiên và khoá**. Tab liệt kê từng phiên kèm người dùng, database, máy gọi, trạng thái, thời gian và câu lệnh hiện tại. Cột **Bị chặn bởi** và **Đang chặn** cho biết ai đang chờ ai. Danh sách chỉ đổi khi bạn bấm **Làm mới** hoặc `F5`.
 
 Chọn một phiên, rồi chọn **Dừng câu lệnh** để dừng câu đang chạy, hoặc **Kết thúc phiên** để ngắt kết nối và rollback transaction đang mở của nó. Raica hỏi trước và nêu rõ phiên nào, kết nối nào.
 

@@ -33,7 +33,7 @@ TEXT = {
         "license": "Apache 2.0 license",
         "license_pro": "Pro: Elastic License 2.0",
         "affiliation": "Not affiliated with DBeaver",
-        "description": "A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.",
+        "description": "A native database client for PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB and SQLite on Linux and macOS that makes it hard to wreck production.",
     },
     "vi": {
         "home": "Trang chủ",
@@ -48,7 +48,7 @@ TEXT = {
         "license": "Giấy phép Apache 2.0",
         "license_pro": "Pro: Elastic License 2.0",
         "affiliation": "Không liên quan tới DBeaver",
-        "description": "Chương trình database native cho PostgreSQL, MySQL, MariaDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.",
+        "description": "Chương trình database native cho PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.",
     },
 }
 

@@ -17,7 +17,7 @@ These apply to a connection marked **Prod**, in its default mode, Safe run.
 | Rollback and the timeout leave no change; Commit applies exactly what ran; a script with a failing statement leaves nothing | the three `*_tries_writes_before_committing_them` tests |
 | Edits made in the data grid go through Safe run too | the three `*_tries_writes_before_committing_them` tests |
 | Cascaded and trigger writes are counted per table (PostgreSQL, SQLite) or listed as not counted (MySQL) | `cascaded_rows_are_counted_or_listed_on_every_engine`, `trigger_writes_are_counted_or_listed_on_every_engine` |
-| Sessions blocked by your open transaction are listed (PostgreSQL, MySQL) | `blocked_sessions_are_listed_while_a_safe_run_waits` |
+| Sessions blocked by your open transaction are listed (PostgreSQL, MySQL, MariaDB) | `blocked_sessions_are_listed_while_a_safe_run_waits`, `mariadb_names_who_blocks_whom` |
 | A safe run gives up after 5 seconds on a lock held by someone else | `a_lock_held_by_someone_else_gives_up_after_five_seconds` |
 | Server-side time limits apply while a safe run is open and are put back afterwards | `postgres_limits_apply_only_inside_the_safe_run`, `mysql_limits_are_restored_after_the_safe_run` |
 | A script that rolls back its own transaction is refused before anything runs | `postgres_a_rollback_inside_a_script_cannot_commit_the_rest`, `a_script_takes_one_route` |

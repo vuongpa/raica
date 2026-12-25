@@ -37,6 +37,7 @@ Kết nối đã lưu là **MySQL** mà trỏ vào server MariaDB vẫn chạy b
 - `CREATE OR REPLACE` bảng, database, schema hay sequence phải xác nhận, giống `DROP`.
 - Sequence được liệt kê riêng, không lẫn với bảng.
 - Bảng có system versioning thì không hoàn tác được.
+- Bảng có cột `uuid` hoặc `inet6` thì không hoàn tác được. Cột `JSON` hiện như văn bản, đúng cách MariaDB lưu nó.
 - **Phiên** cho biết ai đang chờ khoá dòng. Khi `performance_schema` tắt thì không biết ai đang chờ đổi cấu trúc bảng, và tab nói rõ điều đó.
 
 ## CockroachDB khác gì
@@ -47,7 +48,7 @@ Kết nối đã lưu là **PostgreSQL** mà trỏ vào CockroachDB nay bị t�
 
 - Safe run chỉ cho Rollback với `INSERT`, `UPSERT`, `UPDATE`, `DELETE` và câu đọc. Câu lệnh khác chỉ chạy sau khi bạn xác nhận.
 - Số dòng lấy từ kết quả trả về của từng câu lệnh. Câu có `RETURNING` hoặc có câu ghi nằm trong truy vấn được ghi là không đếm được. Cascade và trigger được liệt kê chứ không đếm. Phần ghi do hàm bạn gọi thực hiện thì không hiện ra.
-- Bảng không tự khai primary key chỉ có cột ẩn `rowid`, nên không sửa được dòng trên bảng.
+- Bảng không tự khai primary key chỉ có cột ẩn `rowid`, nên không sửa được dòng trên bảng. Bảng có primary key chứa cột `NOT VISIBLE` cũng vậy.
 - Hàm `crdb_internal` được coi là câu ghi.
 - **Dừng** ngắt được `SELECT` vì Raica đọc thẳng kết quả chứ không dùng cursor. Kết quả rất lớn thì phải chờ server gửi hết.
 
@@ -57,7 +58,7 @@ Chọn **TiDB** thì xem cây, chạy câu lệnh, Safe run, sửa dòng, nhập
 
 Kết nối đã lưu là **MySQL** hoặc **MariaDB** mà trỏ vào TiDB nay bị từ chối. Sửa kết nối và chọn **TiDB**.
 
-- **TiDB không tự chặn ghi được.** Trên kết nối chỉ đọc, Raica chỉ nhận từng câu một mà nó đọc ra là câu truy vấn thường, không khoá dòng, không gọi hàm tác động ra ngoài transaction. Khi không được phép ghi gì, hãy dùng tài khoản không có quyền ghi.
+- **TiDB không tự chặn ghi được.** Trên kết nối chỉ đọc, Raica chỉ nhận từng câu một mà nó đọc ra là câu truy vấn thường, không khoá dòng, không gọi hàm tác động ra ngoài transaction. `USE` cũng được nhận. `SET`, kể cả đặt biến người dùng, bị từ chối. Khi không được phép ghi gì, hãy dùng tài khoản không có quyền ghi.
 - Safe run cho Rollback với `INSERT`, `UPDATE`, `DELETE`, `REPLACE` và câu đọc. `BATCH … DELETE`, `UPDATE`, `INSERT` chạy thành nhiều transaction riêng, nên phải xác nhận và không rollback được.
 - Raica dùng transaction bi quan (pessimistic).
 - Cascade được liệt kê chứ không đếm.

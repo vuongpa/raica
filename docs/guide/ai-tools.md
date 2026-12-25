@@ -1,6 +1,6 @@
 # Let AI tools read your database
 
-An AI tool such as Claude or Cursor can list your tables and run reading queries through Raica. The tool starts `raica mcp`, which speaks the Model Context Protocol (MCP) over standard input and output. It opens no window and no network port.
+An AI tool such as Claude or Cursor can list your tables and run reading queries through Raica. The tool starts `raica mcp`, which speaks the Model Context Protocol (MCP) over standard input and output. It opens no window and no network port. AI tools work with every database type except TiDB.
 
 **What the tool reads is sent to the AI service behind it.** Turn this on only for data you are allowed to send there.
 

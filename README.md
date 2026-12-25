@@ -49,7 +49,7 @@ Select the image to watch an `UPDATE` being committed and undone. The data in th
 | Data | Edit in the grid, filter, sort, find, follow foreign keys, import CSV, export to CSV or JSON |
 | Compare and analyze (Pro) | Schema compare and data compare that open a script for you to run, slow queries from the server |
 | Object tree | Tables, views, functions, sequences, triggers, types, find a table by name, write a rename, truncate or drop statement |
-| Sessions and locks | On PostgreSQL and MySQL, see who blocks whom, cancel a statement, terminate a session |
+| Sessions and locks | On PostgreSQL, MySQL, and MariaDB, see who blocks whom, cancel a statement, terminate a session |
 | AI tools | `raica mcp` lets tools such as Claude and Cursor [read a database](docs/guide/ai-tools.md), off until you turn it on for a connection |
 | Interface | English or Vietnamese, light, dark, or system theme, adjustable fonts and sizes, keyboard shortcuts |
 
