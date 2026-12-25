@@ -25,6 +25,7 @@ pub struct Select {
     placeholder: SharedString,
     icon: Option<IconName>,
     width: Option<Pixels>,
+    shrink_to: Option<Pixels>,
     fill: bool,
     disabled: bool,
     on_select: Option<Pick>,
@@ -40,6 +41,7 @@ impl Select {
             placeholder: SharedString::default(),
             icon: None,
             width: None,
+            shrink_to: None,
             fill: false,
             disabled: false,
             on_select: None,
@@ -73,6 +75,11 @@ impl Select {
 
     pub fn width(mut self, width: Pixels) -> Self {
         self.width = Some(width);
+        self
+    }
+
+    pub fn shrink_to(mut self, min: Pixels) -> Self {
+        self.shrink_to = Some(min);
         self
     }
 
@@ -125,6 +132,7 @@ impl RenderOnce for Select {
                 None => this.min_w(size::select_wide(cx)),
             })
             .when(self.fill, |this| this.flex_1())
+            .when_some(self.shrink_to, |this, min| this.flex_shrink_1().min_w(min))
             .bg(surface.field)
             .border_1()
             .border_color(if disabled {

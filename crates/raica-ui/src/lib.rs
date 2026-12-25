@@ -12,6 +12,7 @@ mod context_menu;
 mod dialog;
 mod editor_style;
 mod find_bar;
+mod fit;
 mod focus;
 mod fonts;
 mod form;
@@ -63,6 +64,7 @@ pub use completion::{Completion, CompletionSource, Completions};
 pub use context_menu::ContextMenuExt;
 pub use dialog::Dialog;
 pub use find_bar::FindBar;
+pub use fit::Fit;
 pub use fonts::{code_families, interface_families};
 pub use form::Form;
 pub use gpui_base::{

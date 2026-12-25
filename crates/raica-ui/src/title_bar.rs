@@ -59,6 +59,16 @@ fn group(children: Vec<AnyElement>) -> Div {
         .children(children)
 }
 
+#[cfg(target_os = "macos")]
+fn place_traffic_lights(window: &mut Window, cx: &mut App) {
+    let wanted = size::traffic_lights(cx);
+    let placed = window.use_keyed_state("traffic-lights", cx, |_, _| None);
+    if *placed.read(cx) != Some(wanted) {
+        window.set_traffic_light_position(wanted);
+        placed.update(cx, |placed, _| *placed = Some(wanted));
+    }
+}
+
 fn window_controls(window: &Window, cx: &App) -> impl IntoElement {
     let labels = Labels::of(cx);
     let (zoom_icon, zoom_label) = if window.is_maximized() {
@@ -91,6 +101,8 @@ fn window_controls(window: &Window, cx: &App) -> impl IntoElement {
 
 impl RenderOnce for TitleBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        #[cfg(target_os = "macos")]
+        place_traffic_lights(window, cx);
         let theme = Theme::of(cx);
         let bar = theme.surface(Surface::Toolbar);
         let background = self.tone.map_or(bar.background, |tone| {
@@ -113,10 +125,12 @@ impl RenderOnce for TitleBar {
             .flex_none()
             .items_center()
             .gap(size::BAR_GAP)
-            .min_h(size::toolbar(cx))
+            .h(size::title_bar(cx))
             .w_full()
             .px(size::FIELD_PADDING)
-            .when(mac, |this| this.pl(size::TRAFFIC_LIGHTS))
+            .when(mac && !window.is_fullscreen(), |this| {
+                this.pl(size::TRAFFIC_LIGHTS)
+            })
             .bg(background)
             .border_b_1()
             .border_color(border)
@@ -140,7 +154,7 @@ impl RenderOnce for TitleBar {
                     window.zoom_window();
                 }
             })
-            .child(group(self.children).flex_wrap().min_w_0())
+            .child(group(self.children).min_w_0())
             .child(div().flex_1().min_w_0())
             .child(group(self.end).flex_none())
             .when(controls, |this| this.child(window_controls(window, cx)))

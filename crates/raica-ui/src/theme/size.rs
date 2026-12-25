@@ -1,4 +1,4 @@
-use gpui::{App, Pixels, px};
+use gpui::{App, Pixels, Point, point, px};
 use raica_domain::{Density, LineSpacing, Settings};
 
 use super::Theme;
@@ -31,11 +31,14 @@ pub const COLUMN_MIN_WIDTH: Pixels = px(40.);
 pub const COLUMN_HANDLE: Pixels = px(7.);
 pub const RESIZE_EDGE: Pixels = px(5.);
 pub const RESIZE_CORNER: Pixels = px(12.);
-pub const TRAFFIC_LIGHTS: Pixels = px(78.);
+pub const TRAFFIC_LIGHTS: Pixels = px(80.);
 pub const SHEET_PRIORITY: usize = 500;
 pub const TOAST_PRIORITY: usize = usize::MAX / 8;
 pub const SNAP_MARGIN: Pixels = px(4.);
-pub const TRAFFIC_LIGHT_INSET: Pixels = px(9.);
+pub const TRAFFIC_LIGHT_X: Pixels = px(12.);
+pub const TRAFFIC_LIGHT_Y: Pixels = px(10.);
+const TRAFFIC_LIGHT_HEIGHT: f32 = 16.;
+const TITLE_BAR_PADDING: f32 = 7.;
 
 const BASE: f32 = 12.;
 const COMFORTABLE: f32 = 4.;
@@ -122,6 +125,15 @@ pub fn segment(cx: &App) -> Pixels {
 
 pub fn toolbar(cx: &App) -> Pixels {
     tall(cx, 32.)
+}
+
+pub fn title_bar(cx: &App) -> Pixels {
+    control(cx) + px(TITLE_BAR_PADDING * 2.) + BORDER
+}
+
+pub fn traffic_lights(cx: &App) -> Point<Pixels> {
+    let inside = f32::from(title_bar(cx) - BORDER);
+    point(TRAFFIC_LIGHT_X, px((inside - TRAFFIC_LIGHT_HEIGHT) / 2.))
 }
 
 pub fn sub_bar(cx: &App) -> Pixels {
@@ -258,6 +270,18 @@ pub fn select_connection(cx: &App) -> Pixels {
 
 pub fn select_connection_narrow(cx: &App) -> Pixels {
     wide(cx, 180.)
+}
+
+pub fn select_min(cx: &App) -> Pixels {
+    wide(cx, 56.)
+}
+
+pub fn select_mode_min(cx: &App) -> Pixels {
+    wide(cx, 76.)
+}
+
+pub fn tight_window(cx: &App) -> Pixels {
+    wide(cx, 760.)
 }
 
 pub fn cramped_window(cx: &App) -> Pixels {

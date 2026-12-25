@@ -147,7 +147,7 @@ Press `Ctrl+,` or choose the gear button. Every change shows at once and is kept
 - **Data grid**: interface or code font, text size from 10 to 18 (12 by default), row density, stripes, grid lines, the text shown for NULL, and how many rows each load brings. NULL text cannot be empty.
 - **Window**: the status bar, and whether the last tabs open again. The status bar still shows while a transaction is open or a connection is being made.
 
-In a narrow window the toolbar leaves out the language and theme buttons. Both are in Settings.
+In a narrow window the toolbar leaves out the language and theme buttons. Both are in Settings. With large text in a small window it also leaves out the clock button; press `Ctrl+H` outside the SQL editor to open History.
 
 **Restore defaults** resets the section you are looking at, and **Restore all** resets every section. Neither changes the language.
 

@@ -147,7 +147,7 @@ Bấm `Ctrl+,` hoặc nút bánh răng. Đổi là thấy ngay, và được lư
 - **Lưới dữ liệu**: phông chữ giao diện hoặc code, cỡ chữ từ 10 đến 18 (mặc định 12), mật độ dòng, kẻ sọc, đường kẻ, chữ hiện cho NULL, và số dòng mỗi lần nạp. Chữ hiện cho NULL không được để trống.
 - **Cửa sổ**: thanh trạng thái, và có mở lại tab lần trước không. Khi còn giao dịch đang mở hoặc đang kết nối thì thanh trạng thái vẫn hiện.
 
-Khi cửa sổ hẹp, thanh công cụ bỏ hai nút ngôn ngữ và chủ đề. Cả hai có trong Thiết lập.
+Khi cửa sổ hẹp, thanh công cụ bỏ hai nút ngôn ngữ và chủ đề. Cả hai có trong Thiết lập. Khi chữ lớn mà cửa sổ nhỏ, thanh công cụ bỏ thêm nút đồng hồ; bấm `Ctrl+H` ở ngoài ô soạn SQL để mở Lịch sử.
 
 **Khôi phục mặc định** đặt lại mục đang xem, **Khôi phục tất cả** đặt lại mọi mục. Cả hai không đổi ngôn ngữ.
 

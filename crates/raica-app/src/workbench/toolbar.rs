@@ -1,10 +1,9 @@
 use gpui::{
-    App, ClickEvent, Context, Entity, IntoElement, ParentElement as _, Pixels, Styled as _, Window,
-    div,
+    App, ClickEvent, Context, Entity, ParentElement as _, Pixels, Styled as _, Window, div,
 };
 use raica_domain::{CommitMode, ConnectionId, Feature, Language, ThemeChoice, TransactionState};
 use raica_ui::{
-    Badge, Button, IconName, MenuItem, Select, Separator, TitleBar,
+    Badge, Button, Fit, IconName, MenuItem, Select, Separator, TitleBar,
     theme::{Appearance, Surface, Theme, size},
 };
 
@@ -39,12 +38,7 @@ fn tool(
 }
 
 impl Workbench {
-    fn schema_picker(
-        &self,
-        key: Option<&SessionKey>,
-        width: Pixels,
-        cx: &mut Context<Self>,
-    ) -> Option<Select> {
+    fn schema_picker(&self, key: Option<&SessionKey>, cx: &mut Context<Self>) -> Option<Select> {
         let key = key?;
         let hub = self.hub.read(cx);
         let engine = hub.engine(key.connection);
@@ -97,8 +91,7 @@ impl Workbench {
         Some(
             Select::new("schema-select")
                 .surface(Surface::Toolbar)
-                .icon(IconName::Database)
-                .width(width)
+                .width(size::select_wide(cx))
                 .options(labels)
                 .selected(selected)
                 .placeholder(tr(cx).schema_placeholder())
@@ -114,12 +107,7 @@ impl Workbench {
         )
     }
 
-    fn connection_picker(
-        &self,
-        current: Option<ConnectionId>,
-        width: Pixels,
-        cx: &mut Context<Self>,
-    ) -> Select {
+    fn connection_picker(&self, current: Option<ConnectionId>, cx: &mut Context<Self>) -> Select {
         let hub = self.hub.read(cx);
         let ids: Vec<ConnectionId> = hub.profiles().iter().map(|profile| profile.id).collect();
         let names: Vec<String> = hub
@@ -145,8 +133,7 @@ impl Workbench {
         let shell = cx.entity();
         Select::new("connection-select")
             .surface(Surface::Toolbar)
-            .icon(IconName::Database)
-            .width(width)
+            .width(size::select_connection(cx))
             .options(names)
             .selected(selected)
             .placeholder(tr(cx).no_connection_selected())
@@ -164,23 +151,40 @@ impl Workbench {
         key: Option<SessionKey>,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let compact = window.viewport_size().width < size::compact_window(cx);
-        let cramped = window.viewport_size().width < size::cramped_window(cx);
-        let narrow = if compact {
-            size::select_narrow(cx)
-        } else {
-            size::select_wide(cx)
+    ) -> Fit {
+        let width = window.viewport_size().width;
+        let (labelled, give) = self.bar(key.as_ref(), true, width, cx);
+        let (icons, _) = self.bar(key.as_ref(), false, width, cx);
+        Fit::new(labelled, icons, size::title_bar(cx), give)
+    }
+
+    fn bar(
+        &self,
+        key: Option<&SessionKey>,
+        labelled: bool,
+        width: Pixels,
+        cx: &mut Context<Self>,
+    ) -> (TitleBar, Pixels) {
+        let cramped = width < size::cramped_window(cx);
+        let tight = width < size::tight_window(cx);
+        let floor = |readable: Pixels, smallest: Pixels| if labelled { readable } else { smallest };
+        let marked = |select: Select| {
+            if tight {
+                select
+            } else {
+                select.icon(IconName::Database)
+            }
         };
+        let separator = || (!tight).then(|| Separator::new().surface(Surface::Toolbar));
         let strings = tr(cx);
         let shell = cx.entity();
         let hub = self.hub.read(cx);
-        let connection = key.as_ref().map(|key| key.connection);
+        let connection = key.map(|key| key.connection);
         let profile = connection.and_then(|id| hub.profile(id));
         let environment = profile.map(|profile| profile.environment);
         let fixed_read_only = profile.is_some_and(|profile| profile.read_only);
-        let link = key.as_ref().map(|key| hub.state(key));
-        let session = key.as_ref().and_then(|key| hub.session_state(key));
+        let link = key.map(|key| hub.state(key));
+        let session = key.and_then(|key| hub.session_state(key));
         let connected = link == Some(LinkState::Open);
         let pending = session.is_some_and(|s| s.transaction != TransactionState::Idle);
         let importing = session.is_some_and(|s| s.importing > 0);
@@ -219,7 +223,8 @@ impl Workbench {
         let mode_shell = shell.clone();
         let mode = Select::new("commit-mode")
             .surface(Surface::Toolbar)
-            .width(narrow)
+            .width(size::select_wide(cx))
+            .shrink_to(floor(size::select_narrow(cx), size::select_mode_min(cx)))
             .options([automatic_label, strings.manual_commit()])
             .selected(Some(usize::from(manual)))
             .disabled(!connected || !writes)
@@ -270,151 +275,163 @@ impl Workbench {
                 |shell, window, cx| open_import_dialog(shell.hub.clone(), window, cx),
             ))
             .child(connect)
-            .child(Separator::new().surface(Surface::Toolbar))
-            .child(self.connection_picker(
-                connection,
-                if compact {
-                    size::select_connection_narrow(cx)
-                } else {
-                    size::select_connection(cx)
-                },
-                cx,
-            ));
-        let schema_width = if compact {
-            size::select_schema_narrow(cx)
-        } else {
-            narrow
-        };
-        if let Some(picker) = self.schema_picker(key.as_ref(), schema_width, cx) {
-            bar = bar.child(picker);
+            .children(separator())
+            .child(
+                marked(self.connection_picker(connection, cx)).shrink_to(floor(
+                    size::select_connection_narrow(cx),
+                    size::select_min(cx),
+                )),
+            );
+        let mut give = size::select_connection(cx) - size::select_connection_narrow(cx)
+            + size::select_wide(cx)
+            - size::select_narrow(cx);
+        if let Some(picker) = self.schema_picker(key, cx) {
+            give += size::select_wide(cx) - size::select_schema_narrow(cx);
+            bar = bar.child(
+                marked(picker)
+                    .shrink_to(floor(size::select_schema_narrow(cx), size::select_min(cx))),
+            );
         }
         let language = self.language;
         let language_shell = shell.clone();
         let theme = self.theme;
         let theme_shell = shell.clone();
-        let labelled = |button: Button, label: &'static str| {
-            if compact { button } else { button.label(label) }
+        let named = |button: Button, label: &'static str| {
+            if labelled {
+                button.label(label)
+            } else {
+                button
+            }
         };
-        bar.child(labelled(
-            tool(
-                &shell,
-                "sql-editor",
-                IconName::Terminal,
-                strings.new_sql_hint(),
-                has_connection,
-                |shell, window, cx| shell.recent_script(None, window, cx),
-            ),
-            "SQL",
-        ))
-        .child(labelled(
-            pro::menu_button(shell.clone()).tooltip(pro::tr(cx).tools()),
-            pro::tr(cx).tools_label(),
-        ))
-        .child(Separator::new().surface(Surface::Toolbar))
-        .child(mode)
-        .child(labelled(
-            tool(
-                &shell,
-                "commit",
-                IconName::Commit,
-                strings.commit_hint(),
-                connected && pending && !importing,
-                |shell, window, cx| shell.transaction(TransactionOp::Commit, window, cx),
-            ),
-            "Commit",
-        ))
-        .child(labelled(
-            tool(
-                &shell,
-                "rollback",
-                IconName::Rollback,
-                strings.rollback_hint(),
-                connected && pending,
-                |shell, window, cx| shell.transaction(TransactionOp::Rollback, window, cx),
-            ),
-            "Rollback",
-        ))
-        .child(lock)
-        .end(
-            div()
-                .flex()
-                .items_center()
-                .gap(size::BAR_GAP)
-                .children(environment.map(|environment| {
-                    let badge = Badge::new(environment.label().to_uppercase());
-                    match environment_tone(environment) {
-                        Some(tone) => badge.tone(tone).solid(),
-                        None => badge.outline(),
-                    }
-                }))
-                .child(tool(
+        let bar = bar
+            .child(named(
+                tool(
                     &shell,
-                    "history",
-                    IconName::History,
-                    strings.statement_history(),
-                    true,
-                    |shell, window, cx| shell.open_history(window, cx),
-                ))
-                .children((!cramped).then(|| {
-                    Button::new("language")
-                        .surface(Surface::Toolbar)
-                        .icon(IconName::Language)
-                        .tooltip(strings.language())
-                        .menu(move |menu, _, _: &mut App| {
-                            [Language::English, Language::Vietnamese].into_iter().fold(
-                                menu,
-                                |menu, choice| {
-                                    let shell = language_shell.clone();
-                                    menu.item(
-                                        MenuItem::new(i18n::strings(choice).language_name())
-                                            .checked(choice == language)
-                                            .on_select(move |_, cx| {
-                                                shell.update(cx, |shell, cx| {
-                                                    shell.set_language(choice, cx)
-                                                })
-                                            }),
-                                    )
-                                },
-                            )
-                        })
-                }))
-                .children((!cramped).then(|| {
-                    Button::new("theme")
-                        .surface(Surface::Toolbar)
-                        .icon(match Theme::of(cx).appearance {
-                            Appearance::Light => IconName::Sun,
-                            Appearance::Dark => IconName::Moon,
-                        })
-                        .tooltip(strings.theme())
-                        .menu(move |menu, _, cx: &mut App| {
-                            let strings = tr(cx);
-                            [
-                                (ThemeChoice::System, strings.theme_system()),
-                                (ThemeChoice::Light, strings.theme_light()),
-                                (ThemeChoice::Dark, strings.theme_dark()),
-                            ]
-                            .into_iter()
-                            .fold(menu, |menu, (choice, label)| {
-                                let shell = theme_shell.clone();
-                                menu.item(MenuItem::new(label).checked(choice == theme).on_select(
-                                    move |window, cx| {
-                                        shell.update(cx, |shell, cx| {
-                                            shell.set_theme(choice, window, cx)
-                                        })
+                    "sql-editor",
+                    IconName::Terminal,
+                    strings.new_sql_hint(),
+                    has_connection,
+                    |shell, window, cx| shell.recent_script(None, window, cx),
+                ),
+                "SQL",
+            ))
+            .child(named(
+                pro::menu_button(shell.clone()).tooltip(pro::tr(cx).tools()),
+                pro::tr(cx).tools_label(),
+            ))
+            .children(separator())
+            .child(mode)
+            .child(named(
+                tool(
+                    &shell,
+                    "commit",
+                    IconName::Commit,
+                    strings.commit_hint(),
+                    connected && pending && !importing,
+                    |shell, window, cx| shell.transaction(TransactionOp::Commit, window, cx),
+                ),
+                "Commit",
+            ))
+            .child(named(
+                tool(
+                    &shell,
+                    "rollback",
+                    IconName::Rollback,
+                    strings.rollback_hint(),
+                    connected && pending,
+                    |shell, window, cx| shell.transaction(TransactionOp::Rollback, window, cx),
+                ),
+                "Rollback",
+            ))
+            .child(lock)
+            .end(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(size::BAR_GAP)
+                    .children(environment.map(|environment| {
+                        let badge = Badge::new(environment.label().to_uppercase());
+                        match environment_tone(environment) {
+                            Some(tone) => badge.tone(tone).solid(),
+                            None => badge.outline(),
+                        }
+                    }))
+                    .children((!tight).then(|| {
+                        tool(
+                            &shell,
+                            "history",
+                            IconName::History,
+                            strings.statement_history(),
+                            true,
+                            |shell, window, cx| shell.open_history(window, cx),
+                        )
+                    }))
+                    .children((!cramped).then(|| {
+                        Button::new("language")
+                            .surface(Surface::Toolbar)
+                            .icon(IconName::Language)
+                            .tooltip(strings.language())
+                            .menu(move |menu, _, _: &mut App| {
+                                [Language::English, Language::Vietnamese].into_iter().fold(
+                                    menu,
+                                    |menu, choice| {
+                                        let shell = language_shell.clone();
+                                        menu.item(
+                                            MenuItem::new(i18n::strings(choice).language_name())
+                                                .checked(choice == language)
+                                                .on_select(move |_, cx| {
+                                                    shell.update(cx, |shell, cx| {
+                                                        shell.set_language(choice, cx)
+                                                    })
+                                                }),
+                                        )
                                     },
-                                ))
+                                )
                             })
-                        })
-                }))
-                .child(tool(
-                    &shell,
-                    "settings",
-                    IconName::Settings,
-                    strings.settings_hint(),
-                    true,
-                    |shell, window, cx| shell.open_settings(window, cx),
-                ))
-                .child(help_button(strings.help())),
-        )
+                    }))
+                    .children((!cramped).then(|| {
+                        Button::new("theme")
+                            .surface(Surface::Toolbar)
+                            .icon(match Theme::of(cx).appearance {
+                                Appearance::Light => IconName::Sun,
+                                Appearance::Dark => IconName::Moon,
+                            })
+                            .tooltip(strings.theme())
+                            .menu(move |menu, _, cx: &mut App| {
+                                let strings = tr(cx);
+                                [
+                                    (ThemeChoice::System, strings.theme_system()),
+                                    (ThemeChoice::Light, strings.theme_light()),
+                                    (ThemeChoice::Dark, strings.theme_dark()),
+                                ]
+                                .into_iter()
+                                .fold(
+                                    menu,
+                                    |menu, (choice, label)| {
+                                        let shell = theme_shell.clone();
+                                        menu.item(
+                                            MenuItem::new(label)
+                                                .checked(choice == theme)
+                                                .on_select(move |window, cx| {
+                                                    shell.update(cx, |shell, cx| {
+                                                        shell.set_theme(choice, window, cx)
+                                                    })
+                                                }),
+                                        )
+                                    },
+                                )
+                            })
+                    }))
+                    .child(tool(
+                        &shell,
+                        "settings",
+                        IconName::Settings,
+                        strings.settings_hint(),
+                        true,
+                        |shell, window, cx| shell.open_settings(window, cx),
+                    ))
+                    .child(help_button(strings.help())),
+            );
+        (bar, give)
     }
 }

@@ -63,7 +63,7 @@ impl Sheet {
                     .flex_none()
                     .items_center()
                     .justify_between()
-                    .h(size::toolbar(cx))
+                    .h(size::title_bar(cx))
                     .pl(size::TAB_PADDING)
                     .pr(size::TIGHT_GAP)
                     .bg(header.background)

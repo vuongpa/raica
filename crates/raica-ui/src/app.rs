@@ -40,10 +40,7 @@ pub fn window_options(
         titlebar: Some(TitlebarOptions {
             title: Some(title.into()),
             appears_transparent: true,
-            traffic_light_position: Some(point(
-                size::TRAFFIC_LIGHT_INSET,
-                size::TRAFFIC_LIGHT_INSET,
-            )),
+            traffic_light_position: Some(point(size::TRAFFIC_LIGHT_X, size::TRAFFIC_LIGHT_Y)),
         }),
         window_decorations: Some(WindowDecorations::Client),
         app_id: Some(app_id.into()),

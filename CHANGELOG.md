@@ -30,6 +30,7 @@ Also fixed:
 - On TiDB, exporting all rows failed.
 - On MariaDB, `CREATE OR REPLACE TABLE`, `DATABASE`, `SCHEMA` and `SEQUENCE` now ask first, and `sql_mode=ORACLE` is refused.
 - On TiDB, `BATCH` statements now ask first.
+- On macOS, the toolbar wrapped into a second row on a laptop screen, with buttons against the top of the window. The toolbar now stays on one row with even space above and below, the window buttons are centred on it, and button labels hide only when they do not fit.
 
 ## 0.4.1
 
