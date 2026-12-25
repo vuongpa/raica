@@ -31,8 +31,15 @@ pub fn looks_like_url(text: &str) -> bool {
     text.contains("://") || text.starts_with("sqlite:")
 }
 
-pub fn url_example(_engine: Engine) -> &'static str {
-    "postgres://user:password@host:5432/database"
+pub fn url_example(engine: Engine) -> &'static str {
+    match engine {
+        Engine::Postgres => "postgres://user:password@host:5432/database",
+        Engine::Cockroach => "cockroach://user:password@host:26257/database",
+        Engine::Mysql => "mysql://user:password@host:3306/database",
+        Engine::Mariadb => "mariadb://user:password@host:3306/database",
+        Engine::Tidb => "tidb://user:password@host:4000/database",
+        Engine::Sqlite => "sqlite:///path/to/database.db",
+    }
 }
 
 fn decode(text: &str) -> Result<String, UrlFault> {

@@ -265,6 +265,7 @@ pub trait Strings: Sync {
     fn environment(&self) -> &'static str;
     fn read_only_by_text(&self) -> &'static str;
     fn read_only_option(&self) -> &'static str;
+    fn read_only_option_by_text(&self) -> &'static str;
     fn test_connection(&self) -> &'static str;
     fn cancel_test(&self) -> &'static str;
     fn finish(&self) -> &'static str;

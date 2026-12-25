@@ -968,6 +968,10 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
         "Read-only (blocks every write at session level)"
     }
 
+    fn read_only_option_by_text(&self) -> &'static str {
+        "Read-only (Raica checks each statement and refuses writes)"
+    }
+
     fn test_connection(&self) -> &'static str {
         "Test connection"
     }

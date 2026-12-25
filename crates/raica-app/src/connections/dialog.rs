@@ -4,7 +4,7 @@ use gpui::{
 };
 use raica_domain::{
     Address, ConnectionProfile, ConnectionUrl, Engine, Environment, Error, Feature, PasswordHome,
-    PasswordUpdate, ReadOnly, Result, SslMode, looks_like_url,
+    PasswordUpdate, ReadOnly, Result, SslMode, looks_like_url, url_example,
 };
 use raica_ui::{
     Badge, Button, Checkbox, Dialog, Form, InputEvent, InputState, PasswordField, Segmented,
@@ -35,10 +35,19 @@ const MAIN_PAGE: usize = 0;
 const DRIVER_PAGE: usize = 1;
 const SSH_PAGE: usize = 2;
 const SSH_DEFAULT_PORT: &str = "22";
-const URL_EXAMPLE: &str = "postgres://user:password@host:5432/database";
 
-fn read_only_label(_read_only: ReadOnly, strings: &dyn Strings) -> &'static str {
-    strings.read_only_option()
+fn read_only_label(read_only: ReadOnly, strings: &dyn Strings) -> &'static str {
+    match read_only {
+        ReadOnly::ByServer { .. } => strings.read_only_option(),
+        ReadOnly::ByTextCheck => strings.read_only_option_by_text(),
+    }
+}
+
+fn default_user(engine: Engine) -> &'static str {
+    match engine.capabilities().address {
+        Address::Server { user, .. } => user,
+        Address::File => "",
+    }
 }
 
 struct ConnectionForm {
@@ -230,7 +239,7 @@ impl ConnectionForm {
         let host = field(window, cx, &draft.host, DEFAULT_HOST);
         cx.observe(&host, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&host, window, Self::host_edited).detach();
-        let url = field(window, cx, "", URL_EXAMPLE);
+        let url = field(window, cx, "", url_example(draft.engine));
         cx.subscribe_in(&url, window, Self::url_edited).detach();
         cx.observe(&password, |form, password, cx| {
             if password.read(cx).value().is_empty() {
@@ -253,7 +262,7 @@ impl ConnectionForm {
             ssh_user: field(window, cx, &draft.ssh_user, strings.ssh_default()),
             ssh_key: field(window, cx, &draft.ssh_key, strings.ssh_default()),
             port: field(window, cx, &draft.port, strings.default_port_placeholder()),
-            user: field(window, cx, &draft.user, "postgres"),
+            user: field(window, cx, &draft.user, default_user(draft.engine)),
             database: field(window, cx, &draft.database, strings.database_placeholder()),
             password,
             hub,
@@ -670,12 +679,16 @@ impl ConnectionForm {
     fn set_engine(&mut self, engine: Engine, window: &mut Window, cx: &mut Context<Self>) {
         self.draft.engine = engine;
         let strings = tr(cx);
-        let (user, database) = match engine.capabilities().address {
-            Address::Server { user, .. } => (user, strings.database_placeholder()),
-            Address::File => ("", strings.sqlite_path_placeholder()),
+        let database = match engine.capabilities().address {
+            Address::Server { .. } => strings.database_placeholder(),
+            Address::File => strings.sqlite_path_placeholder(),
         };
-        self.user
-            .update(cx, |input, cx| input.set_placeholder(user, window, cx));
+        self.url.update(cx, |input, cx| {
+            input.set_placeholder(url_example(engine), window, cx)
+        });
+        self.user.update(cx, |input, cx| {
+            input.set_placeholder(default_user(engine), window, cx)
+        });
         self.database
             .update(cx, |input, cx| input.set_placeholder(database, window, cx));
         cx.notify();

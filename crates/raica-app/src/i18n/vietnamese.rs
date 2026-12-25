@@ -1180,6 +1180,10 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
         "Chỉ đọc (chặn mọi câu lệnh ghi ở mức phiên)"
     }
 
+    fn read_only_option_by_text(&self) -> &'static str {
+        "Chỉ đọc (Raica kiểm từng câu và từ chối câu ghi)"
+    }
+
     fn test_connection(&self) -> &'static str {
         "Kiểm tra kết nối"
     }
