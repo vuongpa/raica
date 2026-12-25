@@ -167,6 +167,13 @@ impl<'a> Analysis<'a> {
         self.terms.iter().any(|term| term.is(word))
     }
 
+    fn names(&self, variable: &str) -> bool {
+        self.terms.iter().any(|term| match term.kind {
+            Kind::Quoted => term.text.trim_matches('`') == variable,
+            _ => term.is(variable),
+        })
+    }
+
     fn sets_the_server(&self, head: usize) -> bool {
         let next = |offset: usize, word: &str| {
             self.terms
@@ -179,8 +186,8 @@ impl<'a> Analysis<'a> {
                 next(1, "CONFIG")
                     || next(1, "BINDING")
                     || (next(1, "DEFAULT") && next(2, "ROLE"))
-                    || self.has("TIDB_ENABLE_NOOP_FUNCTIONS")
-                    || self.has("TIDB_ENABLE_LEGACY_INSTANCE_SCOPE")
+                    || self.names("TIDB_ENABLE_NOOP_FUNCTIONS")
+                    || self.names("TIDB_ENABLE_LEGACY_INSTANCE_SCOPE")
             }
             Dialect::Sqlite => false,
         }
