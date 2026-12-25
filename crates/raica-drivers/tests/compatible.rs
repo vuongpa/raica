@@ -8,9 +8,9 @@ use std::{
 
 use raica_domain::{
     Capture, Cell, CommitMode, ConnectionId, ConnectionProfile, CsvFormat, CsvImport, Engine,
-    Environment, Error, ImportColumn, NoUndo, ObjectKind, Outcome, ReadLimits, Refusal,
-    Reversibility, RowChange, RowEffect, RowsDone, SafeRun, Session, TransactionState, Uncounted,
-    Verdict, Work,
+    Environment, Error, ImportColumn, NoUndo, ObjectKind, Outcome, PageRequest, ReadLimits,
+    Refusal, Reversibility, RowChange, RowEffect, RowsDone, SafeRun, Session, TransactionState,
+    Uncounted, Verdict, Work,
     sql::{Dialect, Hazard, Risk, hazards, risk_of},
 };
 use raica_drivers::registry;
@@ -1703,6 +1703,61 @@ fn tidb_browses_edits_imports_and_exports() {
     .unwrap();
     let values: Vec<Option<&str>> = exported.rows.iter().map(|row| row[0].as_text()).collect();
     assert_eq!(values, ["10", "2", "3", "40", "50"].map(Some));
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_a_backticked_setting_cannot_open_the_server_to_plain_sets() {
+    let bench = Bench::new(Server::Tidb);
+    for statement in [
+        "set @@`tidb_enable_legacy_instance_scope` = 1",
+        "set tidb_general_log = 1",
+    ] {
+        let _ = block_on(bench.prod.execute(None, statement, 1));
+    }
+    let logging = bench.single("select @@global.tidb_general_log", 0);
+    if logging != "0" {
+        exec(&bench.connect(), "set global tidb_general_log = 0");
+    }
+    assert_eq!(logging, "0");
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_read_only_refuses_a_filter_that_reaches_outside_when_counting() {
+    let bench = Bench::new(Server::Tidb);
+    let counted = block_on(bench.read_only().count_rows(&PageRequest {
+        table: table(&bench.schema, "p"),
+        filter: Some("get_lock('raica_count', 0) = 1".into()),
+        sort: Vec::new(),
+        offset: 0,
+        limit: 10,
+    }));
+    assert_eq!(counted, Err(Error::ReadOnly));
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_a_read_only_connection_can_change_database() {
+    let bench = Bench::new(Server::Tidb);
+    let session = bench.read_only();
+    exec(&session, &bench.sql("use {s}"));
+    assert_eq!(rows(&session, "select v from p").rows.len(), 3);
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn a_cockroach_key_with_a_hidden_column_is_not_editable() {
+    let bench = Bench::new(Server::Cockroach);
+    exec(
+        &bench.plain,
+        &bench.sql(
+            "create table {s}.halves (a int, b int not visible default 0, v int, \
+             primary key (a, b))",
+        ),
+    );
+    let structure = block_on(bench.plain.structure(&table(&bench.schema, "halves"))).unwrap();
+    assert_eq!(structure.primary_key(), Vec::<String>::new());
 }
 
 #[test]

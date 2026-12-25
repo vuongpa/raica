@@ -855,6 +855,8 @@ mod tests {
                 "set default role all to u",
                 "set @@tidb_enable_noop_functions = 1",
                 "set session tidb_enable_legacy_instance_scope = on",
+                "set @@`tidb_enable_legacy_instance_scope` = 1",
+                "set @@session.`tidb_enable_noop_functions` = 1",
             ],
         );
         check(

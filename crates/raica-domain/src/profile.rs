@@ -523,6 +523,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_read_only_connection_checked_by_text_can_still_change_database() {
+        let tidb = Engine::Tidb.capabilities();
+        for statement in ["use shop", "USE `shop` ;", "  use shop;"] {
+            assert!(tidb.passes_text_check(statement), "{statement}");
+        }
+        for statement in [
+            "use shop; delete from t",
+            "use shop delete",
+            "use /*! shop */",
+            "use 'shop'",
+            "use",
+            "set @x = 1",
+        ] {
+            assert!(!tidb.passes_text_check(statement), "{statement}");
+        }
+    }
+
+    #[test]
     fn a_tunnelled_connection_never_counts_as_local() {
         let mut profile = ConnectionProfile {
             host: "localhost".into(),
