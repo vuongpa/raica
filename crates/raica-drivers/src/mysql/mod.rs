@@ -58,7 +58,7 @@ const PLAIN_BACKSLASHES: &str =
 const OVERLAPS: [i32; 8] = [900, 1800, 2700, 3600, 4500, 5400, 6300, 7200];
 const NON_TRANSACTIONAL: &str = "SELECT t.TABLE_NAME FROM information_schema.TABLES t \
     JOIN information_schema.ENGINES e ON e.ENGINE = t.ENGINE \
-    WHERE e.TRANSACTIONS = 'NO' AND t.TABLE_SCHEMA = COALESCE(NULLIF(?, ''), DATABASE()) \
+    WHERE e.TRANSACTIONS = 'NO' AND t.TABLE_SCHEMA = IF(CHAR_LENGTH(?) = 0, DATABASE(), ?) \
     AND t.TABLE_NAME = ?";
 const SETTINGS_BEFORE_EXACT: &str = "SELECT @@SESSION.time_zone, @@SESSION.sql_mode, \
     @@SESSION.character_set_client, @@SESSION.character_set_results, \
@@ -610,7 +610,7 @@ impl Link for MysqlLink {
         for table in tables {
             let found: Option<String> = self
                 .connection
-                .exec_first(NON_TRANSACTIONAL, (&table.schema, &table.name))
+                .exec_first(NON_TRANSACTIONAL, (&table.schema, &table.schema, &table.name))
                 .await
                 .map_err(|error| self.failure(error))?;
             if found.is_some() {
