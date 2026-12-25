@@ -1506,6 +1506,13 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
         )
     }
 
+    fn waiting_unknown(&self, engine: &str) -> String {
+        format!(
+            "{engine} cannot list the sessions waiting on you. Others may be blocked until you \
+             decide"
+        )
+    }
+
     fn rolls_back_in(&self, seconds: u64) -> String {
         format!("Rolls back by itself in {seconds} s")
     }

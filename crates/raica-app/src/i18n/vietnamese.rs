@@ -1709,6 +1709,13 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
         format!("{} phiên đang chờ bạn", self.number(sessions))
     }
 
+    fn waiting_unknown(&self, engine: &str) -> String {
+        format!(
+            "{engine} không liệt kê được phiên đang chờ bạn. Có thể có người bị chặn cho tới khi \
+             bạn chọn"
+        )
+    }
+
     fn rolls_back_in(&self, seconds: u64) -> String {
         format!("Tự rollback sau {seconds} giây")
     }

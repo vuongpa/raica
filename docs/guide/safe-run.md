@@ -10,7 +10,7 @@ A connection of type **Production** shows **Safe run** in the toolbar. Every sta
 - The SQL that ran.
 - The rows changed in each table, and what could not be counted, such as rows written by triggers on MySQL.
 - Whether the change can be undone, with up to three rows before and after.
-- The sessions that wait for your locks. PostgreSQL and MySQL report them.
+- The sessions that wait for your locks. PostgreSQL, MySQL, and MariaDB report them. On CockroachDB and TiDB the dialog says it cannot list them.
 - The time left. After 30 seconds Raica rolls back by itself.
 
 **Rollback** is the default. `Enter`, `Esc`, and the close button all roll back, also after you move to **Commit** with `Tab`. To commit from the keyboard, move to **Commit** and press `Space`.

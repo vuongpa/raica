@@ -172,6 +172,7 @@ MariaDB has its own choice and can also be reached through the MySQL choice. Coc
 | Stop on TiDB ends only your own statement | `tidb_cancel_stops_only_its_own_statement` |
 | A system-versioned MariaDB table has no undo | `mariadb_a_system_versioned_table_is_not_undone` |
 | Sessions waiting for a row lock on MariaDB are named, and what cannot be seen is said | `mariadb_names_who_blocks_whom` |
+| On CockroachDB and TiDB the Safe run dialog says it cannot list the sessions waiting on you | `a_safe_run_says_when_waiting_sessions_cannot_be_listed` |
 
 ## Choosing the connection type
 
@@ -275,7 +276,7 @@ One PostgreSQL row can be up to 1 GB, and `raica mcp` holds such a row whole bef
 - PostgreSQL gives no row count for `TRUNCATE` or `DROP`, and none at all when `track_counts` is off.
 - SQLite writes to virtual tables are not counted.
 
-**The list of waiting sessions can be incomplete.** MySQL sessions waiting for a metadata lock are not listed. PostgreSQL hides their SQL from accounts without `pg_read_all_stats`, and MySQL needs access to `performance_schema`.
+**The list of waiting sessions can be incomplete.** CockroachDB and TiDB have none, and the dialog says so. MySQL sessions waiting for a metadata lock are not listed. PostgreSQL hides their SQL from accounts without `pg_read_all_stats`, and MySQL needs access to `performance_schema`.
 
 **Raica reads SQL as text.** Its classification is careful but it is not the server's parser.
 

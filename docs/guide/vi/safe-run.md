@@ -10,7 +10,7 @@ Kết nối loại **Production** hiện chữ **Safe run** trên thanh công c�
 - Câu SQL vừa chạy.
 - Số dòng thay đổi ở từng bảng, và phần nào không đếm được, ví dụ dòng do trigger ghi trên MySQL.
 - Thay đổi này có hoàn tác được không, kèm tối đa ba dòng trước và sau.
-- Các phiên đang chờ khoá của bạn, có trên PostgreSQL và MySQL.
+- Các phiên đang chờ khoá của bạn, có trên PostgreSQL, MySQL và MariaDB. Trên CockroachDB và TiDB, hộp thoại báo là không liệt kê được.
 - Thời gian còn lại. Sau 30 giây Raica tự rollback.
 
 **Rollback** là mặc định. `Enter`, `Esc` và nút đóng đều là rollback, kể cả khi bạn đã dùng `Tab` sang **Commit**. Muốn commit bằng bàn phím thì sang **Commit** rồi bấm `Space`.

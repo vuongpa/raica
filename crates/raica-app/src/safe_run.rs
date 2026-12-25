@@ -198,10 +198,15 @@ fn reversal(pending: &Pending, cx: &App) -> Option<AnyElement> {
 }
 
 fn waiting_lines(
-    _engine: Engine,
+    engine: Engine,
     blocked: &[String],
     strings: &dyn Strings,
 ) -> Option<(Vec<String>, Tone)> {
+    let capabilities = engine.capabilities();
+    if capabilities.on_a_server() && !capabilities.sessions {
+        let unknown = strings.waiting_unknown(capabilities.name);
+        return Some((vec![unknown], Tone::Warning));
+    }
     (!blocked.is_empty()).then(|| {
         let lines = std::iter::once(strings.sessions_waiting(blocked.len() as u64))
             .chain(blocked.iter().take(BLOCKED_SHOWN).cloned())

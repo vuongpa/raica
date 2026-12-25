@@ -459,6 +459,7 @@ pub trait Strings: Sync {
     fn counts_not_reported(&self) -> &'static str;
     fn uncounted(&self, uncounted: &Uncounted) -> String;
     fn sessions_waiting(&self, sessions: u64) -> String;
+    fn waiting_unknown(&self, engine: &str) -> String;
     fn rolls_back_in(&self, seconds: u64) -> String;
     fn undo_button(&self) -> &'static str;
     fn undo_ready(&self, days: u64) -> String;
