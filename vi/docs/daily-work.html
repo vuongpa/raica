@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Việc hằng ngày - Raica</title>
+<meta name="description" content="Chương trình database native cho PostgreSQL, MySQL, MariaDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.">
+<link rel="icon" type="image/svg+xml" href="../../assets/img/raica.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="page-daily-work">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Ngôn ngữ"><a href="../../docs/daily-work.html" lang="en" hreflang="en">English</a><b>Tiếng Việt</b></span>
+</header>
+<nav class="menu"><a href="../index.html">Trang chủ</a><a href="../download.html">Tải về</a><a href="index.html" aria-current="page">Tài liệu</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Tài liệu</a></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html">Kết nối database</a></li><li><a href="safe-run.html">Safe run và hoàn tác</a></li><li><a href="daily-work.html" aria-current="page">Việc hằng ngày</a><ul><li><a href="#tìm-trong-cây-bên-trái">Tìm trong cây bên trái</a></li><li><a href="#đổi-tên-xoá-dòng-hoặc-xoá-bảng">Đổi tên, xoá dòng hoặc xoá bảng</a></li><li><a href="#phiên-và-khoá">Phiên và khoá</a></li><li><a href="#xem-một-bảng">Xem một bảng</a></li><li><a href="#đi-theo-khoá-ngoại">Đi theo khoá ngoại</a></li><li><a href="#quay-lại-đúng-chỗ-cũ">Quay lại đúng chỗ cũ</a></li><li><a href="#sửa-dữ-liệu">Sửa dữ liệu</a></li><li><a href="#nhập-file-csv">Nhập file CSV</a></li><li><a href="#chép-và-đếm">Chép và đếm</a></li><li><a href="#viết-sql">Viết SQL</a></li><li><a href="#tham-số">Tham số</a></li><li><a href="#định-dạng-sql">Định dạng SQL</a></li><li><a href="#thông-báo-của-máy-chủ">Thông báo của máy chủ</a></li><li><a href="#làm-việc-với-kết-quả">Làm việc với kết quả</a></li><li><a href="#lịch-sử">Lịch sử</a></li><li><a href="#ngôn-ngữ-và-giao-diện">Ngôn ngữ và giao diện</a></li><li><a href="#thiết-lập">Thiết lập</a></li></ul></li><li><a href="ai-tools.html">Cho công cụ AI đọc database</a></li><li><a href="pro.html">So sánh và phân tích (Pro)</a></li><li><a href="shortcuts.html">Phím tắt</a></li><li><a href="privacy.html">Riêng tư và an toàn</a></li><li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Mục lục</summary><ul><li><a href="index.html">Tài liệu</a></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html">Kết nối database</a></li><li><a href="safe-run.html">Safe run và hoàn tác</a></li><li><a href="daily-work.html" aria-current="page">Việc hằng ngày</a><ul><li><a href="#tìm-trong-cây-bên-trái">Tìm trong cây bên trái</a></li><li><a href="#đổi-tên-xoá-dòng-hoặc-xoá-bảng">Đổi tên, xoá dòng hoặc xoá bảng</a></li><li><a href="#phiên-và-khoá">Phiên và khoá</a></li><li><a href="#xem-một-bảng">Xem một bảng</a></li><li><a href="#đi-theo-khoá-ngoại">Đi theo khoá ngoại</a></li><li><a href="#quay-lại-đúng-chỗ-cũ">Quay lại đúng chỗ cũ</a></li><li><a href="#sửa-dữ-liệu">Sửa dữ liệu</a></li><li><a href="#nhập-file-csv">Nhập file CSV</a></li><li><a href="#chép-và-đếm">Chép và đếm</a></li><li><a href="#viết-sql">Viết SQL</a></li><li><a href="#tham-số">Tham số</a></li><li><a href="#định-dạng-sql">Định dạng SQL</a></li><li><a href="#thông-báo-của-máy-chủ">Thông báo của máy chủ</a></li><li><a href="#làm-việc-với-kết-quả">Làm việc với kết quả</a></li><li><a href="#lịch-sử">Lịch sử</a></li><li><a href="#ngôn-ngữ-và-giao-diện">Ngôn ngữ và giao diện</a></li><li><a href="#thiết-lập">Thiết lập</a></li></ul></li><li><a href="ai-tools.html">Cho công cụ AI đọc database</a></li><li><a href="pro.html">So sánh và phân tích (Pro)</a></li><li><a href="shortcuts.html">Phím tắt</a></li><li><a href="privacy.html">Riêng tư và an toàn</a></li><li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="việc-hằng-ngày">Việc hằng ngày</h1>
+<h2 id="tìm-trong-cây-bên-trái">Tìm trong cây bên trái</h2>
+<p>Mở một kết nối để thấy database, schema, bảng, view, hàm, sequence, trigger và kiểu dữ liệu. Gõ vào ô <strong>Lọc đối tượng</strong> để thu gọn cây. Bấm <code>Ctrl+Shift+D</code> để tìm bảng hoặc view theo tên.</p>
+<p>Bấm chuột phải vào bảng để mở dữ liệu, mở script, tạo sẵn câu <code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code> hoặc DDL, xuất bảng, nhập file CSV vào bảng, hoặc chép tên.</p>
+<h2 id="đổi-tên-xoá-dòng-hoặc-xoá-bảng">Đổi tên, xoá dòng hoặc xoá bảng</h2>
+<p>Bấm chuột phải vào một bảng rồi chọn <strong>Đổi tên</strong>, <strong>Xoá hết dòng (truncate)</strong> hoặc <strong>Xoá bảng (drop)</strong>. Raica viết câu lệnh vào một script mới và không chạy gì cả. Xem lại rồi bấm <code>Ctrl+Enter</code>. Câu này đi qua đúng bước xác nhận và Safe run như câu bạn tự gõ.</p>
+<ul>
+<li><strong>Đổi tên</strong> điền sẵn tên hiện tại ở cả hai chỗ. Sửa chỗ thứ hai.</li>
+<li>Trên SQLite, <strong>truncate</strong> viết ra <code>DELETE FROM</code>.</li>
+<li>Raica không bao giờ thêm <code>CASCADE</code>. Nếu bảng khác phụ thuộc vào bảng này, bạn sẽ thấy máy chủ từ chối.</li>
+</ul>
+<p>View và kết nối chỉ đọc không có các mục này.</p>
+<h2 id="phiên-và-khoá">Phiên và khoá</h2>
+<p>Với PostgreSQL và MySQL, bấm chuột phải vào kết nối hoặc database rồi chọn <strong>Phiên và khoá</strong>. Tab liệt kê từng phiên kèm người dùng, database, máy gọi, trạng thái, thời gian và câu lệnh hiện tại. Cột <strong>Bị chặn bởi</strong> và <strong>Đang chặn</strong> cho biết ai đang chờ ai. Danh sách chỉ đổi khi bạn bấm <strong>Làm mới</strong> hoặc <code>F5</code>.</p>
+<p>Chọn một phiên, rồi chọn <strong>Dừng câu lệnh</strong> để dừng câu đang chạy, hoặc <strong>Kết thúc phiên</strong> để ngắt kết nối và rollback transaction đang mở của nó. Raica hỏi trước và nêu rõ phiên nào, kết nối nào.</p>
+<ul>
+<li>Nếu phiên đã kết thúc hoặc đang chạy câu khác, Raica không làm gì và báo cho bạn. MySQL phân biệt hai lần chạy cùng một câu theo giây bắt đầu.</li>
+<li>Hai nút bị tắt trên kết nối chỉ đọc, và với chính phiên đang đọc danh sách.</li>
+<li>Muốn thấy câu lệnh của người khác, tài khoản PostgreSQL cần <code>pg_read_all_stats</code>, tài khoản MySQL cần <code>PROCESS</code>. Muốn dừng chúng thì cần <code>pg_signal_backend</code> hoặc <code>CONNECTION_ADMIN</code>.</li>
+<li>MySQL chỉ cho biết ai chặn ai khi <code>performance_schema</code> đang bật và tài khoản đọc được.</li>
+</ul>
+<h2 id="xem-một-bảng">Xem một bảng</h2>
+<p>Bấm đúp vào bảng để mở. Phần <strong>Dữ liệu</strong> hiện các dòng. Phần <strong>Thuộc tính</strong> hiện cột, khoá, khoá ngoại, bảng tham chiếu tới, index và DDL.</p>
+<ul>
+<li>Gõ điều kiện như <code>status = 'paid'</code> vào ô phía trên bảng rồi bấm <code>Enter</code> để lọc.</li>
+<li>Bấm tiêu đề cột để sắp xếp. <code>Alt</code>+bấm để thêm cột vào thứ tự sắp xếp.</li>
+<li>Bấm chuột phải vào ô, chọn <strong>Lọc theo giá trị này</strong>.</li>
+<li>Mỗi lần nạp 200 dòng. Cuộn xuống cuối, hoặc dùng các nút dưới bảng, để nạp thêm.</li>
+<li>Bấm <code>Tab</code> để chuyển giữa dạng bảng và dạng xem từng dòng.</li>
+<li>Bấm <code>F7</code> hoặc <code>Shift+Enter</code> để xem giá trị dài, định dạng JSON hoặc lưu ra file.</li>
+</ul>
+<h2 id="đi-theo-khoá-ngoại">Đi theo khoá ngoại</h2>
+<p>Bấm vào biểu tượng liên kết trong ô khoá ngoại, hoặc bấm <code>Alt+Space</code>, để mở dòng được tham chiếu. <code>Ctrl</code>+bấm để mở ở tab mới. Đi chiều ngược lại thì bấm chuột phải vào ô, chọn <strong>Bảng tham chiếu tới</strong>. <code>Alt+Left</code> và <code>Alt+Right</code> để lùi và tiến.</p>
+<h2 id="quay-lại-đúng-chỗ-cũ">Quay lại đúng chỗ cũ</h2>
+<p><code>Alt+Left</code> quay lại bảng với đúng thứ tự sắp xếp, con trỏ và vị trí cuộn. Các tab bảng trùng tên được ghi thêm kết nối hoặc schema.</p>
+<p>Trong khung SQL, phần soạn thảo chiếm hết chiều cao cho tới khi có kết quả. Kéo thanh chia một lần, Raica giữ chiều cao đó cho mọi script, kể cả sau khi mở lại.</p>
+<p>Sau khi lưu trên lưới, thông báo và cảnh báo của máy chủ hiện dưới lưới, cả khi lưu bị lỗi.</p>
+<h2 id="sửa-dữ-liệu">Sửa dữ liệu</h2>
+<ol>
+<li>Bấm đúp vào ô, hoặc bấm <code>Enter</code> hay <code>F2</code>, rồi gõ giá trị mới.</li>
+<li><code>Alt+Insert</code> thêm dòng, <code>Ctrl+Alt+Insert</code> nhân bản dòng, <code>Alt+Delete</code> xoá dòng.</li>
+<li>Bấm <strong>Lệnh SQL</strong> để kiểm các câu lệnh sẽ chạy.</li>
+<li>Bấm <code>Ctrl+S</code> để lưu, hoặc <code>Ctrl+R</code> để bỏ.</li>
+</ol>
+<p>Lưu là ghi tất cả hoặc không ghi gì. View và kết quả truy vấn không sửa được. Bảng không có khoá chính chỉ thêm dòng được.</p>
+<p>Raica cũng từ chối lưu khi giá trị khoá đang hiện không chỉ đúng được một dòng, ví dụ <code>TIMESTAMP</code> của MySQL trong giờ bị lặp lại khi đồng hồ lùi. Hãy sửa dòng đó bằng câu lệnh SQL. Nếu bạn đã đổi thiết lập phiên như múi giờ hay bộ ký tự sau khi tải bảng, hãy đặt lại rồi tải lại bảng.</p>
+<h2 id="nhập-file-csv">Nhập file CSV</h2>
+<ol>
+<li>Bấm chuột phải vào bảng, chọn <strong>Nhập CSV</strong>, hoặc bấm <strong>Nhập</strong> dưới lưới của bảng.</li>
+<li>Chọn file, dấu phân cách, dòng đầu có phải tên cột không, và chuỗi nào nghĩa là <code>NULL</code>.</li>
+<li>Ghép từng cột trong file với một cột của bảng, hoặc <strong>Bỏ qua</strong>. Mặc định ghép theo tên, file không có dòng tên thì ghép theo vị trí.</li>
+<li>Xem 20 dòng đầu rồi bấm <strong>Nhập</strong>.</li>
+</ol>
+<p>Trên kết nối Production, các dòng được chạy thử bằng Safe run trước, chỉ được ghi khi bạn bấm <strong>Commit</strong>. Dòng đã nhập không hoàn tác được từ Lịch sử.</p>
+<ul>
+<li>Mọi dòng nằm trong một transaction. Một dòng lỗi thì không dòng nào được giữ, Raica báo số dòng trong file và thông báo của server.</li>
+<li>Chỉ giá trị không nằm trong dấu nháy mới thành <code>NULL</code>, nên <code>""</code> vẫn là chuỗi rỗng. File do Raica xuất ra đọc lại đúng như vậy.</li>
+<li>File phải là UTF-8. Không có tuỳ chọn xoá sạch hay tạo lại bảng.</li>
+<li>Với MySQL, việc nhập chạy ở chế độ strict nên giá trị không vừa cột sẽ báo lỗi. SQLite chứa được chữ trong mọi cột, trừ bảng <code>STRICT</code>.</li>
+<li>Không nhập được vào cột nhị phân hay cột <code>BIT</code> của MySQL, vào view, hay qua kết nối chỉ đọc.</li>
+<li><strong>Dừng</strong> kết thúc việc nhập và không giữ dòng nào của file. Ở chế độ commit tay, các sửa đổi đang chờ vẫn còn, và nút <strong>Commit</strong> bật lại khi nhập xong.</li>
+</ul>
+<h2 id="chép-và-đếm">Chép và đếm</h2>
+<p>Chọn nhiều ô bằng <code>Shift</code>+bấm hoặc <code>Shift</code>+phím mũi tên. Thanh trạng thái hiện số ô, tổng, trung bình, nhỏ nhất và lớn nhất. <code>Ctrl+C</code> chép ra, các cột cách nhau bằng tab. Menu chuột phải chép được dạng CSV, JSON, Markdown hoặc câu <code>INSERT</code>.</p>
+<p><code>Ctrl+V</code> dán nguyên nội dung clipboard vào từng ô đang chọn.</p>
+<h2 id="viết-sql">Viết SQL</h2>
+<p>Bấm <code>Ctrl+]</code> để mở script mới. Raica tự lưu script trong lúc bạn gõ và mở lại các tab sau khi khởi động lại. <code>F3</code> liệt kê script của kết nối, <code>F2</code> đổi tên. <code>Ctrl+O</code> mở file <code>.sql</code>, <code>Ctrl+Shift+S</code> lưu script thành file.</p>
+<p>Dấu chấm phẩy hoặc một dòng trống kết thúc câu lệnh.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Để</th>
+<th>Bấm</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Chạy câu tại con trỏ hoặc phần đang bôi</td>
+<td><code>Ctrl+Enter</code></td>
+</tr>
+<tr>
+<td>Chạy ra tab kết quả mới</td>
+<td><code>Ctrl+\</code></td>
+</tr>
+<tr>
+<td>Chạy cả script</td>
+<td><code>Alt+X</code></td>
+</tr>
+<tr>
+<td>Xem kế hoạch dạng cây, không chạy câu lệnh</td>
+<td><code>Ctrl+Shift+E</code></td>
+</tr>
+<tr>
+<td>Huỷ câu đang chạy</td>
+<td><code>Esc</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Gợi ý hiện khi bạn gõ, hoặc bấm <code>Ctrl+Space</code>. Sau <code>JOIN</code> hoặc <code>ON</code>, Raica gợi ý cách join theo khoá ngoại. Ngay sau dấu <code>*</code>, nó gợi ý danh sách cột. <code>Ctrl</code>+bấm vào tên bảng hay alias, hoặc đặt con trỏ rồi bấm <code>F4</code>, để mở bảng đó.</p>
+<h2 id="tham-số">Tham số</h2>
+<p>Viết <code>:ten</code> ở chỗ cần giá trị, ví dụ <code>select * from users where email = :email</code>. Khi chạy hoặc xem kế hoạch, Raica hỏi từng giá trị:</p>
+<ul>
+<li><strong>Chữ</strong> thành một chuỗi có dấu nháy. Dấu nháy và dấu <code>\</code> bên trong không thể làm chuỗi kết thúc sớm.</li>
+<li><strong>NULL</strong> ghi ra <code>NULL</code>.</li>
+<li><strong>Nguyên văn</strong> đưa đúng những gì bạn gõ vào câu lệnh. Dùng cho số trong <code>LIMIT</code> của MySQL, một danh sách hay một biểu thức. Phần này là SQL, nên gõ cẩn thận như viết câu lệnh. Trên SQLite, cũng dùng nó khi so một số với một biểu thức như <code>sum(total)</code>, vì ở đó giá trị Chữ không bao giờ khớp với số.</li>
+</ul>
+<p>Hộp thoại hiện câu lệnh sẽ chạy. Bước xác nhận trên Production, Safe run và Lịch sử đều thấy đúng câu đó. Raica nhớ giá trị theo kết nối cho tới khi bạn thoát.</p>
+<p>Dấu hai chấm không được coi là tham số khi nằm trong chuỗi, comment, tên trong dấu nháy hay thân <code>$$</code>, cũng như trong <code>::</code>, <code>:=</code> hoặc lát cắt mảng. Trước dấu hai chấm cần có khoảng trắng, <code>(</code>, <code>,</code> hoặc một toán tử như <code>=</code>.</p>
+<p>Kiểu text của PostgreSQL không chứa được ký tự NUL, nên Raica từ chối giá trị đó. Với MySQL, giá trị có <code>\</code> hoặc NUL được ghi dưới dạng thập lục phân. Nếu câu lệnh có tham số chứa một chuỗi đọc được theo hai cách, như <code>'it\'s'</code>, Raica không chạy. Hãy viết dấu nháy bên trong chuỗi là <code>''</code>.</p>
+<h2 id="định-dạng-sql">Định dạng SQL</h2>
+<p>Bấm <code>Ctrl+Shift+F</code> để định dạng phần đang bôi, hoặc cả script nếu không bôi gì. Việc định dạng chỉ đổi khoảng trắng, chỗ xuống dòng và chữ hoa thường của từ khoá. Raica so câu lệnh trước và sau, nếu còn chỗ nào khác đi thì giữ nguyên văn bản. <code>Ctrl+Z</code> hoàn tác trong một bước.</p>
+<p>Thân của thủ tục, hàm và trigger kiểu <code>BEGIN ... END</code> được giữ nguyên cách trình bày.</p>
+<h2 id="thông-báo-của-máy-chủ">Thông báo của máy chủ</h2>
+<p>Notice và warning của PostgreSQL, warning của MySQL hiện bên dưới kết quả của đúng câu lệnh sinh ra chúng, kể cả khi câu lệnh lỗi. Safe run hiện chúng trước khi bạn chọn Commit. Raica giữ 200 thông báo đầu và đếm phần còn lại.</p>
+<h2 id="làm-việc-với-kết-quả">Làm việc với kết quả</h2>
+<p>Mỗi lần chạy, kết quả hiện bên dưới khung SQL. Bấm <code>Ctrl+Shift+P</code> để ghim tab kết quả. Kết quả truy vấn cũng lọc và sắp xếp được.</p>
+<p>Chọn <strong>Xuất</strong> dưới bảng kết quả để ghi ra CSV hoặc JSON. Nếu mới nạp một phần, bạn có thể chọn <strong>Tất cả dòng</strong>. Khi đó Raica chạy lại truy vấn, trên Production thì hỏi trước.</p>
+<h2 id="lịch-sử">Lịch sử</h2>
+<p>Bấm <code>Ctrl+H</code> khi con trỏ ở ngoài khung SQL, hoặc bấm nút đồng hồ. Lịch sử giữ 500 câu gần nhất kèm giờ chạy, kết nối và thời gian chạy, đánh dấu câu bị huỷ, bị rollback hoặc bị lỗi. Gõ để lọc. Bấm vào một câu để mở nó trong script mới.</p>
+<h2 id="ngôn-ngữ-và-giao-diện">Ngôn ngữ và giao diện</h2>
+<p>Thanh công cụ cho đổi giữa tiếng Anh và tiếng Việt, giữa giao diện sáng, tối và theo hệ thống.</p>
+<h2 id="thiết-lập">Thiết lập</h2>
+<p>Bấm <code>Ctrl+,</code> hoặc nút bánh răng. Đổi là thấy ngay, và được lưu cùng các tab đang mở.</p>
+<ul>
+<li><strong>Giao diện</strong>: chủ đề, ngôn ngữ, màu nhấn, phông chữ, cỡ chữ từ 11 đến 18 (mặc định 13), mật độ gọn hoặc thoáng, và độ bo góc.</li>
+<li><strong>Cây đối tượng</strong>: cỡ chữ riêng, nằm bên trái hay bên phải, có hiện số dòng ước lượng không.</li>
+<li><strong>Trình soạn SQL</strong>: phông chữ code, cỡ chữ từ 10 đến 22 (mặc định 12), giãn dòng, độ rộng tab, tự xuống dòng, số dòng, gợi ý khi gõ, và kiểu chữ của từ khoá khi định dạng SQL.</li>
+<li><strong>Lưới dữ liệu</strong>: phông chữ giao diện hoặc code, cỡ chữ từ 10 đến 18 (mặc định 12), mật độ dòng, kẻ sọc, đường kẻ, chữ hiện cho NULL, và số dòng mỗi lần nạp. Chữ hiện cho NULL không được để trống.</li>
+<li><strong>Cửa sổ</strong>: thanh trạng thái, và có mở lại tab lần trước không. Khi còn giao dịch đang mở hoặc đang kết nối thì thanh trạng thái vẫn hiện.</li>
+</ul>
+<p>Khi cửa sổ hẹp, thanh công cụ bỏ hai nút ngôn ngữ và chủ đề. Cả hai có trong Thiết lập.</p>
+<p><strong>Khôi phục mặc định</strong> đặt lại mục đang xem, <strong>Khôi phục tất cả</strong> đặt lại mọi mục. Cả hai không đổi ngôn ngữ.</p>
+<p>Màu của Production và Staging, thời gian chờ của Safe run, và việc hỏi trước lệnh phá huỷ không chỉnh được.</p><div class="pager"><a class="button" href="safe-run.html">&#8249; Trang trước: Safe run và hoàn tác</a><a class="button after" href="ai-tools.html">Trang sau: Cho công cụ AI đọc database &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Giấy phép Apache 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Bảo mật</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Không liên quan tới DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

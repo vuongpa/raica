@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tải Raica - Raica</title>
+<meta name="description" content="Chương trình database native cho PostgreSQL, MySQL, MariaDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.">
+<link rel="icon" type="image/svg+xml" href="../assets/img/raica.svg">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page-download">
+<div class="window">
+<header>
+<a class="brand" href="index.html"><img src="../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Ngôn ngữ"><a href="../download.html" lang="en" hreflang="en">English</a><b>Tiếng Việt</b></span>
+</header>
+<nav class="menu"><a href="index.html">Trang chủ</a><a href="download.html" aria-current="page">Tải về</a><a href="docs/index.html">Tài liệu</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<h1>Tải Raica</h1>
+
+<div class="table">
+<table>
+<thead><tr><th>Hệ điều hành</th><th>File</th><th>Checksum</th></tr></thead>
+<tbody>
+<tr><td>Debian, Ubuntu (x86_64)</td><td><a href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.deb">raica-linux-x86_64.deb</a></td><td><a href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.deb.sha256">sha256</a></td></tr>
+<tr><td>Linux khác (x86_64)</td><td><a href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.tar.gz">raica-linux-x86_64.tar.gz</a></td><td><a href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.tar.gz.sha256">sha256</a></td></tr>
+<tr><td>macOS (Apple Silicon)</td><td><a href="https://github.com/vuongpa/raica/releases/latest/download/raica-macos-arm64.dmg">raica-macos-arm64.dmg</a></td><td><a href="https://github.com/vuongpa/raica/releases/latest/download/raica-macos-arm64.dmg.sha256">sha256</a></td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">Các link trỏ tới bản phát hành mới nhất. <a href="https://github.com/vuongpa/raica/releases">Mọi bản phát hành</a> · <a href="https://github.com/vuongpa/raica/blob/main/CHANGELOG.md">Lịch sử thay đổi (tiếng Anh)</a></p>
+
+<h2 class="band">Linux</h2>
+
+<p>Cần glibc 2.35 trở lên (Ubuntu 22.04 hoặc mới hơn), phiên đồ hoạ Wayland hoặc X11, và Vulkan hoặc OpenGL.</p>
+
+<p>Cài bản mới nhất vào <code>~/.local</code>, không cần root. Script tự kiểm mã SHA-256:</p>
+<pre class="command"><code>curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>vuongpa/raica/<wbr>main/scripts/<wbr>get.sh | sh</code></pre>
+
+<p>Hoặc cài gói Debian vừa tải:</p>
+<pre class="command"><code>sudo apt install ./raica-linux-x86_64.deb</code></pre>
+
+<p>Hoặc giải nén rồi chạy tại chỗ:</p>
+<pre class="command"><code>tar -xzf raica-linux-x86_64.tar.gz
+./raica-linux-x86_64/raica</code></pre>
+
+<h2 class="band">macOS</h2>
+
+<p class="warning">Bản macOS chưa từng chạy trên máy Mac. Bản này không được ký bằng chứng chỉ Apple developer và chưa notarize.</p>
+<ol>
+<li>Mở file <code>.dmg</code>, kéo Raica vào <b>Applications</b>.</li>
+<li>Mở Raica. Lần đầu macOS sẽ chặn.</li>
+<li>Vào <b>System Settings &gt; Privacy &amp; Security</b>, chọn <b>Open Anyway</b>.</li>
+</ol>
+
+<h2 class="band">Kiểm file tải về</h2>
+
+<p>Để file và file <code>.sha256</code> cùng một thư mục rồi chạy:</p>
+<pre class="command"><code>sha256sum -c raica-linux-x86_64.deb.sha256</code></pre>
+<p>Trên macOS dùng <code>shasum -a 256 -c raica-macos-arm64.dmg.sha256</code>.</p>
+
+<h2 class="band">Đã kiểm những gì</h2>
+
+<div class="table">
+<table>
+<thead><tr><th></th><th>Đã kiểm</th><th>Chưa kiểm</th></tr></thead>
+<tbody>
+<tr><th>Hệ điều hành</th><td>Container Ubuntu 22.04 và 24.04</td><td>Fedora, Arch, Debian, macOS</td></tr>
+<tr><th>Màn hình</th><td>X11</td><td>Wayland</td></tr>
+<tr><th>Database</th><td>PostgreSQL 17, MySQL 8.4, SQLite trong test tự động</td><td>MariaDB</td></tr>
+</tbody>
+</table>
+</div>
+
+<p><a href="docs/install.html">Hướng dẫn cài đầy đủ, cập nhật và gỡ</a> · <a href="docs/troubleshooting.html">Gỡ lỗi</a></p>
+
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Giấy phép Apache 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Bảo mật</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Không liên quan tới DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

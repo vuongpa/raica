@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tài liệu Raica - Raica</title>
+<meta name="description" content="Chương trình database native cho PostgreSQL, MySQL, MariaDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.">
+<link rel="icon" type="image/svg+xml" href="../../assets/img/raica.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="page-README">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Ngôn ngữ"><a href="../../docs/index.html" lang="en" hreflang="en">English</a><b>Tiếng Việt</b></span>
+</header>
+<nav class="menu"><a href="../index.html">Trang chủ</a><a href="../download.html">Tải về</a><a href="index.html" aria-current="page">Tài liệu</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html" aria-current="page">Tài liệu</a><ul><li><a href="#tôi-muốn">Tôi muốn</a></li></ul></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html">Kết nối database</a></li><li><a href="safe-run.html">Safe run và hoàn tác</a></li><li><a href="daily-work.html">Việc hằng ngày</a></li><li><a href="ai-tools.html">Cho công cụ AI đọc database</a></li><li><a href="pro.html">So sánh và phân tích (Pro)</a></li><li><a href="shortcuts.html">Phím tắt</a></li><li><a href="privacy.html">Riêng tư và an toàn</a></li><li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Mục lục</summary><ul><li><a href="index.html" aria-current="page">Tài liệu</a><ul><li><a href="#tôi-muốn">Tôi muốn</a></li></ul></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html">Kết nối database</a></li><li><a href="safe-run.html">Safe run và hoàn tác</a></li><li><a href="daily-work.html">Việc hằng ngày</a></li><li><a href="ai-tools.html">Cho công cụ AI đọc database</a></li><li><a href="pro.html">So sánh và phân tích (Pro)</a></li><li><a href="shortcuts.html">Phím tắt</a></li><li><a href="privacy.html">Riêng tư và an toàn</a></li><li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="tài-liệu-raica">Tài liệu Raica</h1>
+<p>Raica là chương trình làm việc với database PostgreSQL, MySQL, MariaDB và SQLite trên Linux và macOS. Với kết nối bạn đánh dấu là production, câu lệnh ghi chạy trong một transaction trước rồi chờ bạn quyết.</p>
+<ul>
+<li><a href="install.html">Cài đặt</a>. Gói cho Linux và macOS, kiểm checksum, gỡ cài đặt.</li>
+<li><a href="connect.html">Kết nối database</a>. Dán URL, nhập kết nối, SSH tunnel, TLS, mật khẩu.</li>
+<li><a href="safe-run.html">Safe run và hoàn tác</a>. Chuyện gì xảy ra trước và sau khi bạn ghi vào production.</li>
+<li><a href="daily-work.html">Việc hằng ngày</a>. Xem bảng, lọc, sửa dữ liệu, viết SQL, xuất file, lịch sử.</li>
+<li><a href="pro.html">So sánh và phân tích (Pro)</a>. So sánh schema, so sánh dữ liệu, query chậm.</li>
+<li><a href="ai-tools.html">Công cụ AI</a>. Cho Claude hoặc Cursor đọc database, và chỉ đọc.</li>
+<li><a href="shortcuts.html">Phím tắt</a>.</li>
+<li><a href="privacy.html">Riêng tư và an toàn</a>. Kết nối mạng, file trên máy bạn, giới hạn.</li>
+<li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a>.</li>
+</ul>
+<h2 id="tôi-muốn">Tôi muốn</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Việc</th>
+<th>Xem ở đâu</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mở kết nối từ một URL</td>
+<td><a href="connect.html#dán-url-kết-nối">Dán URL kết nối</a></td>
+</tr>
+<tr>
+<td>Mang kết nối từ DBeaver sang</td>
+<td><a href="connect.html#nhập-từ-dbeaver-hoặc-pgpass">Nhập từ DBeaver hoặc .pgpass</a></td>
+</tr>
+<tr>
+<td>Vào database nằm sau máy bastion</td>
+<td><a href="connect.html#đi-qua-ssh-tunnel">Đi qua SSH tunnel</a></td>
+</tr>
+<tr>
+<td>Kiểm chứng chỉ của server</td>
+<td><a href="connect.html#mã-hoá-bằng-tls">Mã hoá bằng TLS</a></td>
+</tr>
+<tr>
+<td>Gỡ lại thay đổi đã commit</td>
+<td><a href="safe-run.html#hoàn-tác-thay-đổi-đã-commit">Hoàn tác thay đổi đã commit</a></td>
+</tr>
+<tr>
+<td>Giữ transaction mở</td>
+<td><a href="safe-run.html#tự-commit-bằng-tay">Tự commit bằng tay</a></td>
+</tr>
+<tr>
+<td>Lọc và sửa dòng</td>
+<td><a href="daily-work.html#xem-một-bảng">Xem một bảng</a> và <a href="daily-work.html#sửa-dữ-liệu">Sửa dữ liệu</a></td>
+</tr>
+<tr>
+<td>Xem kế hoạch truy vấn</td>
+<td><a href="daily-work.html#viết-sql">Viết SQL</a></td>
+</tr>
+<tr>
+<td>Xuất ra CSV hoặc JSON</td>
+<td><a href="daily-work.html#làm-việc-với-kết-quả">Làm việc với kết quả</a></td>
+</tr>
+<tr>
+<td>Chặn mọi câu lệnh ghi</td>
+<td><a href="connect.html#chọn-loại-kết-nối">Chọn loại kết nối</a></td>
+</tr>
+</tbody>
+</table></div>
+<p><a href="../../docs/safety.html">Những gì Raica cam kết</a> (tiếng Anh) liệt kê từng cam kết an toàn, kèm bài test chứng minh hoặc ghi rõ là kiểm bằng tay.</p>
+<p><a class="picture" href="../../assets/img/light.png"><img src="../../assets/img/light.png" alt="Một truy vấn và kết quả trên kết nối đánh dấu production" width="1920" height="1200"></a></p><div class="pager"><a class="button after" href="install.html">Trang sau: Cài đặt Raica &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Giấy phép Apache 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Bảo mật</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Không liên quan tới DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

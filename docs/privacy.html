@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy and safety - Raica</title>
+<meta name="description" content="A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.">
+<link rel="icon" type="image/svg+xml" href="../assets/img/raica.svg">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page-privacy">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Language"><b>English</b><a href="../vi/docs/privacy.html" lang="vi" hreflang="vi">Tiếng Việt</a></span>
+</header>
+<nav class="menu"><a href="../index.html">Home</a><a href="../download.html">Download</a><a href="index.html" aria-current="page">Documentation</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html" aria-current="page">Privacy and safety</a><ul><li><a href="#network">Network</a></li><li><a href="#ai-tools">AI tools</a></li><li><a href="#files-on-your-computer">Files on your computer</a></li><li><a href="#what-raica-does-not-protect-you-from">What Raica does not protect you from</a></li><li><a href="#report-a-security-problem">Report a security problem</a></li></ul></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Contents</summary><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html" aria-current="page">Privacy and safety</a><ul><li><a href="#network">Network</a></li><li><a href="#ai-tools">AI tools</a></li><li><a href="#files-on-your-computer">Files on your computer</a></li><li><a href="#what-raica-does-not-protect-you-from">What Raica does not protect you from</a></li><li><a href="#report-a-security-problem">Report a security problem</a></li></ul></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="privacy-and-safety">Privacy and safety</h1>
+<h2 id="network">Network</h2>
+<p>Raica has no telemetry, no crash reports, and no automatic update check. This beta has no account and no license check, including for the <a href="pro.html">Pro features</a>. It connects only to the database servers you configure, and to their SSH hosts through your <code>ssh</code> when a connection uses a tunnel. It has no HTTP client.</p>
+<p><strong>Help &gt; Check for updates on GitHub</strong> opens a page in your browser. <strong>Help &gt; Copy diagnostics</strong> puts the Raica version, operating system, display server, and graphics adapter on your clipboard. It holds no host, user name, or password, and Raica sends nothing.</p>
+<p>To check the network use yourself on Linux:</p>
+<pre><code class="language-sh">strace -f -qq -e trace=connect -o raica.connect raica
+grep AF_INET raica.connect
+</code></pre>
+<h2 id="ai-tools">AI tools</h2>
+<p>Nothing is open to AI tools until you turn it on for a connection. When you do, the rows the tool reads leave your computer through that tool. The statements it sends are kept in <code>history.jsonl</code>. See <a href="ai-tools.html">Let AI tools read your database</a>.</p>
+<h2 id="files-on-your-computer">Files on your computer</h2>
+<p>Raica keeps its files in <code>~/.config/raica</code>, on Linux and macOS. It writes them so that only your account can read them.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>File</th>
+<th>What it holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>connections.json</code></td>
+<td>Host, port, user, database, SSH host, and key file path of each connection</td>
+</tr>
+<tr>
+<td><code>keyring.json</code></td>
+<td>Which connections have a password in the keyring</td>
+</tr>
+<tr>
+<td><code>secrets.json</code></td>
+<td>Passwords, not encrypted. Only on a computer without a keyring</td>
+</tr>
+<tr>
+<td><code>history.jsonl</code></td>
+<td>The statements you ran, in plain text</td>
+</tr>
+<tr>
+<td><code>scripts/</code></td>
+<td>Your saved scripts, in plain text</td>
+</tr>
+<tr>
+<td><code>workspace.json</code></td>
+<td>Open tabs, language, theme, and other settings</td>
+</tr>
+<tr>
+<td><code>undo/</code></td>
+<td>Old values of rows you can still undo, not encrypted, kept 7 days</td>
+</tr>
+</tbody>
+</table></div>
+<p>A password you type into a statement, such as <code>CREATE USER</code>, stays in the history and in the script.</p>
+<p>A keyring protects passwords while they are stored. It does not protect them from other programs that run as you while the keyring is unlocked.</p>
+<h2 id="what-raica-does-not-protect-you-from">What Raica does not protect you from</h2>
+<ul>
+<li>The connection type is your answer. Safe run works only on Production connections.</li>
+<li>A port forward you set up yourself makes a remote server look like this computer.</li>
+<li>A <code>SELECT</code> that calls a function that writes counts as a read and runs at once.</li>
+<li>Raica reads SQL as text. It is not the server's parser.</li>
+</ul>
+<p><a href="safety.html">What Raica promises</a> lists every promise with how it was checked, and shows how to create a read-only database account.</p>
+<h2 id="report-a-security-problem">Report a security problem</h2>
+<p>Report it privately through <a href="https://github.com/vuongpa/raica/security/advisories/new">GitHub security advisories</a>. Do not open a public issue.</p><div class="pager"><a class="button" href="shortcuts.html">&#8249; Previous: Keyboard shortcuts</a><a class="button after" href="troubleshooting.html">Next: Troubleshooting and FAQ &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Apache 2.0 license</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Security</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Not affiliated with DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What Raica promises, and what it cannot stop - Raica</title>
+<meta name="description" content="A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.">
+<link rel="icon" type="image/svg+xml" href="../assets/img/raica.svg">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page-safety">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Language"><b>English</b><a href="../vi/docs/index.html" lang="vi" hreflang="vi">Tiếng Việt</a></span>
+</header>
+<nav class="menu"><a href="../index.html">Home</a><a href="../download.html">Download</a><a href="index.html" aria-current="page">Documentation</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html" aria-current="page">What Raica promises, and what it cannot stop</a><ul><li><a href="#production-writes">Production writes</a></li><li><a href="#undo">Undo</a></li><li><a href="#compare-and-analyze-pro">Compare and analyze (Pro)</a></li><li><a href="#any-connection">Any connection</a></li><li><a href="#csv-import">CSV import</a></li><li><a href="#sessions-and-table-changes">Sessions and table changes</a></li><li><a href="#compatible-servers">Compatible servers</a></li><li><a href="#choosing-the-connection-type">Choosing the connection type</a></li><li><a href="#imported-connections">Imported connections</a></li><li><a href="#server-identity">Server identity</a></li><li><a href="#ssh-tunnel">SSH tunnel</a></li><li><a href="#passwords-and-settings">Passwords and settings</a></li><li><a href="#ai-tools">AI tools</a></li><li><a href="#what-raica-cannot-stop">What Raica cannot stop</a></li><li><a href="#use-a-read-only-account">Use a read-only account</a></li></ul></li><li><a href="develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Contents</summary><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html" aria-current="page">What Raica promises, and what it cannot stop</a><ul><li><a href="#production-writes">Production writes</a></li><li><a href="#undo">Undo</a></li><li><a href="#compare-and-analyze-pro">Compare and analyze (Pro)</a></li><li><a href="#any-connection">Any connection</a></li><li><a href="#csv-import">CSV import</a></li><li><a href="#sessions-and-table-changes">Sessions and table changes</a></li><li><a href="#compatible-servers">Compatible servers</a></li><li><a href="#choosing-the-connection-type">Choosing the connection type</a></li><li><a href="#imported-connections">Imported connections</a></li><li><a href="#server-identity">Server identity</a></li><li><a href="#ssh-tunnel">SSH tunnel</a></li><li><a href="#passwords-and-settings">Passwords and settings</a></li><li><a href="#ai-tools">AI tools</a></li><li><a href="#what-raica-cannot-stop">What Raica cannot stop</a></li><li><a href="#use-a-read-only-account">Use a read-only account</a></li></ul></li><li><a href="develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="what-raica-promises-and-what-it-cannot-stop">What Raica promises, and what it cannot stop</h1>
+<p>Raica is built so that damaging production data by accident is hard. It is not a permission system. The only thing that reliably stops a write is a database account that is not allowed to make it.</p>
+<p>Every promise below names the test that proves it. <code>cargo test --workspace</code> runs them against real PostgreSQL, MySQL and SQLite, as described in <a href="develop.html#run-the-tests">Build and develop Raica</a>. The tests whose names start with <code>mariadb_</code>, <code>cockroach_</code> or <code>tidb_</code> need those servers and <a href="develop.html#test-compatible-servers">run separately</a>. Promises marked "by hand" have no automated test and were checked on screen.</p>
+<h2 id="production-writes">Production writes</h2>
+<p>These apply to a connection marked <strong>Prod</strong>, in its default mode, Safe run.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Promise</th>
+<th>Proof</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A Prod connection starts in Safe run</td>
+<td><code>production_starts_in_safe_run</code>, <code>only_production_tries_writes_first_and_confirms_them</code></td>
+</tr>
+<tr>
+<td>A statement classified as a write is refused by the driver unless it goes through Safe run</td>
+<td><code>postgres_tries_writes_before_committing_them</code>, <code>mysql_tries_writes_before_committing_them</code>, <code>sqlite_tries_writes_before_committing_them</code></td>
+</tr>
+<tr>
+<td>Statements are told apart as reads, writes that can be rolled back, writes that cannot, and transaction control</td>
+<td><code>separates_what_a_rollback_can_undo_from_what_it_cannot</code>, <code>a_script_takes_one_route</code>, <code>a_statement_that_only_advances_a_sequence_offers_no_rollback</code></td>
+</tr>
+<tr>
+<td>A function known to write or to outlive a rollback is seen also when its name is quoted or qualified</td>
+<td><code>a_function_that_writes_is_seen_however_its_name_is_written</code>, <code>a_lasting_function_is_seen_however_its_name_is_written</code>, <code>a_quoted_function_that_outlives_a_rollback_needs_confirming</code>, <code>enforces_read_only</code></td>
+</tr>
+<tr>
+<td>Rollback and the timeout leave no change; Commit applies exactly what ran; a script with a failing statement leaves nothing</td>
+<td>the three <code>*_tries_writes_before_committing_them</code> tests</td>
+</tr>
+<tr>
+<td>Edits made in the data grid go through Safe run too</td>
+<td>the three <code>*_tries_writes_before_committing_them</code> tests</td>
+</tr>
+<tr>
+<td>Cascaded and trigger writes are counted per table (PostgreSQL, SQLite) or listed as not counted (MySQL)</td>
+<td><code>cascaded_rows_are_counted_or_listed_on_every_engine</code>, <code>trigger_writes_are_counted_or_listed_on_every_engine</code></td>
+</tr>
+<tr>
+<td>Sessions blocked by your open transaction are listed (PostgreSQL, MySQL)</td>
+<td><code>blocked_sessions_are_listed_while_a_safe_run_waits</code></td>
+</tr>
+<tr>
+<td>A safe run gives up after 5 seconds on a lock held by someone else</td>
+<td><code>a_lock_held_by_someone_else_gives_up_after_five_seconds</code></td>
+</tr>
+<tr>
+<td>Server-side time limits apply while a safe run is open and are put back afterwards</td>
+<td><code>postgres_limits_apply_only_inside_the_safe_run</code>, <code>mysql_limits_are_restored_after_the_safe_run</code></td>
+</tr>
+<tr>
+<td>A script that rolls back its own transaction is refused before anything runs</td>
+<td><code>postgres_a_rollback_inside_a_script_cannot_commit_the_rest</code>, <code>a_script_takes_one_route</code></td>
+</tr>
+<tr>
+<td>A plan that runs its statement is judged by that statement, however its options are written</td>
+<td><code>postgres_a_quoted_plan_option_is_still_an_option</code>, <code>postgres_a_plan_option_with_a_value_is_not_the_statement</code>, <code>plan_options_are_read_by_their_shape</code></td>
+</tr>
+<tr>
+<td>A <code>DELETE</code> or <code>UPDATE</code> after a <code>SEARCH</code> or <code>CYCLE</code> clause is a write</td>
+<td><code>postgres_a_write_after_a_search_or_cycle_clause_is_not_a_read</code></td>
+</tr>
+<tr>
+<td>A cursor is judged by the query it runs</td>
+<td><code>postgres_a_held_cursor_runs_its_query</code></td>
+</tr>
+<tr>
+<td><code>COMMIT PREPARED</code>, <code>ROLLBACK PREPARED</code> and <code>COPY … FROM PROGRAM</code> are writes with no Rollback</td>
+<td><code>postgres_a_prepared_transaction_is_not_settled_as_a_read</code>, <code>postgres_a_program_run_by_copy_is_not_offered_a_rollback</code></td>
+</tr>
+<tr>
+<td>A statement that cannot be rolled back runs only after you confirm it, and no Rollback is offered</td>
+<td><code>statements_that_cannot_be_rolled_back_run_only_when_confirmed</code>, <code>mysql_tables_without_transactions_are_named_before_writing</code></td>
+</tr>
+<tr>
+<td>If the connection drops while the dialog is open, nothing is committed</td>
+<td><code>a_connection_lost_during_the_wait_commits_nothing</code></td>
+</tr>
+<tr>
+<td>If the connection drops during <code>COMMIT</code>, Raica says it does not know the outcome and does not run it again</td>
+<td><code>a_safe_run_commit_cut_off_is_reported_as_unknown</code>, <code>a_connection_lost_during_commit_is_reported_as_unknown</code></td>
+</tr>
+<tr>
+<td>Enter, <code>Esc</code> and the close button roll back, also when <code>Tab</code> has moved to Commit; from the keyboard only <code>Space</code> on Commit commits</td>
+<td>by hand</td>
+</tr>
+</tbody>
+</table></div>
+<p>With manual commit on Prod, a transaction left idle for 5 minutes is rolled back (the three <code>*_tries_writes_before_committing_them</code> tests). The pending row count in the status bar and the warning one minute earlier were checked by hand.</p>
+<h2 id="undo">Undo</h2>
+<p>A safe run of one plain <code>UPDATE</code> or <code>DELETE</code>, or of a save from the data grid, can be undone from History for 7 days after it is committed. Raica keeps the old rows on your computer and writes them back through another safe run.</p>
+<p><strong>Undo writes a row only if it still holds exactly what your statement left there.</strong> A row changed, deleted or recreated since is listed and left alone.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Promise</th>
+<th>Proof</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A grid save that changes, deletes and adds rows is undone as a whole, in the reverse order, on all three engines</td>
+<td><code>grid_undo_reverses_updates_deletes_and_new_rows</code>, <code>grid_undo_writes_back_in_the_reverse_order</code></td>
+</tr>
+<tr>
+<td>Undoing an added row removes exactly that row, by the key the server gave it</td>
+<td><code>grid_undo_removes_exactly_the_row_the_server_numbered</code>, <code>mysql_grid_undo_follows_a_number_typed_as_zero</code></td>
+</tr>
+<tr>
+<td>After a grid save, rows someone else changed, deleted or recreated are listed and left alone</td>
+<td><code>grid_undo_leaves_rows_someone_else_touched</code></td>
+</tr>
+<tr>
+<td>A grid save that cannot be undone says why before Commit, and can still be committed</td>
+<td><code>grid_saves_that_cannot_be_undone_say_why</code>, <code>mysql_grid_undo_is_refused_when_the_new_key_cannot_be_known</code></td>
+</tr>
+<tr>
+<td><code>NULL</code>, decimals, timestamps with time zones, binary, JSON, unicode and quotes come back exactly</td>
+<td><code>postgres_undo_puts_every_value_back</code>, <code>mysql_undo_puts_every_value_back</code>, <code>sqlite_undo_puts_every_value_back</code></td>
+</tr>
+<tr>
+<td>Session settings at the time of the undo do not change what is written</td>
+<td><code>postgres_undo_is_not_moved_by_session_settings</code>, <code>mysql_undo_is_not_moved_by_session_settings</code>, <code>postgres_undo_puts_text_back_whatever_character_set_the_session_uses</code>, <code>mysql_undo_puts_text_back_whatever_character_set_the_session_uses</code></td>
+</tr>
+<tr>
+<td>Columns the statement did not change are not written, and an automatic update time keeps its old value</td>
+<td><code>undo_leaves_columns_the_statement_did_not_change</code>, <code>mysql_undo_keeps_an_automatic_update_time</code>, <code>sqlite_undo_gives_a_deleted_row_its_rowid_back</code></td>
+</tr>
+<tr>
+<td>Rows changed by someone else are listed and not overwritten, even when only the case of a letter differs</td>
+<td><code>a_row_someone_else_changed_is_listed_and_not_overwritten</code>, <code>a_change_of_case_counts_as_someone_elses_change</code></td>
+</tr>
+<tr>
+<td>Rows the statement left as they were are not part of the undo</td>
+<td><code>rows_the_statement_left_as_they_were_are_not_part_of_the_undo</code></td>
+</tr>
+<tr>
+<td>Only plain statements qualify: no subquery, join, <code>LIMIT</code>, or function whose value may differ a second time</td>
+<td><code>reads_a_plain_update_and_delete</code>, <code>refuses_what_it_cannot_prove</code></td>
+</tr>
+<tr>
+<td>Tables with triggers, cascading foreign keys in either direction, generated or identity columns, partitions, inheritance, no primary key, or types that may not be written back exactly are refused with the reason; so is changing the key itself</td>
+<td><code>postgres_refuses_what_it_cannot_undo_and_says_why</code>, <code>mysql_refuses_what_it_cannot_undo_and_says_why</code>, <code>sqlite_refuses_what_it_cannot_undo_and_says_why</code>, <code>mysql_refuses_json_that_would_come_back_as_a_string</code>, <code>sees_a_conflict_clause_that_replaces_rows</code></td>
+</tr>
+<tr>
+<td>A MySQL account that may not be able to see every trigger and foreign key gets no undo</td>
+<td><code>mysql_refuses_an_account_that_cannot_see_every_trigger_and_key</code></td>
+</tr>
+<tr>
+<td>At most 1,000 rows and 8 MiB of old values</td>
+<td><code>a_thousand_rows_can_be_undone_and_one_more_cannot</code>, <code>old_values_too_large_to_keep_are_refused</code></td>
+</tr>
+<tr>
+<td>The rows read beforehand must be exactly the rows the statement changed, and nothing else may have been written</td>
+<td><code>postgres_refuses_when_a_row_appears_between_the_read_and_the_statement</code>, <code>postgres_refuses_when_written_tables_are_not_reported</code></td>
+</tr>
+<tr>
+<td>If the old rows cannot be read, the statement still runs and the dialog says it cannot be undone</td>
+<td><code>postgres_still_runs_a_statement_whose_old_rows_cannot_be_read</code></td>
+</tr>
+<tr>
+<td>The undo is refused on another server, database or file, or once the table has changed</td>
+<td><code>postgres_undo_is_refused_on_another_database</code>, <code>sqlite_undo_is_refused_when_the_file_was_replaced</code>, <code>undo_is_refused_once_the_table_is_not_the_same</code>, <code>undo_goes_back_to_the_same_table_whatever_the_search_path_says</code></td>
+</tr>
+<tr>
+<td>Every restored row is read back before Commit is offered; one difference and nothing is written</td>
+<td><code>an_undo_that_would_not_read_back_writes_nothing</code></td>
+</tr>
+<tr>
+<td>The old rows are in files only your account can read, deleted after 7 days or with their connection</td>
+<td><code>keeps_undo_data_private_and_shrinks_it_in_place</code>, <code>deletes_undo_data_after_seven_days</code>, <code>deleting_a_connection_deletes_its_undo_data</code></td>
+</tr>
+<tr>
+<td>The old rows are saved before Commit is possible, and dropped when nothing was committed</td>
+<td>by hand</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="compare-and-analyze-pro">Compare and analyze (Pro)</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Promise</th>
+<th>Proof</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A schema script leaves out drops and type changes unless you tick them</td>
+<td><code>postgres_schema_script_makes_the_target_like_the_source</code>, <code>mysql_schema_script_makes_the_target_like_the_source</code>, <code>sqlite_schema_script_makes_the_target_like_the_source</code></td>
+</tr>
+<tr>
+<td>A data script has no <code>DELETE</code> unless you tick it</td>
+<td><code>postgres_data_script_makes_the_target_like_the_source</code>, <code>mysql_data_script_makes_the_target_like_the_source</code>, <code>sqlite_data_script_makes_the_target_like_the_source</code></td>
+</tr>
+<tr>
+<td>A table without a primary key is not compared</td>
+<td><code>data_compare_refuses_a_table_without_a_primary_key</code></td>
+</tr>
+<tr>
+<td>A stopped data compare shows no result</td>
+<td><code>a_stopped_data_compare_reports_no_result</code></td>
+</tr>
+<tr>
+<td>More than 10,000 differences give counts and no script</td>
+<td><code>more_than_ten_thousand_changes_get_a_count_and_no_script</code></td>
+</tr>
+<tr>
+<td>Slow queries enables nothing on the server</td>
+<td><code>postgres_slow_queries_say_what_is_missing_and_enable_nothing</code></td>
+</tr>
+<tr>
+<td>A data script changes the rows it names, whatever the time zone, character set or quoting rules of the session that runs it</td>
+<td><code>postgres_data_script_changes_the_rows_it_names_whatever_the_session_settings</code>, <code>mysql_data_script_changes_the_rows_it_names_whatever_the_session_settings</code></td>
+</tr>
+<tr>
+<td>A data script run as a whole that stops midway leaves the session time zone, <code>sql_mode</code>, and character set as they were</td>
+<td><code>a_mysql_data_script_that_fails_midway_leaves_the_session_as_it_began</code>, <code>a_postgres_data_script_that_fails_midway_leaves_the_session_as_it_began</code>; the editor's own loop by hand</td>
+</tr>
+<tr>
+<td>A SQLite compare stops at text that could not be written back as it is</td>
+<td><code>sqlite_data_compare_refuses_text_it_could_not_write_back</code></td>
+</tr>
+<tr>
+<td>These screens connect read-only and open scripts in the editor without running them</td>
+<td>by hand</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="any-connection">Any connection</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Promise</th>
+<th>Proof</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Destructive statements (<code>DROP</code>, <code>TRUNCATE</code>, <code>DELETE</code> or <code>UPDATE</code> without <code>WHERE</code>) are confirmed, with the target named</td>
+<td><code>names_what_each_destructive_statement_would_destroy</code>, <code>a_delete_without_where_names_the_table_on_the_button</code>, <code>a_safe_run_replaces_the_write_confirmation_but_not_the_destructive_one</code></td>
+</tr>
+<tr>
+<td>A write that was cut off at a blank line is confirmed</td>
+<td><code>a_write_cut_at_a_blank_line_is_confirmed_on_any_connection</code></td>
+</tr>
+<tr>
+<td>A read-only connection refuses writes, in the app and on the server</td>
+<td><code>enforces_read_only</code></td>
+</tr>
+<tr>
+<td>Saving grid edits changes all rows or none when a row no longer matches</td>
+<td><code>applies_changes_and_rolls_back_conflicts</code></td>
+</tr>
+<tr>
+<td>A save is rolled back, not reported as done, when a SQLite table skips a new row</td>
+<td><code>sqlite_a_row_the_table_skips_is_not_reported_as_added</code></td>
+</tr>
+<tr>
+<td>In a confirmation, Enter never presses the red button</td>
+<td>by hand</td>
+</tr>
+<tr>
+<td>A grid edit changes the row the grid showed, whatever date format the session uses</td>
+<td><code>a_grid_save_changes_the_row_it_showed_whatever_the_session_formats</code></td>
+</tr>
+<tr>
+<td>A grid save or deletion changes the row that was shown, or nothing</td>
+<td><code>postgres_a_grid_save_changes_the_shown_row_or_nothing</code>, <code>mysql_a_grid_save_changes_the_shown_row_or_nothing</code>, <code>sqlite_a_grid_save_changes_the_shown_row_or_nothing</code></td>
+</tr>
+<tr>
+<td>A key that cannot name one row, or a session setting that would read it differently, stops the save</td>
+<td><code>mysql_a_timestamp_key_in_a_repeated_hour_is_refused</code>, <code>mysql_a_save_is_refused_when_the_session_reads_keys_differently</code>, <code>postgres_a_save_is_refused_when_the_session_reads_keys_differently</code></td>
+</tr>
+<tr>
+<td>A new grid row is added as typed, or not at all</td>
+<td><code>postgres_a_new_row_is_added_as_typed_or_not_at_all_after_client_encoding_changes</code></td>
+</tr>
+<tr>
+<td>Exported dates and floating point numbers load back unchanged</td>
+<td><code>postgres_exported_values_load_back_unchanged</code>, <code>mysql_exported_floats_load_back_unchanged</code>, <code>sqlite_exported_reals_load_back_unchanged</code></td>
+</tr>
+<tr>
+<td>Losing a connection with uncommitted work is reported, not silently retried</td>
+<td><code>a_lost_connection_with_pending_work_is_reported</code></td>
+</tr>
+<tr>
+<td>A connection that went silent, as after sleep or a network drop, is replaced, and uncommitted work on it is reported as lost (PostgreSQL, MySQL)</td>
+<td>the four <code>*_after_the_network_goes_silent</code> and <code>*_when_the_network_goes_silent</code> tests</td>
+</tr>
+<tr>
+<td>Cancel drops what is waiting for the connection first; the statement running ahead of it is stopped only by cancelling again</td>
+<td><code>cancelling_what_is_waiting_leaves_the_running_statement_alone</code></td>
+</tr>
+<tr>
+<td>Exporting all rows runs only a single query that reads, again, inside a read-only transaction</td>
+<td><code>only_a_single_read_that_returns_rows_can_be_run_again</code>, the three <code>exporting_every_row_reads_again_without_writing</code> tests</td>
+</tr>
+<tr>
+<td>On Prod, exporting all rows asks before it runs the query again</td>
+<td>by hand</td>
+</tr>
+<tr>
+<td>MySQL statements that would commit your pending work by themselves are refused, and so is one Raica cannot tell, such as <code>EXECUTE</code>. A procedure you <code>CALL</code> can still commit; Raica then says the work is gone</td>
+<td><code>mysql_statements_that_would_commit_pending_work_are_refused</code>, <code>refuses_to_commit_pending_work_as_a_side_effect</code>, <code>mysql_a_prepared_statement_cannot_commit_pending_writes</code>, <code>mysql_ordinary_statements_run_while_writes_are_pending</code></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="csv-import">CSV import</h2>
+<p>Imported rows cannot be undone, and the safe run says so before Commit.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Promise</th>
+<th>Proof</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>On Prod an import goes through Safe run; Rollback keeps nothing and Commit writes every value as it is in the file</td>
+<td><code>production_and_read_only_connections_hold_an_import_back</code>, <code>a_file_arrives_exactly_on_every_engine</code></td>
+</tr>
+<tr>
+<td>An import writes what the file holds or nothing, whatever character set the session uses</td>
+<td><code>an_import_writes_what_the_file_holds_or_nothing_whatever_character_set_the_session_uses</code></td>
+</tr>
+<tr>
+<td>One bad row keeps nothing and is named by its line in the file</td>
+<td><code>one_bad_row_leaves_nothing_and_names_its_line</code>, <code>a_nul_character_stops_a_postgres_import_at_its_line</code></td>
+</tr>
+<tr>
+<td>A read-only connection takes no import</td>
+<td><code>production_and_read_only_connections_hold_an_import_back</code></td>
+</tr>
+<tr>
+<td>A cancelled import keeps nothing, also when it is stopped during its last rows or while it waits for a lock</td>
+<td><code>a_running_import_can_be_cancelled_and_leaves_nothing</code>, <code>stop_is_obeyed_while_the_last_rows_are_going_in</code>, <code>stop_frees_an_import_that_waits_for_a_lock</code></td>
+</tr>
+<tr>
+<td>Stopping an import keeps the edits already waiting for your Commit, also when the stop reaches the server late</td>
+<td><code>stopping_an_import_keeps_the_edits_already_waiting_for_commit</code>, <code>a_cleanup_statement_that_fails_once_keeps_the_edits_waiting_for_commit</code></td>
+</tr>
+<tr>
+<td>Commit is not reported as done when PostgreSQL has already given up the transaction, after a late Stop or any other failed statement, whether you press Commit or type it</td>
+<td><code>a_commit_is_not_reported_once_postgres_has_given_up_the_transaction</code>, <code>commit_is_refused_after_a_late_stop_hits_the_schema_read_that_follows_a_set</code>, <code>a_typed_commit_is_refused_when_postgres_has_given_up_the_transaction</code></td>
+</tr>
+<tr>
+<td>Commit is not reported as done when the server rolled the transaction back by itself: a MySQL deadlock or a procedure, a SQLite trigger</td>
+<td><code>commit_is_refused_after_a_mysql_deadlock_on_a_read_rolled_the_transaction_back</code>, <code>commit_is_refused_after_a_mysql_procedure_ended_the_transaction</code>, <code>commit_is_refused_after_sqlite_rolls_the_transaction_back_by_itself</code>; a full rollback on MySQL lock wait timeout by hand</td>
+</tr>
+<tr>
+<td>After MySQL rolled the transaction back, your next statement is refused instead of committing by itself</td>
+<td><code>nothing_is_written_by_itself_after_a_mysql_deadlock_rolled_the_transaction_back</code></td>
+</tr>
+<tr>
+<td>Nothing is committed when the check right before <code>COMMIT</code> fails, for manual commit, grid saves and Safe run</td>
+<td><code>a_commit_whose_check_fails_is_not_reported_as_done</code>, <code>a_grid_save_whose_check_fails_writes_nothing</code>, <code>a_safe_run_whose_check_fails_is_not_reported_as_committed</code></td>
+</tr>
+<tr>
+<td>Commit is refused while an import is running</td>
+<td><code>a_commit_pressed_while_an_import_runs_does_not_commit_it</code></td>
+</tr>
+<tr>
+<td>With manual commit the import joins your transaction and Rollback removes it</td>
+<td><code>an_import_runs_on_its_own_or_joins_an_open_transaction</code></td>
+</tr>
+<tr>
+<td>A file whose first line changed since the preview is refused</td>
+<td><code>a_file_that_changed_since_the_preview_is_refused</code>, <code>a_headerless_file_that_changed_since_the_preview_is_refused</code></td>
+</tr>
+<tr>
+<td>MySQL does not shorten or convert a value to make it fit</td>
+<td><code>mysql_does_not_bend_values_to_fit</code></td>
+</tr>
+<tr>
+<td>A table without transactions is refused</td>
+<td><code>mysql_tables_without_transactions_take_no_import</code></td>
+</tr>
+<tr>
+<td>An import never replaces a row, even in a SQLite table declared <code>ON CONFLICT REPLACE</code></td>
+<td><code>sqlite_never_replaces_a_row_on_import</code></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="sessions-and-table-changes">Sessions and table changes</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Promise</th>
+<th>Proof</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rename, Truncate and Drop from the tree name the table's schema and add no <code>CASCADE</code></td>
+<td><code>a_table_change_names_its_schema_and_cascades_nothing</code>, <code>postgres_runs_the_statements_the_tree_writes</code>, <code>mysql_runs_the_statements_the_tree_writes_in_the_table_s_own_database</code>, <code>sqlite_runs_the_statements_the_tree_writes</code></td>
+</tr>
+<tr>
+<td>They open the statement in the editor without running it, and are absent on read-only connections</td>
+<td>by hand</td>
+</tr>
+<tr>
+<td>Cancel statement stops only the statement the list showed</td>
+<td><code>postgres_cancels_only_the_statement_that_was_shown</code>, <code>mysql_cancels_only_the_statement_that_was_shown</code></td>
+</tr>
+<tr>
+<td>Terminate session ends only the session the list showed, never the one asking, and is refused on a read-only session</td>
+<td><code>postgres_terminates_the_chosen_session_and_no_other</code>, <code>mysql_terminates_the_chosen_session_and_no_other</code></td>
+</tr>
+<tr>
+<td>Both ask first, naming the session and the connection</td>
+<td>by hand</td>
+</tr>
+<tr>
+<td>The list shows who blocks whom</td>
+<td><code>postgres_lists_sessions_and_who_blocks_whom</code>, <code>mysql_lists_sessions_and_who_blocks_whom</code>, <code>mysql_names_who_holds_up_a_change_of_a_table</code></td>
+</tr>
+<tr>
+<td>An account that cannot see everything is told so</td>
+<td><code>postgres_says_when_other_sessions_statements_are_hidden</code>, <code>mysql_says_when_it_shows_only_your_own_sessions</code></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="compatible-servers">Compatible servers</h2>
+<p>MariaDB and TiDB are reached through the MySQL choice, CockroachDB through the PostgreSQL choice.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Promise</th>
+<th>Proof</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A statement wrapped in another is judged by what it runs: MariaDB <code>SET STATEMENT … FOR</code> and <code>ANALYZE</code>, CockroachDB and TiDB <code>EXPLAIN ANALYZE</code>, TiDB <code>DESC ANALYZE</code> and <code>TRACE</code></td>
+<td><code>mariadb_set_statement_cannot_skip_a_safe_run</code>, <code>mariadb_analyze_of_a_write_is_warned_and_stays_pending</code>, <code>mariadb_a_block_hidden_in_a_comment_is_not_a_read</code>, <code>cockroach_explain_analyze_is_judged_by_what_it_runs</code>, <code>tidb_desc_analyze_cannot_skip_a_safe_run</code></td>
+</tr>
+<tr>
+<td>A write inside the square brackets of a CockroachDB query is a write</td>
+<td><code>cockroach_a_write_inside_a_query_is_not_a_read</code></td>
+</tr>
+<tr>
+<td>A <code>SET</code> or <code>RESET</code> that reaches past the session is a write</td>
+<td><code>cockroach_cluster_settings_cannot_skip_a_safe_run</code>, <code>tidb_bindings_and_roles_are_not_session_settings</code>, <code>a_set_that_reaches_past_the_session_is_a_write</code> (<code>SET CONFIG</code>, by the text check only)</td>
+</tr>
+<tr>
+<td><code>SET DEFAULT ROLE</code>, which commits pending work on MySQL and MariaDB, never runs behind a Safe run or a pending change</td>
+<td><code>mysql_set_default_role_cannot_commit_behind_a_safe_run</code>, <code>mariadb_set_default_role_cannot_commit_behind_a_safe_run</code></td>
+</tr>
+<tr>
+<td>A comment that only TiDB runs, <code>/*T! … */</code>, is read both ways, so a write inside it is seen</td>
+<td><code>tidb_a_write_inside_a_tidb_comment_is_not_a_read</code></td>
+</tr>
+<tr>
+<td>A statement that may commit is refused while writes are waiting on MariaDB and TiDB</td>
+<td><code>mariadb_a_statement_that_commits_is_refused_while_writes_are_pending</code>, <code>tidb_a_statement_that_commits_is_refused_while_writes_are_pending</code></td>
+</tr>
+<tr>
+<td>A schema change on CockroachDB does not commit the changes waiting before it</td>
+<td><code>cockroach_ddl_never_commits_pending_writes</code>, <code>cockroach_no_setting_lets_a_schema_change_commit_pending_writes</code></td>
+</tr>
+<tr>
+<td>A CockroachDB statement that commits your transaction is shown as a commit</td>
+<td><code>cockroach_a_statement_that_commits_is_never_offered_a_rollback</code></td>
+</tr>
+<tr>
+<td>A statement CockroachDB already committed is not offered Rollback</td>
+<td><code>cockroach_a_finished_statement_is_never_offered_a_rollback</code></td>
+</tr>
+<tr>
+<td>A plain <code>SET</code> on TiDB cannot change a setting of the whole server</td>
+<td><code>tidb_a_session_setting_never_changes_the_server</code></td>
+</tr>
+<tr>
+<td>A TiDB server set to ignore <code>READ ONLY</code> refuses a read-only connection instead</td>
+<td><code>tidb_read_only_is_never_accepted_and_ignored</code></td>
+</tr>
+<tr>
+<td>Locking reads and export keep working on a TiDB server that ignores such clauses</td>
+<td><code>tidb_reads_still_work_where_the_server_ignores_clauses</code></td>
+</tr>
+<tr>
+<td>A commit the server cannot confirm is reported as unknown</td>
+<td><code>a_commit_the_server_cannot_confirm_is_reported_as_unknown</code></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="choosing-the-connection-type">Choosing the connection type</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Promise</th>
+<th>Proof</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A new connection is not saved until you choose its type</td>
+<td><code>a_connection_is_not_saved_before_its_type_is_chosen</code></td>
+</tr>
+<tr>
+<td>Marking a server on another machine as Local is questioned</td>
+<td><code>only_a_server_elsewhere_marked_local_is_questioned</code>, <code>only_this_machine_counts_as_local</code></td>
+</tr>
+<tr>
+<td>Older connections that point elsewhere and are marked Local are shown once for review</td>
+<td>detection as above; showing it once, by hand</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="imported-connections">Imported connections</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Promise</th>
+<th>Proof</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A type is filled in only where DBeaver's answer is certain: a Development server elsewhere is left for you to choose</td>
+<td><code>the_type_follows_dbeaver_only_where_it_is_certain</code>, <code>a_shared_network_profile_supplies_the_tunnel_and_a_missing_one_is_said</code></td>
+</tr>
+<tr>
+<td>A <code>.pgpass</code> line never gets a type by itself</td>
+<td><code>pgpass_lines_become_connections_that_still_need_a_type</code></td>
+</tr>
+<tr>
+<td>A tunnel whose settings could run a command is not imported</td>
+<td><code>a_tunnel_that_could_run_a_command_is_not_imported</code></td>
+</tr>
+<tr>
+<td>Nothing is imported while a ticked connection has no type</td>
+<td>by hand</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="server-identity">Server identity</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Promise</th>
+<th>Proof</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>verify-ca</code> and <code>verify-full</code> accept your authority and reject another, saying why</td>
+<td><code>the_right_authority_verifies_the_server</code>, <code>another_authority_is_rejected_with_the_reason</code></td>
+</tr>
+<tr>
+<td>Only <code>verify-full</code> checks the host name</td>
+<td><code>only_verify_full_checks_the_host_name</code></td>
+</tr>
+<tr>
+<td><code>verify-ca</code> needs a CA file; <code>verify-full</code> without one trusts only the system store</td>
+<td><code>verify_ca_needs_a_readable_authority_file</code>, <code>verify_ca_cannot_be_saved_without_an_authority_file</code>, <code>verify_full_without_a_file_trusts_only_the_system_store</code></td>
+</tr>
+<tr>
+<td>The status bar reports what the connection got, not what was asked</td>
+<td><code>the_transport_reports_what_happened_not_what_was_asked</code></td>
+</tr>
+<tr>
+<td>Cancelling and reconnecting use the same TLS settings</td>
+<td><code>cancelling_and_reconnecting_keep_the_same_tls_settings</code></td>
+</tr>
+<tr>
+<td>A new remote connection starts at <code>require</code></td>
+<td><code>a_new_remote_connection_asks_for_tls_unless_told_otherwise</code></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="ssh-tunnel">SSH tunnel</h2>
+<p>These are proved by <code>crates/raica-drivers/tests/tunnel.rs</code> against an SSH server in a container.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Promise</th>
+<th>Proof</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A tunnelled connection never counts as this computer</td>
+<td><code>a_tunnelled_connection_never_counts_as_local</code></td>
+</tr>
+<tr>
+<td><code>verify-full</code> checks the host you typed, not the local end of the tunnel</td>
+<td><code>verify_full_checks_the_typed_host_not_the_loopback_end_of_the_tunnel</code></td>
+</tr>
+<tr>
+<td>An unknown host key is refused</td>
+<td><code>an_unknown_host_key_is_refused_with_the_command_to_run</code></td>
+</tr>
+<tr>
+<td>Nothing is sent to the local port before <code>ssh</code> itself says it is forwarding it</td>
+<td><code>nothing_is_sent_to_the_local_port_before_ssh_says_it_is_forwarding</code></td>
+</tr>
+<tr>
+<td>SSH settings that could be read as options or shell text are refused</td>
+<td><code>ssh_settings_that_could_be_read_as_options_or_shell_text_are_refused</code></td>
+</tr>
+<tr>
+<td>Disconnecting leaves no <code>ssh</code> process</td>
+<td><code>disconnecting_leaves_no_ssh_behind</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>An <code>ssh</code> left behind by a killed app is closed at the next launch. This was checked by hand.</p>
+<h2 id="passwords-and-settings">Passwords and settings</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Promise</th>
+<th>Proof</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>With a keyring, passwords are in no file of Raica</td>
+<td><code>passwords_go_to_the_keyring_and_not_to_any_file</code></td>
+</tr>
+<tr>
+<td>Moving from the old file loses no password, even if the keyring fails halfway</td>
+<td><code>a_migration_that_fails_midway_loses_no_password</code>, <code>the_old_file_is_backed_up_and_the_backup_goes_on_a_later_launch</code>, <code>the_backup_stays_while_the_keyring_cannot_give_it_back</code></td>
+</tr>
+<tr>
+<td>A locked keyring gets nothing written to a file and nothing overwritten</td>
+<td><code>a_locked_keyring_gets_nothing_written_to_a_file_and_nothing_overwritten</code>, <code>a_machine_that_used_its_keyring_does_not_fall_back_to_a_file</code></td>
+</tr>
+<tr>
+<td>Without a keyring the password file is readable only by your account</td>
+<td><code>without_a_keyring_passwords_stay_in_a_private_file</code></td>
+</tr>
+<tr>
+<td>A duplicate gets its own copy of the password, or is not made when the password cannot be read</td>
+<td><code>a_duplicate_keeps_the_settings_and_the_password_under_its_own_id</code>, <code>a_connection_whose_password_cannot_be_read_is_not_duplicated</code></td>
+</tr>
+<tr>
+<td>Deleting a connection deletes its password</td>
+<td><code>saves_updates_and_deletes_profiles_with_private_secrets</code>, <code>a_password_deleted_while_the_keyring_was_locked_is_removed_later</code></td>
+</tr>
+<tr>
+<td>Settings from a newer version are not overwritten; older ones are backed up before upgrading</td>
+<td><code>refuses_to_touch_files_written_by_a_newer_version</code>, <code>backs_up_files_of_an_older_version_before_upgrading_them</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>The Linux keyring is also tested against a real, private <code>gnome-keyring-daemon</code> with <code>./scripts/keyring-test.sh</code>. The macOS Keychain code has never been run.</p>
+<h2 id="ai-tools">AI tools</h2>
+<p>These apply to <code>raica mcp</code>. The guide is <a href="ai-tools.html">Let AI tools read your database</a>.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Promise</th>
+<th>Proof</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Only a connection you opened to AI tools can be used, and no password is returned</td>
+<td><code>only_connections_opened_to_ai_tools_can_be_used</code></td>
+</tr>
+<tr>
+<td>Writes are refused on every engine, including a second statement after <code>COMMIT;</code> or hidden in a comment, writing functions, data-modifying CTEs, <code>SELECT INTO</code>, MySQL executable comments, and SQLite <code>ATTACH</code> and <code>PRAGMA</code></td>
+<td><code>postgres_answers_reads_and_refuses_every_write</code>, <code>mysql_answers_reads_and_refuses_every_write</code>, <code>sqlite_answers_reads_and_refuses_every_write</code></td>
+</tr>
+<tr>
+<td>Comments, escape strings and MySQL executable comments cannot hide a function or a file write from that check</td>
+<td><code>a_comment_the_server_does_not_see_hides_nothing</code>, <code>a_skipped_version_comment_ends_where_the_server_ends_it</code>, <code>a_postgres_escape_string_continued_on_the_next_line_hides_nothing</code>, <code>functions_that_change_the_server_behind_a_rollback_are_refused</code></td>
+</tr>
+<tr>
+<td>The text is checked before it reaches the server: one statement, a query, classified as a read, no row lock, no function known to act outside a transaction</td>
+<td><code>a_second_statement_is_refused_wherever_it_hides</code>, <code>only_query_statements_open_the_door</code>, <code>the_classifier_refuses_every_way_to_write_from_a_query</code>, <code>row_locks_are_refused</code>, <code>functions_that_outlive_a_rollback_are_refused_however_they_are_written</code></td>
+</tr>
+<tr>
+<td>Without that check, the server or SQLite still refuses a plain write and a second statement</td>
+<td><code>postgres_read_only_queries_cannot_write_even_without_the_classifier</code>, <code>mysql_read_only_queries_cannot_write_even_without_the_classifier</code>, <code>sqlite_read_only_queries_cannot_write_or_reach_other_files</code>, <code>postgres_read_only_queries_take_one_statement_only</code>, <code>mysql_read_only_queries_take_one_statement_only</code></td>
+</tr>
+<tr>
+<td>Rows, size of an answer, size of a value, and running time are limited</td>
+<td><code>rows_bytes_and_cells_are_capped</code>, <code>a_slow_statement_is_stopped_at_the_time_limit</code></td>
+</tr>
+<tr>
+<td>Large answers are not held in memory whole, and a statement SQLite cannot interrupt ends <code>raica mcp</code> after 45 seconds</td>
+<td><code>large_answers_do_not_grow_the_server</code>, <code>a_statement_that_cannot_be_interrupted_does_not_outlive_the_time_limit</code></td>
+</tr>
+<tr>
+<td>A request line over 1 MiB, or one that is not text, is refused and the server goes on</td>
+<td><code>a_line_too_long_or_not_text_is_refused_and_the_server_goes_on</code></td>
+</tr>
+<tr>
+<td>Listing and describing a SQLite file does not rewrite it</td>
+<td><code>looking_at_a_sqlite_file_does_not_rewrite_it</code></td>
+</tr>
+<tr>
+<td>A MySQL <code>FLOAT</code> is returned in full</td>
+<td><code>mysql_read_only_queries_show_floats_in_full</code></td>
+</tr>
+<tr>
+<td>No rows are returned when History cannot be written</td>
+<td><code>nothing_is_returned_when_history_cannot_be_written</code></td>
+</tr>
+<tr>
+<td>Opening a Production connection to AI tools is asked again when its server changes</td>
+<td><code>opening_production_to_ai_tools_is_asked_once_per_server</code></td>
+</tr>
+<tr>
+<td>A duplicate is not open to AI tools, nor is a connection you mark Production in the review of Local connections</td>
+<td><code>a_duplicate_keeps_the_settings_and_the_password_under_its_own_id</code>, <code>marking_a_connection_production_in_the_review_closes_it_to_ai_tools</code></td>
+</tr>
+<tr>
+<td>Enter does not confirm the Production question</td>
+<td>by hand</td>
+</tr>
+</tbody>
+</table></div>
+<p>On MySQL and MariaDB a read-only transaction does not stop a procedure that commits on its own, <code>INTO OUTFILE</code>, or server administration statements. Only the check of the text stops those. MariaDB was checked by hand.</p>
+<p>One PostgreSQL row can be up to 1 GB, and <code>raica mcp</code> holds such a row whole before it cuts the values, so a statement built to return one can make it use about 2 GB for that moment.</p>
+<h2 id="what-raica-cannot-stop">What Raica cannot stop</h2>
+<p><strong>The connection type is your answer.</strong> Safe run only happens on connections marked Prod. A port forward you set up yourself makes a remote server look like this computer, so Raica will not question marking it Local.</p>
+<p><strong>Undo is narrow and compares values, not history.</strong> Scripts with several statements and writes made outside a safe run have no undo. On MySQL, a new row whose key comes from a default other than <code>AUTO_INCREMENT</code>, or is stored differently from what was typed, has no undo. A row that someone changed and then set back to exactly what your statement had written looks untouched, and undo will restore it. Whatever the write set in motion elsewhere, such as replication consumers, caches or messages, is not taken back. A copy of a server answering at the same address with the same identity cannot be told from the original.</p>
+<p><strong>Undo keeps production values on your disk.</strong> The files are not encrypted. They are removed after 7 days while Raica is running, or the next time it starts.</p>
+<p><strong>Reads are not held back.</strong> A <code>SELECT</code> that calls a function which writes is classified as a read and runs straight away. Exporting all rows is stricter, because the server refuses the write inside its read-only transaction, except on MySQL while you have a transaction of your own open.</p>
+<p><strong>A rollback does not undo everything.</strong> PostgreSQL sequences and MySQL auto-increment counters keep their new values. Triggers, functions and procedures that reach outside the transaction (<code>dblink</code>, a request to another service, a table without transactions) have already acted. MySQL reports the last case and Raica shows it; the others are invisible.</p>
+<p><strong>Row counts have limits.</strong></p>
+<ul>
+<li>MySQL counts only the statement's own rows, and for <code>UPDATE</code> the rows matched. Cascades and triggers are listed, not counted. Triggers are not listed if your account lacks the <code>TRIGGER</code> privilege.</li>
+<li>PostgreSQL gives no row count for <code>TRUNCATE</code> or <code>DROP</code>, and none at all when <code>track_counts</code> is off.</li>
+<li>SQLite writes to virtual tables are not counted.</li>
+</ul>
+<p><strong>The list of waiting sessions can be incomplete.</strong> MySQL sessions waiting for a metadata lock are not listed. PostgreSQL hides their SQL from accounts without <code>pg_read_all_stats</code>, and MySQL needs access to <code>performance_schema</code>.</p>
+<p><strong>Raica reads SQL as text.</strong> Its classification is careful but it is not the server's parser.</p>
+<p><strong>AI tools are not contained by a permission system.</strong> A function or view in your database can act outside a transaction under a name Raica does not know, and a tool reads everything the account can read.</p>
+<p><strong><code>prefer</code> and <code>require</code> do not verify the server.</strong> Use <code>verify-full</code> or <code>verify-ca</code> on networks you do not trust.</p>
+<h2 id="use-a-read-only-account">Use a read-only account</h2>
+<p>For looking at production, connect with an account that cannot write.</p>
+<p>PostgreSQL 14 or newer:</p>
+<pre><code class="language-sql">CREATE ROLE reader LOGIN PASSWORD 'choose-one';
+GRANT pg_read_all_data TO reader;
+ALTER ROLE reader SET default_transaction_read_only = on;
+</code></pre>
+<p>MySQL:</p>
+<pre><code class="language-sql">CREATE USER 'reader'@'%' IDENTIFIED BY 'choose-one';
+GRANT SELECT, SHOW VIEW ON shop.* TO 'reader'@'%';
+</code></pre>
+<p>The grants are what protect you. A <code>SECURITY DEFINER</code> function or procedure the account may execute still runs with its owner's rights.</p></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Apache 2.0 license</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Security</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Not affiliated with DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

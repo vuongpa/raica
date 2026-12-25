@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Safe run và hoàn tác - Raica</title>
+<meta name="description" content="Chương trình database native cho PostgreSQL, MySQL, MariaDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.">
+<link rel="icon" type="image/svg+xml" href="../../assets/img/raica.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="page-safe-run">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Ngôn ngữ"><a href="../../docs/safe-run.html" lang="en" hreflang="en">English</a><b>Tiếng Việt</b></span>
+</header>
+<nav class="menu"><a href="../index.html">Trang chủ</a><a href="../download.html">Tải về</a><a href="index.html" aria-current="page">Tài liệu</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Tài liệu</a></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html">Kết nối database</a></li><li><a href="safe-run.html" aria-current="page">Safe run và hoàn tác</a><ul><li><a href="#đọc-hộp-thoại">Đọc hộp thoại</a></li><li><a href="#giới-hạn-để-bảo-vệ-server">Giới hạn để bảo vệ server</a></li><li><a href="#câu-lệnh-không-rollback-được">Câu lệnh không rollback được</a></li><li><a href="#câu-lệnh-phá-huỷ-dữ-liệu">Câu lệnh phá huỷ dữ liệu</a></li><li><a href="#tự-commit-bằng-tay">Tự commit bằng tay</a></li><li><a href="#hoàn-tác-thay-đổi-đã-commit">Hoàn tác thay đổi đã commit</a></li><li><a href="#khi-nào-không-hoàn-tác-được">Khi nào không hoàn tác được</a></li><li><a href="#safe-run-không-làm-được-gì">Safe run không làm được gì</a></li></ul></li><li><a href="daily-work.html">Việc hằng ngày</a></li><li><a href="ai-tools.html">Cho công cụ AI đọc database</a></li><li><a href="pro.html">So sánh và phân tích (Pro)</a></li><li><a href="shortcuts.html">Phím tắt</a></li><li><a href="privacy.html">Riêng tư và an toàn</a></li><li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Mục lục</summary><ul><li><a href="index.html">Tài liệu</a></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html">Kết nối database</a></li><li><a href="safe-run.html" aria-current="page">Safe run và hoàn tác</a><ul><li><a href="#đọc-hộp-thoại">Đọc hộp thoại</a></li><li><a href="#giới-hạn-để-bảo-vệ-server">Giới hạn để bảo vệ server</a></li><li><a href="#câu-lệnh-không-rollback-được">Câu lệnh không rollback được</a></li><li><a href="#câu-lệnh-phá-huỷ-dữ-liệu">Câu lệnh phá huỷ dữ liệu</a></li><li><a href="#tự-commit-bằng-tay">Tự commit bằng tay</a></li><li><a href="#hoàn-tác-thay-đổi-đã-commit">Hoàn tác thay đổi đã commit</a></li><li><a href="#khi-nào-không-hoàn-tác-được">Khi nào không hoàn tác được</a></li><li><a href="#safe-run-không-làm-được-gì">Safe run không làm được gì</a></li></ul></li><li><a href="daily-work.html">Việc hằng ngày</a></li><li><a href="ai-tools.html">Cho công cụ AI đọc database</a></li><li><a href="pro.html">So sánh và phân tích (Pro)</a></li><li><a href="shortcuts.html">Phím tắt</a></li><li><a href="privacy.html">Riêng tư và an toàn</a></li><li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="safe-run-và-hoàn-tác">Safe run và hoàn tác</h1>
+<p>Kết nối loại <strong>Production</strong> hiện chữ <strong>Safe run</strong> trên thanh công cụ. Mọi câu lệnh ghi, kể cả lưu dữ liệu sửa trên bảng, đều chạy trong một transaction trước. Chưa bấm <strong>Commit</strong> thì chưa có gì được ghi.</p>
+<p><a class="picture" href="../../assets/img/safe-run-dialog.png"><img src="../../assets/img/safe-run-dialog.png" alt="Hộp thoại Safe run: số dòng bị xoá ở ba bảng, một phiên đang chờ, hai nút Commit và Rollback" width="599" height="274"></a></p>
+<h2 id="đọc-hộp-thoại">Đọc hộp thoại</h2>
+<ul>
+<li>Đích: kết nối, user, host và database.</li>
+<li>Câu SQL vừa chạy.</li>
+<li>Số dòng thay đổi ở từng bảng, và phần nào không đếm được, ví dụ dòng do trigger ghi trên MySQL.</li>
+<li>Thay đổi này có hoàn tác được không, kèm tối đa ba dòng trước và sau.</li>
+<li>Các phiên đang chờ khoá của bạn, có trên PostgreSQL và MySQL.</li>
+<li>Thời gian còn lại. Sau 30 giây Raica tự rollback.</li>
+</ul>
+<p><strong>Rollback</strong> là mặc định. <code>Enter</code>, <code>Esc</code> và nút đóng đều là rollback, kể cả khi bạn đã dùng <code>Tab</code> sang <strong>Commit</strong>. Muốn commit bằng bàn phím thì sang <strong>Commit</strong> rồi bấm <code>Space</code>.</p>
+<p><a class="picture" href="../../assets/img/undo-preview.png"><img src="../../assets/img/undo-preview.png" alt="Safe run của một câu UPDATE báo là hoàn tác được, kèm dòng trước và sau" width="596" height="275"></a></p>
+<h2 id="giới-hạn-để-bảo-vệ-server">Giới hạn để bảo vệ server</h2>
+<p>Nếu người khác đang giữ khoá mà câu lệnh cần, Safe run bỏ cuộc sau 5 giây. Trên PostgreSQL, câu lệnh chạy quá 60 giây bị dừng. Máy bạn ngủ hoặc mất mạng khi hộp thoại đang mở thì không có gì được commit, server tự rollback. Nếu mất kết nối đúng lúc đang commit, Raica báo là không biết kết quả và không tự chạy lại. Hãy kiểm dữ liệu trước khi thử lại.</p>
+<h2 id="câu-lệnh-không-rollback-được">Câu lệnh không rollback được</h2>
+<p>Có những câu lệnh có hiệu lực ngay, ví dụ <code>TRUNCATE</code> hay đổi cấu trúc bảng trên MySQL, hoặc ghi vào bảng không hỗ trợ transaction. Raica hỏi trước và báo <strong>Câu này không rollback được</strong>. Trường hợp này không có xem trước và không hoàn tác được.</p>
+<p>Trong Safe run, Raica từ chối <code>BEGIN</code>, <code>COMMIT</code>, <code>ROLLBACK</code> đi cùng câu ghi và các câu điều khiển transaction. Script trộn câu rollback được với câu không rollback được cũng bị từ chối.</p>
+<h2 id="câu-lệnh-phá-huỷ-dữ-liệu">Câu lệnh phá huỷ dữ liệu</h2>
+<p>Ở mọi kết nối, Raica hỏi trước khi chạy <code>DROP</code>, <code>TRUNCATE</code>, và <code>DELETE</code> hoặc <code>UPDATE</code> không có <code>WHERE</code>, kèm tên bảng. Trên Production, sau đó câu lệnh vẫn đi qua Safe run nếu rollback được.</p>
+<p>Một dòng trống kết thúc câu lệnh. Nếu dòng trống làm câu ghi bị cắt mất phần sau, chẳng hạn mất <code>WHERE</code>, Raica cảnh báo trước khi chạy.</p>
+<h2 id="tự-commit-bằng-tay">Tự commit bằng tay</h2>
+<p>Chọn <strong>Commit thủ công</strong> trên thanh công cụ để giữ một transaction qua nhiều câu lệnh. Trên Production, Raica hỏi trước mỗi câu ghi, thanh trạng thái hiện số dòng đang chờ và thời gian bạn đã giữ. Transaction để yên 5 phút sẽ bị rollback, có cảnh báo trước một phút.</p>
+<p>Commit chỉ thành công khi server còn giữ nguyên cả transaction của bạn. Server có thể tự bỏ nó, ví dụ sau một câu lệnh lỗi trên PostgreSQL hoặc deadlock trên MySQL. Khi đó Raica báo rõ và không báo là đã lưu. Hãy kiểm tra dữ liệu, chọn <strong>Rollback</strong>, rồi chạy lại thay đổi của bạn.</p>
+<h2 id="hoàn-tác-thay-đổi-đã-commit">Hoàn tác thay đổi đã commit</h2>
+<p>Sau khi commit qua Safe run một <code>UPDATE</code> hoặc <code>DELETE</code> đơn giản, hoặc một lần lưu dữ liệu sửa trên bảng, bạn có 7 ngày để hoàn tác.</p>
+<ol>
+<li>Bấm <code>Ctrl+H</code> khi con trỏ ở ngoài khung SQL, hoặc bấm nút đồng hồ.</li>
+<li>Bấm <strong>Hoàn tác</strong> ở câu lệnh cần gỡ.</li>
+<li>Kiểm lại các dòng sẽ được khôi phục rồi bấm <strong>Commit</strong>.</li>
+</ol>
+<p>Một lần lưu trên bảng là một mục trong lịch sử, hoàn tác một lần là gỡ hết: dòng đã sửa lấy lại giá trị cũ, dòng đã xoá được thêm lại, dòng đã thêm bị xoá. Trong hộp thoại, dấu <code>+</code> là dòng sẽ được thêm, dấu <code>-</code> là dòng sẽ bị xoá.</p>
+<p><a class="picture" href="../../assets/img/history-undo.png"><img src="../../assets/img/history-undo.png" alt="Lịch sử câu lệnh với nút hoàn tác" width="476" height="130"></a></p>
+<p><a class="picture" href="../../assets/img/undo-dialog.png"><img src="../../assets/img/undo-dialog.png" alt="Hoàn tác cũng chạy qua Safe run và liệt kê giá trị sẽ khôi phục" width="597" height="310"></a></p>
+<p>Raica chỉ ghi lại một dòng khi dòng đó vẫn đúng như câu lệnh của bạn để lại. Dòng nào sau đó bị người khác sửa, xoá hoặc tạo lại thì được liệt kê và giữ nguyên.</p>
+<h2 id="khi-nào-không-hoàn-tác-được">Khi nào không hoàn tác được</h2>
+<p>Hộp thoại nói trước khi bạn commit, kèm lý do. Hoàn tác chỉ áp dụng cho một câu <code>UPDATE</code> hoặc <code>DELETE</code>, hoặc một lần lưu trên bảng, ở một bảng thường, chạy qua Safe run. Các trường hợp sau không có hoàn tác:</p>
+<ul>
+<li>Script, câu lệnh có subquery, join hoặc <code>LIMIT</code>.</li>
+<li>Trên MySQL, dòng mới mà server không cho biết khoá, ví dụ khoá mặc định là UUID.</li>
+<li>Hàm cho kết quả khác nhau giữa hai lần gọi.</li>
+<li>Bảng không có khoá chính, có trigger, có khoá ngoại cascade, bảng chia partition hoặc kế thừa, có cột generated hay identity.</li>
+<li>Câu lệnh đổi chính khoá chính.</li>
+<li>Kiểu cột có thể không ghi lại được y nguyên.</li>
+<li>Hơn 1.000 dòng hoặc hơn 8 MiB giá trị cũ.</li>
+</ul>
+<p>Giá trị cũ được lưu không mã hoá trong <code>~/.config/raica/undo</code>, chỉ tài khoản của bạn đọc được.</p>
+<h2 id="safe-run-không-làm-được-gì">Safe run không làm được gì</h2>
+<p>Safe run không phải hệ thống phân quyền. Rollback không đặt lại sequence hay bộ đếm, cũng không kéo lại được thứ trigger hoặc hàm đã gửi ra ngoài database. Muốn xem production mà không có rủi ro thì dùng tài khoản database không có quyền ghi. Danh sách đầy đủ và cách kiểm từng cam kết ở trang <a href="../../docs/safety.html">Những gì Raica cam kết</a> (tiếng Anh).</p><div class="pager"><a class="button" href="connect.html">&#8249; Trang trước: Kết nối database</a><a class="button after" href="daily-work.html">Trang sau: Việc hằng ngày &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Giấy phép Apache 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Bảo mật</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Không liên quan tới DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

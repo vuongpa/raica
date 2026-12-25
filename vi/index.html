@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raica</title>
+<meta name="description" content="Chương trình database native cho PostgreSQL, MySQL, MariaDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.">
+<link rel="icon" type="image/svg+xml" href="../assets/img/raica.svg">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page-home">
+<div class="window">
+<header>
+<a class="brand" href="index.html"><img src="../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Ngôn ngữ"><a href="../index.html" lang="en" hreflang="en">English</a><b>Tiếng Việt</b></span>
+</header>
+<nav class="menu"><a href="index.html" aria-current="page">Trang chủ</a><a href="download.html">Tải về</a><a href="docs/index.html">Tài liệu</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<section class="intro">
+<div class="pitch">
+<h1>Chương trình database chạy native trên Linux và macOS, khiến bạn khó lỡ tay phá production.</h1>
+<p>Dùng cho PostgreSQL, MySQL, MariaDB và SQLite. Với kết nối đánh dấu là production, câu lệnh ghi chạy trong một transaction trước. Bạn thấy mỗi bảng bị đụng bao nhiêu dòng, ai đang phải chờ mình, rồi mới chọn <b>Commit</b> hay <b>Rollback</b>.</p>
+<p>Viết bằng Rust. Không gửi dữ liệu sử dụng. Phần miễn phí là mã nguồn mở theo Apache 2.0 và không cần tài khoản. <a href="docs/pro.html">So sánh schema, so sánh dữ liệu và thống kê query chậm là Pro</a>: miễn phí trong giai đoạn beta, cho xem mã nguồn theo Elastic License 2.0, không phải mã nguồn mở.</p>
+</div>
+<div class="panel downloads">
+<h2>Tải về</h2>
+<div class="panel-body">
+<a class="button primary" href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.deb"><b>Debian, Ubuntu</b><span>.deb, x86_64</span></a>
+<a class="button" href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.tar.gz"><b>Linux khác</b><span>.tar.gz, x86_64</span></a>
+<a class="button" href="https://github.com/vuongpa/raica/releases/latest/download/raica-macos-arm64.dmg"><b>macOS</b><span>.dmg, Apple Silicon, chưa chạy thử</span></a>
+<p>Hoặc một lệnh trên Linux:</p>
+<pre class="command"><code>curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>vuongpa/raica/<wbr>main/scripts/<wbr>get.sh | sh</code></pre>
+<p><a href="download.html">Yêu cầu máy, checksum và những gì chưa kiểm</a></p>
+</div>
+</div>
+</section>
+
+<figure class="shot">
+<a href="../assets/img/safe-run.png">
+<picture>
+<source media="(max-width: 600px)" srcset="../assets/img/safe-run-dialog.png">
+<img src="../assets/img/safe-run.png" width="1100" height="700" alt="Hộp thoại Safe run trên kết nối production: số dòng bị xoá ở ba bảng, một phiên đang chờ, hai nút Commit và Rollback">
+</picture>
+</a>
+<figcaption>Một câu <code>DELETE</code> trên production: 828 dòng ở ba bảng, một phiên đang chờ phía sau, và chưa commit gì. Dữ liệu trong ảnh là giả. <a href="../assets/img/safe-run.gif">Xem đoạn ghi hình</a></figcaption>
+</figure>
+
+<h2 class="band">Khác ở đâu</h2>
+
+<section class="feature">
+<div>
+<h3>Commit rồi vẫn hoàn tác được</h3>
+<p>Câu <code>UPDATE</code> hoặc <code>DELETE</code> đơn giản, hoặc một lần lưu trên bảng, gỡ lại được từ Lịch sử trong 7 ngày. Raica giữ các dòng cũ trên máy bạn và chỉ ghi lại những dòng chưa ai sửa từ lúc đó.</p>
+<p><a href="docs/safe-run.html#hoàn-tác-thay-đổi-đã-commit">Hoàn tác hoạt động ra sao, khi nào không có</a></p>
+</div>
+<div class="shots">
+<img src="../assets/img/history-undo.png" width="476" height="130" alt="Lịch sử câu lệnh với nút hoàn tác">
+<img src="../assets/img/undo-dialog.png" width="597" height="310" alt="Hộp thoại hoàn tác khôi phục bốn dòng">
+<p><a href="../assets/img/undo.gif">Xem đoạn ghi hình</a></p>
+</div>
+</section>
+
+<section class="feature">
+<div>
+<h3>Production nhìn là biết</h3>
+<p>Mỗi kết nối có một loại. Production được đánh dấu trên thanh công cụ và trong cây, mặc định chạy Safe run, và tự rollback transaction để yên quá 5 phút.</p>
+<p><code>DROP</code>, <code>TRUNCATE</code>, <code>DELETE</code> hay <code>UPDATE</code> không có <code>WHERE</code> đều bị hỏi lại ở mọi kết nối, kèm tên thứ sắp mất.</p>
+<p><a href="../docs/safety.html">Từng cam kết và cách đã kiểm (tiếng Anh)</a></p>
+</div>
+<div class="shots">
+<a href="../assets/img/light.png"><img src="../assets/img/light.png" width="1920" height="1200" alt="Kết nối production với thanh công cụ màu đỏ, một truy vấn và bảng kết quả"></a>
+</div>
+</section>
+
+<section class="feature">
+<div>
+<h3>Kết nối theo cách bạn đang quen</h3>
+<p>Dán URL kết nối, hoặc nhập từ DBeaver và <code>.pgpass</code>. Tunnel chạy qua chính lệnh <code>ssh</code> của bạn, nên <code>~/.ssh/config</code> và jump host dùng được ngay.</p>
+<p>Thanh trạng thái nói rõ kết nối đang ra sao: không mã hoá, mã hoá nhưng chưa xác thực, hay đã xác thực. Mật khẩu nằm trong keyring của hệ điều hành.</p>
+<p><a href="docs/connect.html">Kết nối database</a></p>
+</div>
+<div class="table">
+<table>
+<tbody>
+<tr><th>URL</th><td><code>postgres://</code>, <code>mysql://</code>, <code>mariadb://</code>, <code>sqlite:</code></td></tr>
+<tr><th>Nhập</th><td>DBeaver, <code>.pgpass</code></td></tr>
+<tr><th>Tunnel</th><td>Lệnh <code>ssh</code> của bạn, dùng <code>~/.ssh/config</code> và jump host</td></tr>
+<tr><th>TLS</th><td>Từ <code>disable</code> tới <code>verify-full</code>, thanh trạng thái cho biết thực tế ra sao</td></tr>
+<tr><th>Mật khẩu</th><td>Keyring của hệ điều hành, hoặc hỏi mỗi lần nối</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<h2 class="band">Tính năng</h2>
+
+<div class="table">
+<table>
+<tbody>
+<tr><th>An toàn cho production</th><td>Safe run, hoàn tác từ lịch sử, hỏi lại trước câu phá huỷ dữ liệu, kết nối chỉ đọc</td></tr>
+<tr><th>Kết nối</th><td>TLS có kiểm chứng chỉ, SSH tunnel, keyring của hệ điều hành, URL kết nối, nhập từ DBeaver và <code>.pgpass</code>, tự nối lại sau khi máy ngủ</td></tr>
+<tr><th>Khung SQL</th><td>Gợi ý có join theo khoá ngoại, bung dấu <code>*</code>, tìm và thay thế, tham số <code>:name</code>, định dạng câu lệnh, thông báo và cảnh báo từ server, kế hoạch truy vấn dạng cây, lưu script, lịch sử</td></tr>
+<tr><th>Dữ liệu</th><td>Sửa ngay trên bảng, lọc, sắp xếp, tìm, đi theo khoá ngoại, nhập CSV, xuất CSV hoặc JSON</td></tr>
+<tr><th>So sánh và phân tích (Pro)</th><td>So sánh schema, so sánh dữ liệu, query chậm từ server. Miễn phí trong giai đoạn beta, <a href="docs/pro.html">các bản sau sẽ cần tài khoản trả phí</a></td></tr>
+<tr><th>Cây đối tượng</th><td>Bảng, view, hàm, sequence, trigger, kiểu dữ liệu, tìm bảng theo tên, viết sẵn câu đổi tên, truncate hoặc xoá bảng</td></tr>
+<tr><th>Phiên và khoá</th><td>Với PostgreSQL và MySQL: xem ai đang chặn ai, huỷ câu đang chạy, kết thúc phiên</td></tr>
+<tr><th>Công cụ AI</th><td><code>raica mcp</code> cho Claude, Cursor và công cụ tương tự <a href="docs/ai-tools.html">đọc database</a>, tắt cho tới khi bạn bật ở từng kết nối</td></tr>
+<tr><th>Giao diện</th><td>Tiếng Anh hoặc tiếng Việt, sáng, tối hoặc theo hệ thống, chỉnh được phông và cỡ chữ, <a href="docs/shortcuts.html">phím tắt</a></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 class="band">Số đo</h2>
+
+<div class="table">
+<table>
+<tbody>
+<tr><th>Từ lúc mở tới khi vẽ xong cửa sổ</th><td>Trung vị 303 ms, từ 280 tới 328 ms qua 11 lần</td></tr>
+<tr><th>Bộ nhớ thường trú sau 5 giây, chưa kết nối</th><td>Trung vị 176 MB</td></tr>
+<tr><th>Dung lượng tải</th><td><code>.tar.gz</code> 24 MB, <code>.deb</code> 17 MB</td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">Phiên bản 0.3.0, build release trên Ubuntu 26.04 với Xeon E5-2699 v3, chạy trong X server ảo, vẽ bằng phần mềm. Máy có driver đồ hoạ sẽ cho số khác, chưa đo. <a href="../docs/develop.html#measure-startup-time-and-memory">Cách đo (tiếng Anh)</a></p>
+
+<h2 class="band">Giới hạn</h2>
+
+<ul>
+<li>Safe run không phải hệ thống phân quyền. Muốn chắc chắn không ghi được thì dùng tài khoản database không có quyền ghi.</li>
+<li>Hoàn tác chỉ áp dụng cho một câu <code>UPDATE</code> hoặc <code>DELETE</code> đơn giản, hoặc một lần lưu trên bảng, ở một bảng.</li>
+<li>Chỉ có bản cho Linux x86_64 và Mac chip Apple Silicon. Không có bản Windows.</li>
+<li>Bản macOS chưa từng chạy trên máy Mac.</li>
+</ul>
+
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Giấy phép Apache 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Bảo mật</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Không liên quan tới DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

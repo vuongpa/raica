@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gỡ lỗi và hỏi đáp - Raica</title>
+<meta name="description" content="Chương trình database native cho PostgreSQL, MySQL, MariaDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.">
+<link rel="icon" type="image/svg+xml" href="../../assets/img/raica.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="page-troubleshooting">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Ngôn ngữ"><a href="../../docs/troubleshooting.html" lang="en" hreflang="en">English</a><b>Tiếng Việt</b></span>
+</header>
+<nav class="menu"><a href="../index.html">Trang chủ</a><a href="../download.html">Tải về</a><a href="index.html" aria-current="page">Tài liệu</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Tài liệu</a></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html">Kết nối database</a></li><li><a href="safe-run.html">Safe run và hoàn tác</a></li><li><a href="daily-work.html">Việc hằng ngày</a></li><li><a href="ai-tools.html">Cho công cụ AI đọc database</a></li><li><a href="pro.html">So sánh và phân tích (Pro)</a></li><li><a href="shortcuts.html">Phím tắt</a></li><li><a href="privacy.html">Riêng tư và an toàn</a></li><li><a href="troubleshooting.html" aria-current="page">Gỡ lỗi và hỏi đáp</a><ul><li><a href="#raica-không-khởi-động">Raica không khởi động</a></li><li><a href="#cửa-sổ-đen-thui">Cửa sổ đen thui</a></li><li><a href="#chứng-chỉ-bị-từ-chối">Chứng chỉ bị từ chối</a></li><li><a href="#ssh-tunnel-không-lên">SSH tunnel không lên</a></li><li><a href="#câu-lệnh-ghi-tự-bị-rollback">Câu lệnh ghi tự bị rollback</a></li><li><a href="#raica-từ-chối-chạy-script">Raica từ chối chạy script</a></li><li><a href="#sao-không-thấy-nút-hoàn-tác">Sao không thấy nút hoàn tác</a></li><li><a href="#sao-không-sửa-được-mấy-ô-này">Sao không sửa được mấy ô này</a></li><li><a href="#mất-kết-nối">Mất kết nối</a></li><li><a href="#raica-cứ-hỏi-lại-mật-khẩu">Raica cứ hỏi lại mật khẩu</a></li><li><a href="#chạy-thử-với-cấu-hình-trắng">Chạy thử với cấu hình trắng</a></li><li><a href="#đã-thử-trên-hệ-nào">Đã thử trên hệ nào</a></li><li><a href="#báo-lỗi">Báo lỗi</a></li></ul></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Mục lục</summary><ul><li><a href="index.html">Tài liệu</a></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html">Kết nối database</a></li><li><a href="safe-run.html">Safe run và hoàn tác</a></li><li><a href="daily-work.html">Việc hằng ngày</a></li><li><a href="ai-tools.html">Cho công cụ AI đọc database</a></li><li><a href="pro.html">So sánh và phân tích (Pro)</a></li><li><a href="shortcuts.html">Phím tắt</a></li><li><a href="privacy.html">Riêng tư và an toàn</a></li><li><a href="troubleshooting.html" aria-current="page">Gỡ lỗi và hỏi đáp</a><ul><li><a href="#raica-không-khởi-động">Raica không khởi động</a></li><li><a href="#cửa-sổ-đen-thui">Cửa sổ đen thui</a></li><li><a href="#chứng-chỉ-bị-từ-chối">Chứng chỉ bị từ chối</a></li><li><a href="#ssh-tunnel-không-lên">SSH tunnel không lên</a></li><li><a href="#câu-lệnh-ghi-tự-bị-rollback">Câu lệnh ghi tự bị rollback</a></li><li><a href="#raica-từ-chối-chạy-script">Raica từ chối chạy script</a></li><li><a href="#sao-không-thấy-nút-hoàn-tác">Sao không thấy nút hoàn tác</a></li><li><a href="#sao-không-sửa-được-mấy-ô-này">Sao không sửa được mấy ô này</a></li><li><a href="#mất-kết-nối">Mất kết nối</a></li><li><a href="#raica-cứ-hỏi-lại-mật-khẩu">Raica cứ hỏi lại mật khẩu</a></li><li><a href="#chạy-thử-với-cấu-hình-trắng">Chạy thử với cấu hình trắng</a></li><li><a href="#đã-thử-trên-hệ-nào">Đã thử trên hệ nào</a></li><li><a href="#báo-lỗi">Báo lỗi</a></li></ul></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="gỡ-lỗi-và-hỏi-đáp">Gỡ lỗi và hỏi đáp</h1>
+<h2 id="raica-không-khởi-động">Raica không khởi động</h2>
+<p>Chạy <code>raica</code> trong terminal, nó in ra lý do không mở được cửa sổ.</p>
+<p>Nếu báo không có màn hình, hãy chạy Raica bên trong phiên desktop Wayland hoặc X11.</p>
+<p>Nếu báo thiếu driver đồ hoạ thì cài driver. Raica vẽ bằng Vulkan, hoặc OpenGL qua EGL.</p>
+<pre><code class="language-sh">sudo apt install mesa-vulkan-drivers libvulkan1
+sudo dnf install mesa-vulkan-drivers vulkan-loader
+sudo pacman -S vulkan-icd-loader vulkan-intel
+</code></pre>
+<p>Chọn dòng đúng với bản phân phối của bạn, theo thứ tự: Ubuntu hoặc Debian, Fedora, Arch. Trên Arch với card khác thì dùng <code>vulkan-radeon</code> hoặc <code>nvidia-utils</code>.</p>
+<p>Nếu thiếu thư viện trên Ubuntu hoặc Debian, cài <code>libxkbcommon-x11-0</code> và <code>libxcb-xkb1</code>.</p>
+<h2 id="cửa-sổ-đen-thui">Cửa sổ đen thui</h2>
+<p>Lỗi này từng gặp trên Ubuntu 22.04 không có driver đồ hoạ, ví dụ máy ảo không bật tăng tốc 3D. Chạy Raica bằng OpenGL phần mềm:</p>
+<pre><code class="language-sh">VK_ICD_FILENAMES=/nonexistent raica
+</code></pre>
+<h2 id="chứng-chỉ-bị-từ-chối">Chứng chỉ bị từ chối</h2>
+<p><code>verify-full</code> kiểm cả chứng chỉ lẫn tên host bạn gõ. Hãy gõ đúng tên có trong chứng chỉ, hoặc chọn file CA đã ký nó. <code>verify-ca</code> bỏ qua tên host nhưng bắt buộc có file CA.</p>
+<h2 id="ssh-tunnel-không-lên">SSH tunnel không lên</h2>
+<ul>
+<li>Gặp host key lạ thì chạy lệnh Raica đưa ra, kiểm key, chấp nhận rồi kết nối lại.</li>
+<li>Gặp <code>Permission denied</code> thì thêm khoá vào ssh-agent bằng <code>ssh-add</code>, hoặc chọn file khoá ở trang SSH. Raica không hỏi passphrase được.</li>
+<li>Host và port ở trang Chính là địa chỉ nhìn từ máy SSH.</li>
+</ul>
+<h2 id="câu-lệnh-ghi-tự-bị-rollback">Câu lệnh ghi tự bị rollback</h2>
+<p>Safe run chờ 30 giây. Transaction thủ công trên Production bị rollback sau 5 phút để yên.</p>
+<h2 id="raica-từ-chối-chạy-script">Raica từ chối chạy script</h2>
+<p>Trong Safe run, <code>BEGIN</code>, <code>COMMIT</code> và <code>ROLLBACK</code> đi cùng câu ghi bị từ chối, script trộn câu rollback được với câu không rollback được cũng vậy. Chạy riêng từng phần, hoặc chọn <strong>Commit thủ công</strong>.</p>
+<h2 id="sao-không-thấy-nút-hoàn-tác">Sao không thấy nút hoàn tác</h2>
+<p>Chỉ câu <code>UPDATE</code> hoặc <code>DELETE</code> đơn giản, hoặc một lần lưu trên lưới, chạy qua Safe run mới hoàn tác được, và chỉ trong 7 ngày. Khi từ chối, hộp thoại có ghi lý do. Xem <a href="safe-run.html#khi-nào-không-hoàn-tác-được">khi nào không hoàn tác được</a>.</p>
+<h2 id="sao-không-sửa-được-mấy-ô-này">Sao không sửa được mấy ô này</h2>
+<p>View, kết quả truy vấn, kết nối chỉ đọc và giá trị nhị phân không sửa được. Bảng không có khoá chính thì thêm dòng được nhưng không sửa được. Muốn sửa dữ liệu lấy từ truy vấn, hãy mở bảng đó từ cây bên trái.</p>
+<h2 id="mất-kết-nối">Mất kết nối</h2>
+<p>Raica nhận ra kết nối đã chết sau khi máy ngủ hoặc rớt mạng và mở kết nối mới. Nếu còn thay đổi chưa commit, nó báo là đã mất. Nếu mạng rớt trong lúc câu lệnh đang chạy, Raica báo mất kết nối PostgreSQL sau khoảng 40 giây. Với MySQL trên Linux, ước tính khoảng 11 phút, tính theo cấu hình keepalive của hệ thống chứ chưa đo.</p>
+<h2 id="raica-cứ-hỏi-lại-mật-khẩu">Raica cứ hỏi lại mật khẩu</h2>
+<p>Có thể keyring đang khoá hoặc dịch vụ keyring đã tắt. Mở khoá rồi kết nối lại. Trong trường hợp này Raica không ghi mật khẩu ra file.</p>
+<h2 id="chạy-thử-với-cấu-hình-trắng">Chạy thử với cấu hình trắng</h2>
+<p>Trỏ Raica sang thư mục khác:</p>
+<pre><code class="language-sh">RAICA_CONFIG_DIR=/tmp/raica-test raica
+</code></pre>
+<h2 id="đã-thử-trên-hệ-nào">Đã thử trên hệ nào</h2>
+<p>Các gói đã chạy thử trong container Ubuntu 22.04 và 24.04. Fedora, Arch và Debian chưa thử. Phần kiểm tra chạy trên X11, chưa thử Wayland. Bản macOS chưa từng chạy trên máy Mac. Test tự động dùng PostgreSQL 17, MySQL 8.4 và SQLite, không có MariaDB. Không có bản cho Windows.</p>
+<h2 id="báo-lỗi">Báo lỗi</h2>
+<p>Chọn <strong>Chép thông tin chẩn đoán</strong> trong menu <strong>Trợ giúp</strong>, rồi <a href="https://github.com/vuongpa/raica/issues/new/choose">mở issue</a> và dán vào.</p><div class="pager"><a class="button" href="privacy.html">&#8249; Trang trước: Riêng tư và an toàn</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Giấy phép Apache 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Bảo mật</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Không liên quan tới DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

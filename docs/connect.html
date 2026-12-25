@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect to a database - Raica</title>
+<meta name="description" content="A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.">
+<link rel="icon" type="image/svg+xml" href="../assets/img/raica.svg">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page-connect">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Language"><b>English</b><a href="../vi/docs/connect.html" lang="vi" hreflang="vi">Tiếng Việt</a></span>
+</header>
+<nav class="menu"><a href="../index.html">Home</a><a href="../download.html">Download</a><a href="index.html" aria-current="page">Documentation</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html" aria-current="page">Connect to a database</a><ul><li><a href="#paste-a-connection-url">Paste a connection URL</a></li><li><a href="#fill-in-the-form">Fill in the form</a></li><li><a href="#mariadb-cockroachdb-and-tidb">MariaDB, CockroachDB, and TiDB</a></li><li><a href="#choose-the-connection-type">Choose the connection type</a></li><li><a href="#import-from-dbeaver-or-pgpass">Import from DBeaver or .pgpass</a></li><li><a href="#connect-through-an-ssh-tunnel">Connect through an SSH tunnel</a></li><li><a href="#encrypt-the-connection-with-tls">Encrypt the connection with TLS</a></li><li><a href="#passwords">Passwords</a></li><li><a href="#change-or-remove-a-connection">Change or remove a connection</a></li></ul></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Contents</summary><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html" aria-current="page">Connect to a database</a><ul><li><a href="#paste-a-connection-url">Paste a connection URL</a></li><li><a href="#fill-in-the-form">Fill in the form</a></li><li><a href="#mariadb-cockroachdb-and-tidb">MariaDB, CockroachDB, and TiDB</a></li><li><a href="#choose-the-connection-type">Choose the connection type</a></li><li><a href="#import-from-dbeaver-or-pgpass">Import from DBeaver or .pgpass</a></li><li><a href="#connect-through-an-ssh-tunnel">Connect through an SSH tunnel</a></li><li><a href="#encrypt-the-connection-with-tls">Encrypt the connection with TLS</a></li><li><a href="#passwords">Passwords</a></li><li><a href="#change-or-remove-a-connection">Change or remove a connection</a></li></ul></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="connect-to-a-database">Connect to a database</h1>
+<p>On the first start the window offers three buttons: <strong>New connection</strong>, <strong>Paste URL</strong>, and <strong>Import</strong>. Later, use the new connection and import buttons at the left of the toolbar, or press <code>Ctrl+Shift+N</code>. The new connection dialog has its own <strong>Paste URL</strong> box.</p>
+<h2 id="paste-a-connection-url">Paste a connection URL</h2>
+<p>Choose <strong>Paste URL</strong> and paste the URL. Raica fills in the form. You can also paste a URL into the <strong>Host</strong> field.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Scheme</th>
+<th>Database</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>postgres://</code>, <code>postgresql://</code></td>
+<td>PostgreSQL</td>
+</tr>
+<tr>
+<td><code>mysql://</code>, <code>mariadb://</code></td>
+<td>MySQL, MariaDB</td>
+</tr>
+<tr>
+<td><code>sqlite:</code> followed by a file path</td>
+<td>SQLite</td>
+</tr>
+</tbody>
+</table></div>
+<p>Raica reads the user, password, host, port, database, and the parameters <code>sslmode</code>, <code>ssl</code>, <code>sslrootcert</code>, and <code>ssl-ca</code>. It names the parameters it did not apply. It never lowers the TLS level a URL asks for, and it refuses a value it cannot honour, such as <code>sslmode=allow</code>.</p>
+<p>If the password contains <code>#</code>, <code>?</code>, or <code>/</code>, write it percent-encoded, for example <code>%23</code> for <code>#</code>. A URL with several hosts is not supported.</p>
+<h2 id="fill-in-the-form">Fill in the form</h2>
+<ol>
+<li>Choose the <strong>Database type</strong>: PostgreSQL, MySQL, or SQLite. Use MySQL for MariaDB.</li>
+<li>For a server, enter <strong>Host</strong>, <strong>Port</strong>, <strong>Database</strong>, <strong>Username</strong>, and <strong>Password</strong>. An empty host means <code>localhost</code>, and an empty port means the default port. For SQLite, choose the database file.</li>
+<li>Enter a <strong>Connection name</strong>, or leave it empty to use the host and database.</li>
+<li>Choose the <strong>Connection type</strong>. You cannot save a connection without it.</li>
+<li>Choose <strong>Test connection</strong>, then <strong>Finish</strong>. Raica saves the connection and connects.</li>
+</ol>
+<h2 id="mariadb-cockroachdb-and-tidb">MariaDB, CockroachDB, and TiDB</h2>
+<p>Choose <strong>MySQL</strong> for MariaDB and TiDB, and <strong>PostgreSQL</strong> for CockroachDB. These servers have statements of their own that write, and Raica holds them back on Production like any other write.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Server</th>
+<th>What to expect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MariaDB</td>
+<td><code>SET STATEMENT … FOR</code> and <code>ANALYZE</code> are judged by the statement they run. With changes waiting, <code>BACKUP</code> and <code>EXECUTE</code> are refused, because they can commit them</td>
+</tr>
+<tr>
+<td>CockroachDB</td>
+<td>Safe run does not work yet, so a Production connection cannot write rows. The tree may not list tables. Raica keeps <code>autocommit_before_ddl</code> and <code>force_savepoint_restart</code> off, so a schema change or a released savepoint does not commit your pending changes. <code>SHOW COMMIT TIMESTAMP</code> and <code>RELEASE SAVEPOINT cockroach_restart</code> commit, and Raica then shows nothing left to roll back</td>
+</tr>
+<tr>
+<td>TiDB</td>
+<td>A read-only connection is refused, because TiDB cannot enforce it. A plain <code>SET</code> cannot change a setting of the whole server. SQL inside <code>/*T! … */</code> counts, because TiDB runs it. With changes waiting, statements such as <code>FLASHBACK</code> and <code>EXECUTE</code> are refused, because they can commit them</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="choose-the-connection-type">Choose the connection type</h2>
+<p>The type decides how much Raica protects you. It is your answer, so choose the one that matches the data.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Type</th>
+<th>What changes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Local, Development</td>
+<td>Writes run at once. Destructive statements ask first</td>
+</tr>
+<tr>
+<td>Staging</td>
+<td>Also asks before it saves edits made in the data grid</td>
+</tr>
+<tr>
+<td>Production</td>
+<td>Writes go through <a href="safe-run.html">Safe run</a></td>
+</tr>
+</tbody>
+</table></div>
+<p>If you mark a server on another machine, or one behind an SSH tunnel, as <strong>Local</strong>, Raica asks you to confirm.</p>
+<p>Tick <strong>Read-only</strong> to block every write at session level, whatever the type.</p>
+<h2 id="import-from-dbeaver-or-pgpass">Import from DBeaver or .pgpass</h2>
+<ol>
+<li>Choose <strong>Import</strong> on the toolbar.</li>
+<li>Choose <strong>DBeaver</strong> or <strong>.pgpass</strong>. Raica looks in the usual places. <strong>Choose file…</strong> takes another file.</li>
+<li>Tick the connections you want. Connections you already have are not ticked.</li>
+<li>Give every ticked connection a type.</li>
+<li>Choose <strong>Import</strong>.</li>
+</ol>
+<p>From DBeaver, Raica reads connections with their SSH tunnel, SSL, and read-only settings. The DBeaver type Production becomes Production and Test becomes Staging. A Development server on this computer becomes Development. You choose the type for every other connection.</p>
+<p>Raica reads <code>~/.pgpass</code>, or the file named by <code>PGPASSFILE</code>. Each line needs a type from you. Tick <strong>Also import the passwords</strong> to save them.</p>
+<p>Raica does not read passwords saved in DBeaver. Add them after the import. It also does not import client certificates, proxies, SSH passwords, or jump hosts. It tells you which connections had one.</p>
+<h2 id="connect-through-an-ssh-tunnel">Connect through an SSH tunnel</h2>
+<ol>
+<li>Open the <strong>SSH</strong> page of the connection and tick <strong>Connect through an SSH tunnel</strong>.</li>
+<li>Enter the <strong>SSH host</strong>. Leave the port, user, and key file empty to take them from <code>~/.ssh/config</code>.</li>
+<li>On the <strong>Main</strong> page, enter the database host and port as the SSH machine sees them. For a database on the SSH machine itself, that is <code>localhost</code>.</li>
+<li>Choose <strong>Test tunnel</strong>.</li>
+</ol>
+<p>Raica runs your system <code>ssh</code>, so <code>~/.ssh/config</code>, ssh-agent, and jump hosts work as in a terminal. It never asks for an SSH password or passphrase, and it never accepts an unknown host key. When <code>ssh</code> refuses, Raica shows the message and, if it can, a command to run once in a terminal.</p>
+<h2 id="encrypt-the-connection-with-tls">Encrypt the connection with TLS</h2>
+<p>Open the <strong>Driver properties</strong> page to choose the SSL mode.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Mode</th>
+<th>Encrypted</th>
+<th>What Raica checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>disable</code></td>
+<td>No</td>
+<td>Nothing</td>
+</tr>
+<tr>
+<td><code>prefer</code></td>
+<td>If the server offers it</td>
+<td>Nothing</td>
+</tr>
+<tr>
+<td><code>require</code></td>
+<td>Always</td>
+<td>Nothing</td>
+</tr>
+<tr>
+<td><code>verify-ca</code></td>
+<td>Always</td>
+<td>The certificate against your CA file, not the host name</td>
+</tr>
+<tr>
+<td><code>verify-full</code></td>
+<td>Always</td>
+<td>The certificate and the host name you typed</td>
+</tr>
+</tbody>
+</table></div>
+<p>A new connection to another machine starts at <code>require</code>. A connection to this computer starts at <code>prefer</code>. Use <code>verify-full</code> on a network you do not trust. Without a CA file, <code>verify-full</code> uses the system certificates. <code>verify-ca</code> needs a CA file in PEM format. Client certificates are not supported.</p>
+<p>The status bar shows what the open connection got: <strong>Not encrypted</strong>, <strong>Encrypted, not verified</strong>, or <strong>Verified</strong>.</p>
+<h2 id="passwords">Passwords</h2>
+<p>Raica saves passwords in the system keyring: the Secret Service on Linux, and the Keychain on macOS. Tick <strong>Ask every time</strong> to save nothing. The dialog says where the password goes.</p>
+<h2 id="change-or-remove-a-connection">Change or remove a connection</h2>
+<p>Right-click the connection in the tree. You can edit it, duplicate it, or delete it. Select it and press <code>F4</code> to edit.</p>
+<p>Deleting a connection also deletes its saved password, its scripts in Raica, and its undo data. <code>.sql</code> files you saved yourself stay on disk.</p><div class="pager"><a class="button" href="install.html">&#8249; Previous: Install Raica</a><a class="button after" href="safe-run.html">Next: Safe run and undo &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Apache 2.0 license</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Security</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Not affiliated with DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

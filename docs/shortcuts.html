@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keyboard shortcuts - Raica</title>
+<meta name="description" content="A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.">
+<link rel="icon" type="image/svg+xml" href="../assets/img/raica.svg">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page-shortcuts">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Language"><b>English</b><a href="../vi/docs/shortcuts.html" lang="vi" hreflang="vi">Tiếng Việt</a></span>
+</header>
+<nav class="menu"><a href="../index.html">Home</a><a href="../download.html">Download</a><a href="index.html" aria-current="page">Documentation</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html" aria-current="page">Keyboard shortcuts</a><ul><li><a href="#tabs-and-windows">Tabs and windows</a></li><li><a href="#run-sql">Run SQL</a></li><li><a href="#sql-editor">SQL editor</a></li><li><a href="#data-grid">Data grid</a></li><li><a href="#tree-and-everywhere">Tree and everywhere</a></li></ul></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Contents</summary><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html" aria-current="page">Keyboard shortcuts</a><ul><li><a href="#tabs-and-windows">Tabs and windows</a></li><li><a href="#run-sql">Run SQL</a></li><li><a href="#sql-editor">SQL editor</a></li><li><a href="#data-grid">Data grid</a></li><li><a href="#tree-and-everywhere">Tree and everywhere</a></li></ul></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="keyboard-shortcuts">Keyboard shortcuts</h1>
+<p>On macOS use <code>Cmd</code> where this page says <code>Ctrl</code>, except for <code>Ctrl+Tab</code>, <code>Ctrl+Shift+Tab</code>, <code>Ctrl+Space</code>, and <code>Ctrl+H</code> in the SQL editor.</p>
+<h2 id="tabs-and-windows">Tabs and windows</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Keys</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Ctrl+Shift+N</code></td>
+<td>New connection</td>
+</tr>
+<tr>
+<td><code>Ctrl+]</code></td>
+<td>New SQL script</td>
+</tr>
+<tr>
+<td><code>F3</code></td>
+<td>Open a saved SQL script</td>
+</tr>
+<tr>
+<td><code>F2</code></td>
+<td>Rename the current script</td>
+</tr>
+<tr>
+<td><code>Ctrl+O</code></td>
+<td>Open a <code>.sql</code> file</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+S</code></td>
+<td>Save the script as a file</td>
+</tr>
+<tr>
+<td><code>Ctrl+Tab</code>, <code>Ctrl+PageDown</code></td>
+<td>Next tab</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+Tab</code>, <code>Ctrl+PageUp</code></td>
+<td>Previous tab</td>
+</tr>
+<tr>
+<td><code>Ctrl+W</code>, <code>Ctrl+F4</code></td>
+<td>Close the tab</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+T</code></td>
+<td>Reopen the last closed tab</td>
+</tr>
+<tr>
+<td><code>Ctrl+,</code></td>
+<td>Settings</td>
+</tr>
+<tr>
+<td><code>Ctrl+Q</code></td>
+<td>Quit</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="run-sql">Run SQL</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Keys</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Ctrl+Enter</code></td>
+<td>Run the statement at the cursor, or the selection</td>
+</tr>
+<tr>
+<td><code>Ctrl+Enter</code> on the tree</td>
+<td>Open the recent script</td>
+</tr>
+<tr>
+<td><code>Ctrl+\</code></td>
+<td>Run into a new result tab</td>
+</tr>
+<tr>
+<td><code>Alt+X</code></td>
+<td>Run the whole script</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+E</code></td>
+<td>Show the plan without running</td>
+</tr>
+<tr>
+<td><code>Esc</code></td>
+<td>Cancel the running statement</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+P</code></td>
+<td>Pin the result tab</td>
+</tr>
+<tr>
+<td><code>Ctrl+T</code></td>
+<td>Show or hide results</td>
+</tr>
+<tr>
+<td><code>Ctrl+Alt+Shift+K</code></td>
+<td>Commit</td>
+</tr>
+<tr>
+<td><code>Ctrl+Alt+Shift+R</code></td>
+<td>Rollback</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="sql-editor">SQL editor</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Keys</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Ctrl+Space</code></td>
+<td>Completion</td>
+</tr>
+<tr>
+<td><code>Ctrl+F</code></td>
+<td>Find</td>
+</tr>
+<tr>
+<td><code>Ctrl+H</code></td>
+<td>Find and replace</td>
+</tr>
+<tr>
+<td><code>Ctrl+/</code></td>
+<td>Comment or uncomment lines</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+/</code></td>
+<td>Block comment</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+F</code></td>
+<td>Format the selection, or the whole script</td>
+</tr>
+<tr>
+<td><code>Ctrl+Z</code>, <code>Ctrl+Y</code></td>
+<td>Undo and redo typing. On macOS, <code>Cmd+Z</code> and <code>Cmd+Shift+Z</code></td>
+</tr>
+<tr>
+<td><code>Ctrl</code>+click, <code>F4</code></td>
+<td>Open the table named at the cursor</td>
+</tr>
+<tr>
+<td><code>Ctrl+S</code></td>
+<td>Write the script to the file it was opened from</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="data-grid">Data grid</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Keys</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Enter</code>, <code>F2</code></td>
+<td>Edit the cell</td>
+</tr>
+<tr>
+<td><code>Esc</code></td>
+<td>Revert the cell</td>
+</tr>
+<tr>
+<td><code>Ctrl+Backspace</code></td>
+<td>Set NULL</td>
+</tr>
+<tr>
+<td><code>Alt+Insert</code></td>
+<td>Add a row</td>
+</tr>
+<tr>
+<td><code>Ctrl+Alt+Insert</code></td>
+<td>Duplicate the row</td>
+</tr>
+<tr>
+<td><code>Alt+Delete</code></td>
+<td>Delete the row</td>
+</tr>
+<tr>
+<td><code>Ctrl+S</code></td>
+<td>Save data changes</td>
+</tr>
+<tr>
+<td><code>Ctrl+R</code></td>
+<td>Discard data changes</td>
+</tr>
+<tr>
+<td><code>Shift</code>+click, <code>Shift</code>+arrows</td>
+<td>Select cells</td>
+</tr>
+<tr>
+<td><code>Ctrl+A</code></td>
+<td>Select all</td>
+</tr>
+<tr>
+<td><code>Ctrl+C</code></td>
+<td>Copy the selected cells</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+C</code></td>
+<td>Copy the row</td>
+</tr>
+<tr>
+<td><code>Ctrl+V</code></td>
+<td>Paste into the selected cells</td>
+</tr>
+<tr>
+<td><code>Ctrl+F</code></td>
+<td>Find in the loaded rows</td>
+</tr>
+<tr>
+<td><code>Tab</code></td>
+<td>Switch between grid and record view</td>
+</tr>
+<tr>
+<td><code>F7</code></td>
+<td>Show or hide the value panel</td>
+</tr>
+<tr>
+<td><code>Shift+Enter</code></td>
+<td>Open the value</td>
+</tr>
+<tr>
+<td><code>Alt+Space</code></td>
+<td>Follow a foreign key</td>
+</tr>
+<tr>
+<td><code>Alt+Left</code>, <code>Alt+Right</code></td>
+<td>Back and forward</td>
+</tr>
+<tr>
+<td><code>Home</code>, <code>End</code></td>
+<td>First or last cell of the row</td>
+</tr>
+<tr>
+<td><code>Ctrl+Home</code>, <code>Ctrl+End</code></td>
+<td>First or last cell of the table</td>
+</tr>
+<tr>
+<td>Click a column header</td>
+<td>Sort</td>
+</tr>
+<tr>
+<td><code>Alt</code>+click a column header</td>
+<td>Add the column to the sort</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="tree-and-everywhere">Tree and everywhere</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Keys</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>F4</code></td>
+<td>Edit the selected connection, or open the selected object</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+D</code></td>
+<td>Find a table or view by name</td>
+</tr>
+<tr>
+<td><code>F5</code></td>
+<td>Refresh</td>
+</tr>
+<tr>
+<td><code>Ctrl+H</code></td>
+<td>Statement history, outside the SQL editor</td>
+</tr>
+<tr>
+<td><code>Esc</code></td>
+<td>Close a dialog</td>
+</tr>
+<tr>
+<td><code>Tab</code>, <code>Shift+Tab</code> in a dialog</td>
+<td>Next or previous control</td>
+</tr>
+<tr>
+<td><code>Space</code></td>
+<td>Press the focused button, checkbox, or choice</td>
+</tr>
+</tbody>
+</table></div><div class="pager"><a class="button" href="pro.html">&#8249; Previous: Compare and analyze (Pro)</a><a class="button after" href="privacy.html">Next: Privacy and safety &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Apache 2.0 license</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Security</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Not affiliated with DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

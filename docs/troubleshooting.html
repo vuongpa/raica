@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troubleshooting and FAQ - Raica</title>
+<meta name="description" content="A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.">
+<link rel="icon" type="image/svg+xml" href="../assets/img/raica.svg">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page-troubleshooting">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Language"><b>English</b><a href="../vi/docs/troubleshooting.html" lang="vi" hreflang="vi">Tiếng Việt</a></span>
+</header>
+<nav class="menu"><a href="../index.html">Home</a><a href="../download.html">Download</a><a href="index.html" aria-current="page">Documentation</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html" aria-current="page">Troubleshooting and FAQ</a><ul><li><a href="#raica-does-not-start">Raica does not start</a></li><li><a href="#the-window-stays-black">The window stays black</a></li><li><a href="#the-certificate-is-refused">The certificate is refused</a></li><li><a href="#the-ssh-tunnel-fails">The SSH tunnel fails</a></li><li><a href="#my-write-was-rolled-back-by-itself">My write was rolled back by itself</a></li><li><a href="#raica-refuses-my-script">Raica refuses my script</a></li><li><a href="#why-is-there-no-undo">Why is there no Undo</a></li><li><a href="#why-can-i-not-edit-these-cells">Why can I not edit these cells</a></li><li><a href="#the-connection-dropped">The connection dropped</a></li><li><a href="#raica-asks-for-my-password-again">Raica asks for my password again</a></li><li><a href="#start-with-empty-settings">Start with empty settings</a></li><li><a href="#which-systems-are-tested">Which systems are tested</a></li><li><a href="#report-a-bug">Report a bug</a></li></ul></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Contents</summary><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html" aria-current="page">Troubleshooting and FAQ</a><ul><li><a href="#raica-does-not-start">Raica does not start</a></li><li><a href="#the-window-stays-black">The window stays black</a></li><li><a href="#the-certificate-is-refused">The certificate is refused</a></li><li><a href="#the-ssh-tunnel-fails">The SSH tunnel fails</a></li><li><a href="#my-write-was-rolled-back-by-itself">My write was rolled back by itself</a></li><li><a href="#raica-refuses-my-script">Raica refuses my script</a></li><li><a href="#why-is-there-no-undo">Why is there no Undo</a></li><li><a href="#why-can-i-not-edit-these-cells">Why can I not edit these cells</a></li><li><a href="#the-connection-dropped">The connection dropped</a></li><li><a href="#raica-asks-for-my-password-again">Raica asks for my password again</a></li><li><a href="#start-with-empty-settings">Start with empty settings</a></li><li><a href="#which-systems-are-tested">Which systems are tested</a></li><li><a href="#report-a-bug">Report a bug</a></li></ul></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="troubleshooting-and-faq">Troubleshooting and FAQ</h1>
+<h2 id="raica-does-not-start">Raica does not start</h2>
+<p>Run <code>raica</code> in a terminal. It prints why the window could not open.</p>
+<p>If it reports no display, start Raica inside a Wayland or X11 desktop session.</p>
+<p>If it reports no graphics driver, install one. Raica draws with Vulkan, or OpenGL through EGL.</p>
+<pre><code class="language-sh">sudo apt install mesa-vulkan-drivers libvulkan1
+sudo dnf install mesa-vulkan-drivers vulkan-loader
+sudo pacman -S vulkan-icd-loader vulkan-intel
+</code></pre>
+<p>Use the line for your distribution: Ubuntu or Debian, Fedora, Arch. On Arch with other graphics cards, use <code>vulkan-radeon</code> or <code>nvidia-utils</code>.</p>
+<p>If a library is missing on Ubuntu or Debian, install <code>libxkbcommon-x11-0</code> and <code>libxcb-xkb1</code>.</p>
+<h2 id="the-window-stays-black">The window stays black</h2>
+<p>This was seen on Ubuntu 22.04 with no graphics driver, for example in a virtual machine without 3D acceleration. Start Raica with software OpenGL:</p>
+<pre><code class="language-sh">VK_ICD_FILENAMES=/nonexistent raica
+</code></pre>
+<h2 id="the-certificate-is-refused">The certificate is refused</h2>
+<p><code>verify-full</code> checks the certificate and the host name you typed. Type the name that is in the certificate, or choose the CA file that signed it. <code>verify-ca</code> skips the host name and needs a CA file.</p>
+<h2 id="the-ssh-tunnel-fails">The SSH tunnel fails</h2>
+<ul>
+<li>For an unknown host key, run the command Raica shows, check the key, accept it, and connect again.</li>
+<li>For <code>Permission denied</code>, add your key to ssh-agent with <code>ssh-add</code>, or set the key file on the SSH page. Raica cannot ask for a passphrase.</li>
+<li>The database host and port on the Main page are as seen from the SSH machine.</li>
+</ul>
+<h2 id="my-write-was-rolled-back-by-itself">My write was rolled back by itself</h2>
+<p>A safe run waits 30 seconds. A manual transaction on Production is rolled back after 5 idle minutes.</p>
+<h2 id="raica-refuses-my-script">Raica refuses my script</h2>
+<p>In Safe run, <code>BEGIN</code>, <code>COMMIT</code> and a <code>ROLLBACK</code> next to a write are refused, and so is a script that mixes statements that can and cannot be rolled back. Run the parts on their own, or choose <strong>Manual commit</strong>.</p>
+<h2 id="why-is-there-no-undo">Why is there no Undo</h2>
+<p>Only a plain <code>UPDATE</code> or <code>DELETE</code>, or a data grid save, that ran in Safe run can be undone, and only for 7 days. The dialog names the reason when it refuses. See <a href="safe-run.html#when-there-is-no-undo">when there is no undo</a>.</p>
+<h2 id="why-can-i-not-edit-these-cells">Why can I not edit these cells</h2>
+<p>Views, query results, read-only connections, and binary values cannot be edited. Without a primary key you can add rows but not change them. Open the table from the tree to edit data that came from a query.</p>
+<h2 id="the-connection-dropped">The connection dropped</h2>
+<p>Raica notices a connection that died during sleep or a network drop and opens a new one. If work was not committed, it tells you that it was lost. If the network drops while a statement runs, Raica reports a lost PostgreSQL connection after about 40 seconds. For MySQL on Linux the estimate is about 11 minutes. It comes from the system's keepalive settings and was not measured.</p>
+<h2 id="raica-asks-for-my-password-again">Raica asks for my password again</h2>
+<p>The keyring may be locked or its service stopped. Unlock it and connect again. Raica does not write the password to a file in that case.</p>
+<h2 id="start-with-empty-settings">Start with empty settings</h2>
+<p>Point Raica at another folder:</p>
+<pre><code class="language-sh">RAICA_CONFIG_DIR=/tmp/raica-test raica
+</code></pre>
+<h2 id="which-systems-are-tested">Which systems are tested</h2>
+<p>The packages were tried in Ubuntu 22.04 and 24.04 containers. Fedora, Arch, and Debian have not been tried. The checks ran under X11, not Wayland. The macOS build has never been run on a Mac. The automated tests use PostgreSQL 17, MySQL 8.4, and SQLite. MariaDB is not part of them. There is no Windows version.</p>
+<h2 id="report-a-bug">Report a bug</h2>
+<p>Choose <strong>Help &gt; Copy diagnostics</strong>, then <a href="https://github.com/vuongpa/raica/issues/new/choose">open an issue</a> and paste it.</p><div class="pager"><a class="button" href="privacy.html">&#8249; Previous: Privacy and safety</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Apache 2.0 license</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Security</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Not affiliated with DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phím tắt - Raica</title>
+<meta name="description" content="Chương trình database native cho PostgreSQL, MySQL, MariaDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.">
+<link rel="icon" type="image/svg+xml" href="../../assets/img/raica.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="page-shortcuts">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Ngôn ngữ"><a href="../../docs/shortcuts.html" lang="en" hreflang="en">English</a><b>Tiếng Việt</b></span>
+</header>
+<nav class="menu"><a href="../index.html">Trang chủ</a><a href="../download.html">Tải về</a><a href="index.html" aria-current="page">Tài liệu</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Tài liệu</a></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html">Kết nối database</a></li><li><a href="safe-run.html">Safe run và hoàn tác</a></li><li><a href="daily-work.html">Việc hằng ngày</a></li><li><a href="ai-tools.html">Cho công cụ AI đọc database</a></li><li><a href="pro.html">So sánh và phân tích (Pro)</a></li><li><a href="shortcuts.html" aria-current="page">Phím tắt</a><ul><li><a href="#tab-và-cửa-sổ">Tab và cửa sổ</a></li><li><a href="#chạy-sql">Chạy SQL</a></li><li><a href="#khung-sql">Khung SQL</a></li><li><a href="#bảng-dữ-liệu">Bảng dữ liệu</a></li><li><a href="#cây-và-mọi-nơi">Cây và mọi nơi</a></li></ul></li><li><a href="privacy.html">Riêng tư và an toàn</a></li><li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Mục lục</summary><ul><li><a href="index.html">Tài liệu</a></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html">Kết nối database</a></li><li><a href="safe-run.html">Safe run và hoàn tác</a></li><li><a href="daily-work.html">Việc hằng ngày</a></li><li><a href="ai-tools.html">Cho công cụ AI đọc database</a></li><li><a href="pro.html">So sánh và phân tích (Pro)</a></li><li><a href="shortcuts.html" aria-current="page">Phím tắt</a><ul><li><a href="#tab-và-cửa-sổ">Tab và cửa sổ</a></li><li><a href="#chạy-sql">Chạy SQL</a></li><li><a href="#khung-sql">Khung SQL</a></li><li><a href="#bảng-dữ-liệu">Bảng dữ liệu</a></li><li><a href="#cây-và-mọi-nơi">Cây và mọi nơi</a></li></ul></li><li><a href="privacy.html">Riêng tư và an toàn</a></li><li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="phím-tắt">Phím tắt</h1>
+<p>Trên macOS, chỗ nào ghi <code>Ctrl</code> thì dùng <code>Cmd</code>, trừ <code>Ctrl+Tab</code>, <code>Ctrl+Shift+Tab</code>, <code>Ctrl+Space</code> và <code>Ctrl+H</code> trong khung SQL.</p>
+<h2 id="tab-và-cửa-sổ">Tab và cửa sổ</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Phím</th>
+<th>Việc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Ctrl+Shift+N</code></td>
+<td>Tạo kết nối mới</td>
+</tr>
+<tr>
+<td><code>Ctrl+]</code></td>
+<td>Script SQL mới</td>
+</tr>
+<tr>
+<td><code>F3</code></td>
+<td>Mở script đã lưu</td>
+</tr>
+<tr>
+<td><code>F2</code></td>
+<td>Đổi tên script đang mở</td>
+</tr>
+<tr>
+<td><code>Ctrl+O</code></td>
+<td>Mở file <code>.sql</code></td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+S</code></td>
+<td>Lưu script thành file</td>
+</tr>
+<tr>
+<td><code>Ctrl+Tab</code>, <code>Ctrl+PageDown</code></td>
+<td>Tab kế tiếp</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+Tab</code>, <code>Ctrl+PageUp</code></td>
+<td>Tab phía trước</td>
+</tr>
+<tr>
+<td><code>Ctrl+W</code>, <code>Ctrl+F4</code></td>
+<td>Đóng tab</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+T</code></td>
+<td>Mở lại tab vừa đóng</td>
+</tr>
+<tr>
+<td><code>Ctrl+,</code></td>
+<td>Thiết lập</td>
+</tr>
+<tr>
+<td><code>Ctrl+Q</code></td>
+<td>Thoát</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="chạy-sql">Chạy SQL</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Phím</th>
+<th>Việc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Ctrl+Enter</code></td>
+<td>Chạy câu tại con trỏ hoặc phần đang bôi</td>
+</tr>
+<tr>
+<td><code>Ctrl+Enter</code> trên cây</td>
+<td>Mở script gần nhất</td>
+</tr>
+<tr>
+<td><code>Ctrl+\</code></td>
+<td>Chạy ra tab kết quả mới</td>
+</tr>
+<tr>
+<td><code>Alt+X</code></td>
+<td>Chạy cả script</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+E</code></td>
+<td>Xem kế hoạch mà không chạy</td>
+</tr>
+<tr>
+<td><code>Esc</code></td>
+<td>Huỷ câu đang chạy</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+P</code></td>
+<td>Ghim tab kết quả</td>
+</tr>
+<tr>
+<td><code>Ctrl+T</code></td>
+<td>Ẩn hoặc hiện kết quả</td>
+</tr>
+<tr>
+<td><code>Ctrl+Alt+Shift+K</code></td>
+<td>Commit</td>
+</tr>
+<tr>
+<td><code>Ctrl+Alt+Shift+R</code></td>
+<td>Rollback</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="khung-sql">Khung SQL</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Phím</th>
+<th>Việc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Ctrl+Space</code></td>
+<td>Gợi ý</td>
+</tr>
+<tr>
+<td><code>Ctrl+F</code></td>
+<td>Tìm</td>
+</tr>
+<tr>
+<td><code>Ctrl+H</code></td>
+<td>Tìm và thay thế</td>
+</tr>
+<tr>
+<td><code>Ctrl+/</code></td>
+<td>Comment hoặc bỏ comment dòng</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+/</code></td>
+<td>Comment khối</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+F</code></td>
+<td>Định dạng phần đang bôi, hoặc cả script</td>
+</tr>
+<tr>
+<td><code>Ctrl+Z</code>, <code>Ctrl+Y</code></td>
+<td>Hoàn tác và làm lại phần vừa gõ. Trên macOS là <code>Cmd+Z</code> và <code>Cmd+Shift+Z</code></td>
+</tr>
+<tr>
+<td><code>Ctrl</code>+bấm, <code>F4</code></td>
+<td>Mở bảng đang được nhắc tại con trỏ</td>
+</tr>
+<tr>
+<td><code>Ctrl+S</code></td>
+<td>Ghi script vào file mà nó được mở từ đó</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="bảng-dữ-liệu">Bảng dữ liệu</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Phím</th>
+<th>Việc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Enter</code>, <code>F2</code></td>
+<td>Sửa ô</td>
+</tr>
+<tr>
+<td><code>Esc</code></td>
+<td>Trả ô về giá trị cũ</td>
+</tr>
+<tr>
+<td><code>Ctrl+Backspace</code></td>
+<td>Đặt NULL</td>
+</tr>
+<tr>
+<td><code>Alt+Insert</code></td>
+<td>Thêm dòng</td>
+</tr>
+<tr>
+<td><code>Ctrl+Alt+Insert</code></td>
+<td>Nhân bản dòng</td>
+</tr>
+<tr>
+<td><code>Alt+Delete</code></td>
+<td>Xoá dòng</td>
+</tr>
+<tr>
+<td><code>Ctrl+S</code></td>
+<td>Lưu thay đổi dữ liệu</td>
+</tr>
+<tr>
+<td><code>Ctrl+R</code></td>
+<td>Bỏ thay đổi dữ liệu</td>
+</tr>
+<tr>
+<td><code>Shift</code>+bấm, <code>Shift</code>+mũi tên</td>
+<td>Chọn nhiều ô</td>
+</tr>
+<tr>
+<td><code>Ctrl+A</code></td>
+<td>Chọn tất cả</td>
+</tr>
+<tr>
+<td><code>Ctrl+C</code></td>
+<td>Chép các ô đang chọn</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+C</code></td>
+<td>Chép cả dòng</td>
+</tr>
+<tr>
+<td><code>Ctrl+V</code></td>
+<td>Dán vào các ô đang chọn</td>
+</tr>
+<tr>
+<td><code>Ctrl+F</code></td>
+<td>Tìm trong các dòng đã nạp</td>
+</tr>
+<tr>
+<td><code>Tab</code></td>
+<td>Đổi giữa dạng bảng và dạng từng dòng</td>
+</tr>
+<tr>
+<td><code>F7</code></td>
+<td>Ẩn hoặc hiện bảng giá trị</td>
+</tr>
+<tr>
+<td><code>Shift+Enter</code></td>
+<td>Mở giá trị</td>
+</tr>
+<tr>
+<td><code>Alt+Space</code></td>
+<td>Đi theo khoá ngoại</td>
+</tr>
+<tr>
+<td><code>Alt+Left</code>, <code>Alt+Right</code></td>
+<td>Lùi và tiến</td>
+</tr>
+<tr>
+<td><code>Home</code>, <code>End</code></td>
+<td>Ô đầu hoặc cuối của dòng</td>
+</tr>
+<tr>
+<td><code>Ctrl+Home</code>, <code>Ctrl+End</code></td>
+<td>Ô đầu hoặc cuối của bảng</td>
+</tr>
+<tr>
+<td>Bấm tiêu đề cột</td>
+<td>Sắp xếp</td>
+</tr>
+<tr>
+<td><code>Alt</code>+bấm tiêu đề cột</td>
+<td>Thêm cột vào thứ tự sắp xếp</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="cây-và-mọi-nơi">Cây và mọi nơi</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Phím</th>
+<th>Việc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>F4</code></td>
+<td>Sửa kết nối đang chọn, hoặc mở đối tượng đang chọn</td>
+</tr>
+<tr>
+<td><code>Ctrl+Shift+D</code></td>
+<td>Tìm bảng hoặc view theo tên</td>
+</tr>
+<tr>
+<td><code>F5</code></td>
+<td>Tải lại</td>
+</tr>
+<tr>
+<td><code>Ctrl+H</code></td>
+<td>Lịch sử câu lệnh, khi ở ngoài khung SQL</td>
+</tr>
+<tr>
+<td><code>Esc</code></td>
+<td>Đóng hộp thoại</td>
+</tr>
+<tr>
+<td><code>Tab</code>, <code>Shift+Tab</code> trong hộp thoại</td>
+<td>Sang điều khiển kế tiếp hoặc trước đó</td>
+</tr>
+<tr>
+<td><code>Space</code></td>
+<td>Bấm nút, ô chọn hoặc lựa chọn đang được chọn</td>
+</tr>
+</tbody>
+</table></div><div class="pager"><a class="button" href="pro.html">&#8249; Trang trước: So sánh và phân tích (Pro)</a><a class="button after" href="privacy.html">Trang sau: Riêng tư và an toàn &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Giấy phép Apache 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Bảo mật</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Không liên quan tới DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

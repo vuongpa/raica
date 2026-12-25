@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily work - Raica</title>
+<meta name="description" content="A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.">
+<link rel="icon" type="image/svg+xml" href="../assets/img/raica.svg">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page-daily-work">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Language"><b>English</b><a href="../vi/docs/daily-work.html" lang="vi" hreflang="vi">Tiếng Việt</a></span>
+</header>
+<nav class="menu"><a href="../index.html">Home</a><a href="../download.html">Download</a><a href="index.html" aria-current="page">Documentation</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html" aria-current="page">Daily work</a><ul><li><a href="#find-things-in-the-tree">Find things in the tree</a></li><li><a href="#rename-truncate-or-drop-a-table">Rename, truncate, or drop a table</a></li><li><a href="#sessions-and-locks">Sessions and locks</a></li><li><a href="#look-at-a-table">Look at a table</a></li><li><a href="#follow-foreign-keys">Follow foreign keys</a></li><li><a href="#get-back-to-where-you-were">Get back to where you were</a></li><li><a href="#edit-data">Edit data</a></li><li><a href="#import-a-csv-file">Import a CSV file</a></li><li><a href="#copy-and-count">Copy and count</a></li><li><a href="#write-sql">Write SQL</a></li><li><a href="#parameters">Parameters</a></li><li><a href="#format-sql">Format SQL</a></li><li><a href="#server-messages">Server messages</a></li><li><a href="#work-with-results">Work with results</a></li><li><a href="#history">History</a></li><li><a href="#language-and-theme">Language and theme</a></li><li><a href="#settings">Settings</a></li></ul></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Contents</summary><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html" aria-current="page">Daily work</a><ul><li><a href="#find-things-in-the-tree">Find things in the tree</a></li><li><a href="#rename-truncate-or-drop-a-table">Rename, truncate, or drop a table</a></li><li><a href="#sessions-and-locks">Sessions and locks</a></li><li><a href="#look-at-a-table">Look at a table</a></li><li><a href="#follow-foreign-keys">Follow foreign keys</a></li><li><a href="#get-back-to-where-you-were">Get back to where you were</a></li><li><a href="#edit-data">Edit data</a></li><li><a href="#import-a-csv-file">Import a CSV file</a></li><li><a href="#copy-and-count">Copy and count</a></li><li><a href="#write-sql">Write SQL</a></li><li><a href="#parameters">Parameters</a></li><li><a href="#format-sql">Format SQL</a></li><li><a href="#server-messages">Server messages</a></li><li><a href="#work-with-results">Work with results</a></li><li><a href="#history">History</a></li><li><a href="#language-and-theme">Language and theme</a></li><li><a href="#settings">Settings</a></li></ul></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="daily-work">Daily work</h1>
+<h2 id="find-things-in-the-tree">Find things in the tree</h2>
+<p>Open a connection to see its databases, schemas, tables, views, functions, sequences, triggers, and types. Type in <strong>Filter objects</strong> to narrow the tree. Press <code>Ctrl+Shift+D</code> to find a table or view by name.</p>
+<p>Right-click a table to open its data, start a script, generate <code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>, or DDL, export it, import a CSV file into it, or copy its name.</p>
+<h2 id="rename-truncate-or-drop-a-table">Rename, truncate, or drop a table</h2>
+<p>Right-click a table and choose <strong>Rename</strong>, <strong>Truncate</strong>, or <strong>Drop</strong>. Raica writes the statement in a new script and runs nothing. Check it, then press <code>Ctrl+Enter</code>. It gets the same confirmation and Safe run as a statement you type.</p>
+<ul>
+<li><strong>Rename</strong> fills in the current name twice. Change the second one.</li>
+<li>On SQLite, <strong>Truncate</strong> writes <code>DELETE FROM</code>.</li>
+<li>Raica never adds <code>CASCADE</code>. If another table depends on this one, the server's refusal is what you see.</li>
+</ul>
+<p>Views and read-only connections have no such items.</p>
+<h2 id="sessions-and-locks">Sessions and locks</h2>
+<p>On PostgreSQL and MySQL, right-click a connection or a database and choose <strong>Sessions and locks</strong>. The tab lists each session with its user, database, client, state, time, and current statement. <strong>Blocked by</strong> and <strong>Blocks</strong> show who is waiting for whom. The list changes only when you press <strong>Refresh</strong> or <code>F5</code>.</p>
+<p>Select a session, then choose <strong>Cancel statement</strong> to stop what it is running, or <strong>Terminate session</strong> to disconnect it and roll back its open transaction. Raica asks first and names the session and the connection.</p>
+<ul>
+<li>If the session has ended, or now runs another statement, Raica does nothing and says so. MySQL tells two runs of the same statement apart by the second they started.</li>
+<li>Both buttons are off on a read-only connection, and for the session that reads the list.</li>
+<li>To see other users' statements, a PostgreSQL account needs <code>pg_read_all_stats</code>, and a MySQL account needs <code>PROCESS</code>. To stop them, the account needs <code>pg_signal_backend</code>, or <code>CONNECTION_ADMIN</code>.</li>
+<li>MySQL reports who blocks whom only when <code>performance_schema</code> is on and your account can read it.</li>
+</ul>
+<h2 id="look-at-a-table">Look at a table</h2>
+<p>Double-click a table to open it. The <strong>Data</strong> view shows the rows. The <strong>Properties</strong> view shows columns, keys, foreign keys, referencing tables, indexes, and DDL.</p>
+<ul>
+<li>Type a condition such as <code>status = 'paid'</code> in the box above the grid and press <code>Enter</code> to filter.</li>
+<li>Click a column header to sort. <code>Alt</code>+click adds the column to the sort.</li>
+<li>Right-click a cell and choose <strong>Filter by this value</strong>.</li>
+<li>Rows load 200 at a time. Scroll to the end, or use the buttons under the grid, to load more.</li>
+<li>Press <code>Tab</code> to switch between the grid and a record view of one row.</li>
+<li>Press <code>F7</code> or <code>Shift+Enter</code> to see a long value, format JSON, or save it to a file.</li>
+</ul>
+<h2 id="follow-foreign-keys">Follow foreign keys</h2>
+<p>Click the link in a foreign key cell, or press <code>Alt+Space</code>, to open the referenced row. <code>Ctrl</code>+click opens it in a new tab. To go the other way, right-click a cell and choose <strong>Referencing tables</strong>. <code>Alt+Left</code> and <code>Alt+Right</code> go back and forward.</p>
+<h2 id="get-back-to-where-you-were">Get back to where you were</h2>
+<p><code>Alt+Left</code> returns to a table with the same sort, cursor, and scroll position. Table tabs with the same name add the connection or the schema to their label.</p>
+<p>In the SQL editor, the editor takes the whole height until there is a result. Drag the divider once and Raica keeps that editor height for every script, also after a restart.</p>
+<p>After a grid save, server notices and warnings show under the grid, also when the save fails.</p>
+<h2 id="edit-data">Edit data</h2>
+<ol>
+<li>Double-click a cell, or press <code>Enter</code> or <code>F2</code>, and type the new value.</li>
+<li>Use <code>Alt+Insert</code> to add a row, <code>Ctrl+Alt+Insert</code> to duplicate one, and <code>Alt+Delete</code> to delete one.</li>
+<li>Check the statements with <strong>Script</strong>.</li>
+<li>Press <code>Ctrl+S</code> to save, or <code>Ctrl+R</code> to discard.</li>
+</ol>
+<p>A save writes all changes or none. You cannot edit views and query results. In a table without a primary key you can only add rows.</p>
+<p>Raica also refuses a save when the value shown for a key cannot name one row, such as a MySQL <code>TIMESTAMP</code> in the hour that repeats when clocks go back. Change that row with a SQL statement. If you changed a session setting such as the time zone or character set after the table loaded, set it back and reload the table.</p>
+<h2 id="import-a-csv-file">Import a CSV file</h2>
+<ol>
+<li>Right-click a table and choose <strong>Import CSV</strong>, or choose <strong>Import</strong> under its grid.</li>
+<li>Choose the file, its delimiter, whether the first line holds column names, and which text means <code>NULL</code>.</li>
+<li>Match each column of the file to a column of the table, or <strong>Skip</strong> it. Columns are matched by name, or by position when the file has no names.</li>
+<li>Check the first 20 rows, then choose <strong>Import</strong>.</li>
+</ol>
+<p>On a Production connection the rows are tried in a safe run first, and nothing is kept until you choose <strong>Commit</strong>. Imported rows cannot be undone from History.</p>
+<ul>
+<li>All rows go in one transaction. If one row fails, none is kept, and Raica shows its line in the file with the server's message.</li>
+<li>Only an unquoted value can become <code>NULL</code>, so <code>""</code> stays an empty text. A file that Raica exported reads back the same way.</li>
+<li>The file must be UTF-8. There is no option to empty or recreate the table first.</li>
+<li>A MySQL import uses strict mode, so a value that does not fit is an error. SQLite stores any text in any column unless the table is <code>STRICT</code>.</li>
+<li>You cannot import into binary or MySQL <code>BIT</code> columns, views, or read-only connections.</li>
+<li><strong>Stop</strong> ends the import and keeps nothing of the file. With manual commit, edits already waiting stay, and <strong>Commit</strong> is available again when the import has finished.</li>
+</ul>
+<h2 id="copy-and-count">Copy and count</h2>
+<p>Select cells with <code>Shift</code>+click or <code>Shift</code>+arrows. The status bar shows their count, sum, average, minimum, and maximum. <code>Ctrl+C</code> copies them with tabs between columns. The right-click menu copies as CSV, JSON, Markdown, or SQL <code>INSERT</code>.</p>
+<p><code>Ctrl+V</code> puts the whole clipboard text into each selected cell.</p>
+<h2 id="write-sql">Write SQL</h2>
+<p>Press <code>Ctrl+]</code> for a new script. Raica saves scripts as you type and opens your tabs again after a restart. <code>F3</code> lists the scripts of the connection, and <code>F2</code> renames one. <code>Ctrl+O</code> opens a <code>.sql</code> file and <code>Ctrl+Shift+S</code> saves the script as a file.</p>
+<p>A semicolon or a blank line ends a statement.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>To</th>
+<th>Press</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Run the statement at the cursor, or the selection</td>
+<td><code>Ctrl+Enter</code></td>
+</tr>
+<tr>
+<td>Run it into a new result tab</td>
+<td><code>Ctrl+\</code></td>
+</tr>
+<tr>
+<td>Run the whole script</td>
+<td><code>Alt+X</code></td>
+</tr>
+<tr>
+<td>Show the plan as a tree, without running the statement</td>
+<td><code>Ctrl+Shift+E</code></td>
+</tr>
+<tr>
+<td>Cancel a running statement</td>
+<td><code>Esc</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Completion opens as you type, or with <code>Ctrl+Space</code>. After <code>JOIN</code> or <code>ON</code> it offers joins from foreign keys. Right after <code>*</code> it offers the list of columns. <code>Ctrl</code>+click a table name or alias, or press <code>F4</code> on it, to open the table.</p>
+<h2 id="parameters">Parameters</h2>
+<p>Write <code>:name</code> where a value goes, for example <code>select * from users where email = :email</code>. When you run or explain the statement, Raica asks for each value:</p>
+<ul>
+<li><strong>Text</strong> becomes a quoted string. Quotes and backslashes inside it cannot end the string.</li>
+<li><strong>NULL</strong> writes <code>NULL</code>.</li>
+<li><strong>Raw</strong> puts what you typed into the statement as it is. Use it for a number in MySQL's <code>LIMIT</code>, a list, or an expression. Raw text is SQL, so type it with the same care. On SQLite, use it also to compare a number with an expression such as <code>sum(total)</code>, because a Text value never matches a number there.</li>
+</ul>
+<p>The dialog shows the statement that will run. The Production confirmation, Safe run, and History see that same statement. Raica remembers the values for the connection until you quit.</p>
+<p>A colon is not a parameter inside a string, a comment, a quoted name, or a <code>$$</code> body, nor in <code>::</code>, <code>:=</code>, or an array slice. Put a space, <code>(</code>, <code>,</code>, or an operator such as <code>=</code> before the colon.</p>
+<p>PostgreSQL text cannot hold a NUL character, so Raica refuses such a value. For MySQL, a value with a backslash or a NUL is written in hexadecimal. If a statement with parameters has a string that could be read two ways, such as <code>'it\'s'</code>, Raica does not run it. Write a quote inside a string as <code>''</code>.</p>
+<h2 id="format-sql">Format SQL</h2>
+<p>Press <code>Ctrl+Shift+F</code> to format the selection, or the whole script when nothing is selected. Formatting changes only spaces, line breaks, and the case of keywords. Raica compares the statement before and after, and leaves the text as it was if anything else would differ. <code>Ctrl+Z</code> undoes it in one step.</p>
+<p>The bodies of routines and triggers keep their layout.</p>
+<h2 id="server-messages">Server messages</h2>
+<p>PostgreSQL notices and warnings, and MySQL warnings, appear under the result of the statement that raised them, also when the statement fails. Safe run shows them before you choose Commit. Raica keeps the first 200 and counts the rest.</p>
+<h2 id="work-with-results">Work with results</h2>
+<p>Each run shows its rows under the editor. Pin a result tab with <code>Ctrl+Shift+P</code> to keep it. You can filter and sort query results too.</p>
+<p>Choose <strong>Export</strong> under the results to write CSV or JSON. If only part of the rows are loaded, you can export <strong>All rows</strong>. Raica then runs the query again, and on Production it asks first.</p>
+<h2 id="history">History</h2>
+<p>Press <code>Ctrl+H</code> outside the SQL editor, or choose the clock button. History shows the last 500 statements with their time, connection, and duration, and marks the ones that were cancelled, rolled back, or failed. Type to filter. Click a statement to open it in a new script.</p>
+<h2 id="language-and-theme">Language and theme</h2>
+<p>The toolbar switches between English and Vietnamese, and between the light, dark, and system themes.</p>
+<h2 id="settings">Settings</h2>
+<p>Press <code>Ctrl+,</code> or choose the gear button. Every change shows at once and is kept with your open tabs.</p>
+<ul>
+<li><strong>Appearance</strong>: theme, language, accent colour, font, text size from 11 to 18 (13 by default), compact or comfortable density, and corner rounding.</li>
+<li><strong>Object tree</strong>: its own text size, the side it sits on, and whether it shows estimated row counts.</li>
+<li><strong>SQL editor</strong>: code font, text size from 10 to 22 (12 by default), line spacing, tab width, line wrapping, line numbers, suggestions while typing, and the keyword case used by Format SQL.</li>
+<li><strong>Data grid</strong>: interface or code font, text size from 10 to 18 (12 by default), row density, stripes, grid lines, the text shown for NULL, and how many rows each load brings. NULL text cannot be empty.</li>
+<li><strong>Window</strong>: the status bar, and whether the last tabs open again. The status bar still shows while a transaction is open or a connection is being made.</li>
+</ul>
+<p>In a narrow window the toolbar leaves out the language and theme buttons. Both are in Settings.</p>
+<p><strong>Restore defaults</strong> resets the section you are looking at, and <strong>Restore all</strong> resets every section. Neither changes the language.</p>
+<p>The colours of Production and Staging, the Safe run time limit, and the questions asked before destructive statements cannot be changed.</p><div class="pager"><a class="button" href="safe-run.html">&#8249; Previous: Safe run and undo</a><a class="button after" href="ai-tools.html">Next: Let AI tools read your database &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Apache 2.0 license</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Security</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Not affiliated with DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

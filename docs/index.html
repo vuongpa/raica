@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raica documentation - Raica</title>
+<meta name="description" content="A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.">
+<link rel="icon" type="image/svg+xml" href="../assets/img/raica.svg">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page-README">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Language"><b>English</b><a href="../vi/docs/index.html" lang="vi" hreflang="vi">Tiếng Việt</a></span>
+</header>
+<nav class="menu"><a href="../index.html">Home</a><a href="../download.html">Download</a><a href="index.html" aria-current="page">Documentation</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html" aria-current="page">Documentation</a><ul><li><a href="#how-do-i">How do I</a></li></ul></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Contents</summary><ul><li><a href="index.html" aria-current="page">Documentation</a><ul><li><a href="#how-do-i">How do I</a></li></ul></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="raica-documentation">Raica documentation</h1>
+<p>Raica is a database client for PostgreSQL, MySQL, MariaDB, and SQLite on Linux and macOS. On a connection you mark as production, a write runs in a transaction first and waits for your decision.</p>
+<ul>
+<li><a href="install.html">Install</a>. Packages for Linux and macOS, checksums, uninstall.</li>
+<li><a href="connect.html">Connect to a database</a>. Paste a URL, import, SSH tunnel, TLS, passwords.</li>
+<li><a href="safe-run.html">Safe run and undo</a>. What happens before and after you write to production.</li>
+<li><a href="daily-work.html">Daily work</a>. Tables, filters, editing, the SQL editor, export, history.</li>
+<li><a href="pro.html">Compare and analyze (Pro)</a>. Schema compare, data compare, slow queries.</li>
+<li><a href="ai-tools.html">AI tools</a>. Let Claude or Cursor read a database, and nothing else.</li>
+<li><a href="shortcuts.html">Keyboard shortcuts</a>.</li>
+<li><a href="privacy.html">Privacy and safety</a>. Network use, files on your computer, limits.</li>
+<li><a href="troubleshooting.html">Troubleshooting and FAQ</a>.</li>
+</ul>
+<h2 id="how-do-i">How do I</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Task</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Open a connection from a URL</td>
+<td><a href="connect.html#paste-a-connection-url">Paste a connection URL</a></td>
+</tr>
+<tr>
+<td>Bring my DBeaver connections</td>
+<td><a href="connect.html#import-from-dbeaver-or-pgpass">Import from DBeaver or .pgpass</a></td>
+</tr>
+<tr>
+<td>Reach a database behind a bastion</td>
+<td><a href="connect.html#connect-through-an-ssh-tunnel">Connect through an SSH tunnel</a></td>
+</tr>
+<tr>
+<td>Verify the server certificate</td>
+<td><a href="connect.html#encrypt-the-connection-with-tls">Encrypt the connection with TLS</a></td>
+</tr>
+<tr>
+<td>Take back a committed change</td>
+<td><a href="safe-run.html#undo-a-committed-change">Undo a committed change</a></td>
+</tr>
+<tr>
+<td>Keep a transaction open</td>
+<td><a href="safe-run.html#commit-by-hand-instead">Commit by hand instead</a></td>
+</tr>
+<tr>
+<td>Filter and edit rows</td>
+<td><a href="daily-work.html#look-at-a-table">Look at a table</a> and <a href="daily-work.html#edit-data">Edit data</a></td>
+</tr>
+<tr>
+<td>See a query plan</td>
+<td><a href="daily-work.html#write-sql">Write SQL</a></td>
+</tr>
+<tr>
+<td>Export to CSV or JSON</td>
+<td><a href="daily-work.html#work-with-results">Work with results</a></td>
+</tr>
+<tr>
+<td>Block every write</td>
+<td><a href="connect.html#choose-the-connection-type">Choose the connection type</a></td>
+</tr>
+</tbody>
+</table></div>
+<p><a href="safety.html">What Raica promises</a> lists each safety promise with the test that proves it, or says it was checked by hand.</p>
+<p><a class="picture" href="../assets/img/light.png"><img src="../assets/img/light.png" alt="A query and its result on a connection marked production" width="1920" height="1200"></a></p><div class="pager"><a class="button after" href="install.html">Next: Install Raica &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Apache 2.0 license</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Security</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Not affiliated with DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

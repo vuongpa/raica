@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cho công cụ AI đọc database - Raica</title>
+<meta name="description" content="Chương trình database native cho PostgreSQL, MySQL, MariaDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.">
+<link rel="icon" type="image/svg+xml" href="../../assets/img/raica.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="page-ai-tools">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Ngôn ngữ"><a href="../../docs/ai-tools.html" lang="en" hreflang="en">English</a><b>Tiếng Việt</b></span>
+</header>
+<nav class="menu"><a href="../index.html">Trang chủ</a><a href="../download.html">Tải về</a><a href="index.html" aria-current="page">Tài liệu</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Tài liệu</a></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html">Kết nối database</a></li><li><a href="safe-run.html">Safe run và hoàn tác</a></li><li><a href="daily-work.html">Việc hằng ngày</a></li><li><a href="ai-tools.html" aria-current="page">Cho công cụ AI đọc database</a><ul><li><a href="#bật-cho-một-kết-nối">Bật cho một kết nối</a></li><li><a href="#thêm-raica-vào-công-cụ">Thêm Raica vào công cụ</a></li><li><a href="#công-cụ-làm-được-gì">Công cụ làm được gì</a></li><li><a href="#raica-giữ-cho-nó-chỉ-đọc-bằng-cách-nào">Raica giữ cho nó chỉ đọc bằng cách nào</a></li><li><a href="#dùng-tài-khoản-chỉ-đọc">Dùng tài khoản chỉ đọc</a></li></ul></li><li><a href="pro.html">So sánh và phân tích (Pro)</a></li><li><a href="shortcuts.html">Phím tắt</a></li><li><a href="privacy.html">Riêng tư và an toàn</a></li><li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Mục lục</summary><ul><li><a href="index.html">Tài liệu</a></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html">Kết nối database</a></li><li><a href="safe-run.html">Safe run và hoàn tác</a></li><li><a href="daily-work.html">Việc hằng ngày</a></li><li><a href="ai-tools.html" aria-current="page">Cho công cụ AI đọc database</a><ul><li><a href="#bật-cho-một-kết-nối">Bật cho một kết nối</a></li><li><a href="#thêm-raica-vào-công-cụ">Thêm Raica vào công cụ</a></li><li><a href="#công-cụ-làm-được-gì">Công cụ làm được gì</a></li><li><a href="#raica-giữ-cho-nó-chỉ-đọc-bằng-cách-nào">Raica giữ cho nó chỉ đọc bằng cách nào</a></li><li><a href="#dùng-tài-khoản-chỉ-đọc">Dùng tài khoản chỉ đọc</a></li></ul></li><li><a href="pro.html">So sánh và phân tích (Pro)</a></li><li><a href="shortcuts.html">Phím tắt</a></li><li><a href="privacy.html">Riêng tư và an toàn</a></li><li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="cho-công-cụ-ai-đọc-database">Cho công cụ AI đọc database</h1>
+<p>Công cụ AI như Claude hay Cursor có thể xem danh sách bảng và chạy câu đọc qua Raica. Công cụ tự khởi động <code>raica mcp</code>, chương trình này nói giao thức Model Context Protocol (MCP) qua standard input và output. Nó không mở cửa sổ và không mở cổng mạng nào.</p>
+<p><strong>Những gì công cụ đọc được sẽ gửi tới dịch vụ AI phía sau nó.</strong> Chỉ bật cho dữ liệu bạn được phép gửi tới đó.</p>
+<h2 id="bật-cho-một-kết-nối">Bật cho một kết nối</h2>
+<ol>
+<li>Bấm chuột phải vào kết nối, chọn <strong>Sửa kết nối</strong>.</li>
+<li>Tích <strong>Cho công cụ AI đọc</strong>. Mọi kết nối đều tắt sẵn cho tới khi bạn tích.</li>
+<li>Bấm <strong>Hoàn tất</strong>. Với kết nối Production, Raica hỏi thêm một lần.</li>
+</ol>
+<p>Raica tắt lại, hoặc hỏi lại, khi kết nối có thể không còn là thứ bạn đã đồng ý:</p>
+<ul>
+<li>Bản nhân đôi bắt đầu ở trạng thái tắt.</li>
+<li>Đánh dấu một kết nối là Production trong hộp rà soát kết nối Local thì mục này bị tắt.</li>
+<li>Đổi server của một kết nối Production thì Raica hỏi lại.</li>
+</ul>
+<p>Kết nối bật <strong>Hỏi mỗi lần nối</strong> không dùng được, vì <code>raica mcp</code> không có cửa sổ để hỏi bạn.</p>
+<h2 id="thêm-raica-vào-công-cụ">Thêm Raica vào công cụ</h2>
+<p>Claude Code:</p>
+<pre><code class="language-sh">claude mcp add raica -- raica mcp
+</code></pre>
+<p>Claude Desktop (<code>claude_desktop_config.json</code>) và Cursor (<code>~/.cursor/mcp.json</code>):</p>
+<pre><code class="language-json">{
+  &quot;mcpServers&quot;: {
+    &quot;raica&quot;: { &quot;command&quot;: &quot;raica&quot;, &quot;args&quot;: [&quot;mcp&quot;] }
+  }
+}
+</code></pre>
+<p>Nếu công cụ không tìm thấy <code>raica</code>, hãy ghi đường dẫn đầy đủ. Trên Linux là kết quả của <code>command -v raica</code>. Trên macOS là <code>/Applications/Raica.app/Contents/MacOS/raica</code>.</p>
+<h3 id="nếu-không-đọc-được-mật-khẩu">Nếu không đọc được mật khẩu</h3>
+<p>Một số công cụ khởi động server chỉ với một phần biến môi trường. Trên Linux, nếu câu truy vấn báo <strong>The system keyring is not available</strong>, hãy truyền địa chỉ session bus. <code>echo $DBUS_SESSION_BUS_ADDRESS</code> in ra giá trị của bạn.</p>
+<pre><code class="language-json">{
+  &quot;mcpServers&quot;: {
+    &quot;raica&quot;: {
+      &quot;command&quot;: &quot;raica&quot;,
+      &quot;args&quot;: [&quot;mcp&quot;],
+      &quot;env&quot;: { &quot;DBUS_SESSION_BUS_ADDRESS&quot;: &quot;unix:path=/run/user/1000/bus&quot; }
+    }
+  }
+}
+</code></pre>
+<p>Với SSH tunnel dùng SSH agent, truyền <code>SSH_AUTH_SOCK</code> theo cách tương tự.</p>
+<h2 id="công-cụ-làm-được-gì">Công cụ làm được gì</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Công cụ</th>
+<th>Trả về</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>list_connections</code></td>
+<td>Các kết nối bạn đã mở: tên, id, loại database, loại kết nối và tên database. SQLite chỉ hiện tên file. Không có host, user hay mật khẩu</td>
+</tr>
+<tr>
+<td><code>list_tables</code></td>
+<td>Các schema của một kết nối, cùng bảng và view trong một schema</td>
+</tr>
+<tr>
+<td><code>describe_table</code></td>
+<td>Cột, khoá và index của một bảng hoặc view</td>
+</tr>
+<tr>
+<td><code>run_query</code></td>
+<td>Các dòng của một câu đọc</td>
+</tr>
+</tbody>
+</table></div>
+<p>Mỗi truy vấn trả 100 dòng, hoặc tối đa 1.000 khi công cụ yêu cầu. Một câu trả lời chứa tối đa 128 KiB, một giá trị tối đa 4 KiB. Câu lệnh chạy quá 15 giây thì bị dừng. Một câu SQLite được giữ tối đa 256 MiB bộ nhớ, một giá trị tối đa 16 MiB. Nếu câu lệnh không ngắt được, sau 45 giây <code>raica mcp</code> báo như vậy rồi thoát, công cụ phải khởi động lại nó.</p>
+<h2 id="raica-giữ-cho-nó-chỉ-đọc-bằng-cách-nào">Raica giữ cho nó chỉ đọc bằng cách nào</h2>
+<p>Một câu lệnh phải qua được tất cả các lớp sau:</p>
+<ol>
+<li>Phải là đúng một câu lệnh, bắt đầu bằng <code>SELECT</code>, <code>WITH</code>, <code>VALUES</code>, <code>TABLE</code>, <code>SHOW</code>, <code>EXPLAIN</code>, <code>DESCRIBE</code> hoặc <code>DESC</code>.</li>
+<li>Raica phải phân loại nó là câu đọc. Khoá dòng như <code>FOR UPDATE</code> bị từ chối.</li>
+<li>Hàm tác động ra ngoài transaction bị từ chối theo tên, ví dụ <code>pg_terminate_backend</code>, <code>dblink</code>, <code>nextval</code>, <code>load_file</code> và <code>get_lock</code>. Trên MySQL và MariaDB, câu nào chứa <code>/*!</code>, <code>/*M!</code>, <code>/*T!</code>, <code>outfile</code> hoặc <code>dumpfile</code> đều bị từ chối, kể cả khi nằm trong chuỗi.</li>
+<li>Câu lệnh chạy trên một kết nối riêng, trong transaction chỉ đọc và luôn bị rollback. File SQLite được mở ở chế độ chỉ đọc.</li>
+</ol>
+<p>Các lớp không che cùng một phạm vi. Trên MySQL và MariaDB, transaction chỉ đọc không chặn được procedure tự commit hay <code>INTO OUTFILE</code>. Chỉ ba lớp đầu chặn được hai thứ đó.</p>
+<p>Mọi câu công cụ gửi qua <code>run_query</code> đều vào Lịch sử, ghi <strong>AI chạy</strong>, kể cả câu bị từ chối. Nếu không ghi được Lịch sử, công cụ không nhận được dòng nào.</p>
+<h2 id="dùng-tài-khoản-chỉ-đọc">Dùng tài khoản chỉ đọc</h2>
+<p>Các lớp kiểm này không phải hệ thống phân quyền và không phải sự đảm bảo. Thứ bảo vệ được database là một tài khoản không có quyền ghi. <a href="../../docs/safety.html#use-a-read-only-account">Tạo tài khoản chỉ đọc</a> (tiếng Anh) và dùng nó cho các kết nối bạn mở cho công cụ AI.</p>
+<p>Raica không chặn được những việc sau:</p>
+<ul>
+<li>Một function hoặc view trong database của bạn có thể tác động ra ngoài transaction dưới một cái tên Raica không biết.</li>
+<li>Công cụ đọc được mọi thứ tài khoản đọc được, kể cả bảng chứa mã băm mật khẩu hoặc token.</li>
+</ul><div class="pager"><a class="button" href="daily-work.html">&#8249; Trang trước: Việc hằng ngày</a><a class="button after" href="pro.html">Trang sau: So sánh và phân tích (Pro) &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Giấy phép Apache 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Bảo mật</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Không liên quan tới DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

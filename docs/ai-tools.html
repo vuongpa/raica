@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Let AI tools read your database - Raica</title>
+<meta name="description" content="A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.">
+<link rel="icon" type="image/svg+xml" href="../assets/img/raica.svg">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page-ai-tools">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Language"><b>English</b><a href="../vi/docs/ai-tools.html" lang="vi" hreflang="vi">Tiếng Việt</a></span>
+</header>
+<nav class="menu"><a href="../index.html">Home</a><a href="../download.html">Download</a><a href="index.html" aria-current="page">Documentation</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html" aria-current="page">Let AI tools read your database</a><ul><li><a href="#turn-it-on-for-a-connection">Turn it on for a connection</a></li><li><a href="#add-raica-to-your-tool">Add Raica to your tool</a></li><li><a href="#what-the-tool-can-do">What the tool can do</a></li><li><a href="#how-raica-holds-it-to-reading">How Raica holds it to reading</a></li><li><a href="#use-a-read-only-account">Use a read-only account</a></li></ul></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Contents</summary><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html" aria-current="page">Let AI tools read your database</a><ul><li><a href="#turn-it-on-for-a-connection">Turn it on for a connection</a></li><li><a href="#add-raica-to-your-tool">Add Raica to your tool</a></li><li><a href="#what-the-tool-can-do">What the tool can do</a></li><li><a href="#how-raica-holds-it-to-reading">How Raica holds it to reading</a></li><li><a href="#use-a-read-only-account">Use a read-only account</a></li></ul></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="let-ai-tools-read-your-database">Let AI tools read your database</h1>
+<p>An AI tool such as Claude or Cursor can list your tables and run reading queries through Raica. The tool starts <code>raica mcp</code>, which speaks the Model Context Protocol (MCP) over standard input and output. It opens no window and no network port.</p>
+<p><strong>What the tool reads is sent to the AI service behind it.</strong> Turn this on only for data you are allowed to send there.</p>
+<h2 id="turn-it-on-for-a-connection">Turn it on for a connection</h2>
+<ol>
+<li>Right-click the connection and choose <strong>Edit connection</strong>.</li>
+<li>Tick <strong>Let AI tools read</strong>. It is off for every connection until you tick it.</li>
+<li>Choose <strong>Finish</strong>. For a Production connection, Raica asks a second time.</li>
+</ol>
+<p>Raica turns it off again, or asks again, when the connection may no longer be what you agreed to:</p>
+<ul>
+<li>A duplicate starts with it off.</li>
+<li>Marking a connection Production in the review of Local connections turns it off.</li>
+<li>Changing the server of a Production connection asks again.</li>
+</ul>
+<p>A connection with <strong>Ask every time</strong> cannot be used, because <code>raica mcp</code> has no window to ask you in.</p>
+<h2 id="add-raica-to-your-tool">Add Raica to your tool</h2>
+<p>Claude Code:</p>
+<pre><code class="language-sh">claude mcp add raica -- raica mcp
+</code></pre>
+<p>Claude Desktop (<code>claude_desktop_config.json</code>) and Cursor (<code>~/.cursor/mcp.json</code>):</p>
+<pre><code class="language-json">{
+  &quot;mcpServers&quot;: {
+    &quot;raica&quot;: { &quot;command&quot;: &quot;raica&quot;, &quot;args&quot;: [&quot;mcp&quot;] }
+  }
+}
+</code></pre>
+<p>If the tool cannot find <code>raica</code>, give the full path. On Linux it is what <code>command -v raica</code> prints. On macOS it is <code>/Applications/Raica.app/Contents/MacOS/raica</code>.</p>
+<h3 id="if-the-password-cannot-be-read">If the password cannot be read</h3>
+<p>Some tools start servers with only part of your environment. If a query answers <strong>The system keyring is not available</strong> on Linux, pass the address of your session bus. <code>echo $DBUS_SESSION_BUS_ADDRESS</code> prints your value.</p>
+<pre><code class="language-json">{
+  &quot;mcpServers&quot;: {
+    &quot;raica&quot;: {
+      &quot;command&quot;: &quot;raica&quot;,
+      &quot;args&quot;: [&quot;mcp&quot;],
+      &quot;env&quot;: { &quot;DBUS_SESSION_BUS_ADDRESS&quot;: &quot;unix:path=/run/user/1000/bus&quot; }
+    }
+  }
+}
+</code></pre>
+<p>For an SSH tunnel that uses an SSH agent, pass <code>SSH_AUTH_SOCK</code> the same way.</p>
+<h2 id="what-the-tool-can-do">What the tool can do</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Tool</th>
+<th>What it returns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>list_connections</code></td>
+<td>The connections you opened: name, id, engine, type, and database. A SQLite database shows its file name only. No host, user, or password</td>
+</tr>
+<tr>
+<td><code>list_tables</code></td>
+<td>The schemas of a connection, and the tables and views in one of them</td>
+</tr>
+<tr>
+<td><code>describe_table</code></td>
+<td>The columns, keys, and indexes of one table or view</td>
+</tr>
+<tr>
+<td><code>run_query</code></td>
+<td>The rows of one reading statement</td>
+</tr>
+</tbody>
+</table></div>
+<p>A query returns 100 rows, or up to 1,000 when the tool asks. An answer holds at most 128 KiB, and a single value at most 4 KiB. A statement is stopped after 15 seconds. A SQLite query may hold at most 256 MiB of memory and a single value of 16 MiB. If a statement cannot be interrupted, <code>raica mcp</code> answers that after 45 seconds and exits, and the tool has to start it again.</p>
+<h2 id="how-raica-holds-it-to-reading">How Raica holds it to reading</h2>
+<p>A statement has to pass all of these:</p>
+<ol>
+<li>The text must be one statement that starts with <code>SELECT</code>, <code>WITH</code>, <code>VALUES</code>, <code>TABLE</code>, <code>SHOW</code>, <code>EXPLAIN</code>, <code>DESCRIBE</code>, or <code>DESC</code>.</li>
+<li>Raica must classify it as a read. Row locks such as <code>FOR UPDATE</code> are refused.</li>
+<li>Functions that act outside a transaction are refused by name, such as <code>pg_terminate_backend</code>, <code>dblink</code>, <code>nextval</code>, <code>load_file</code>, and <code>get_lock</code>. On MySQL and MariaDB, any statement containing <code>/*!</code>, <code>/*M!</code>, <code>/*T!</code>, <code>outfile</code>, or <code>dumpfile</code> is refused, also inside quoted text.</li>
+<li>It runs on a connection of its own, in a read-only transaction that is always rolled back. A SQLite file is opened read-only.</li>
+</ol>
+<p>The checks do not all cover the same things. On MySQL and MariaDB a read-only transaction does not stop a procedure that commits by itself, or <code>INTO OUTFILE</code>. Only the first three checks stop those.</p>
+<p>Every statement the tool sends through <code>run_query</code> goes into History, marked <strong>run by AI</strong>, including the refused ones. If History cannot be written, the tool gets no rows.</p>
+<h2 id="use-a-read-only-account">Use a read-only account</h2>
+<p>These checks are not a permission system, and they are not a guarantee. What protects a database is an account that cannot write. <a href="safety.html#use-a-read-only-account">Create a read-only account</a> and use it for the connections you open to AI tools.</p>
+<p>Raica cannot stop the following:</p>
+<ul>
+<li>A function or view in your database can act outside the transaction under a name Raica does not know.</li>
+<li>The tool can read everything the account can read, including tables that hold password hashes or tokens.</li>
+</ul><div class="pager"><a class="button" href="daily-work.html">&#8249; Previous: Daily work</a><a class="button after" href="pro.html">Next: Compare and analyze (Pro) &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Apache 2.0 license</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Security</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Not affiliated with DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

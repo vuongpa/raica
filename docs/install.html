@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Raica - Raica</title>
+<meta name="description" content="A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.">
+<link rel="icon" type="image/svg+xml" href="../assets/img/raica.svg">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page-install">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Language"><b>English</b><a href="../vi/docs/install.html" lang="vi" hreflang="vi">Tiếng Việt</a></span>
+</header>
+<nav class="menu"><a href="../index.html">Home</a><a href="../download.html">Download</a><a href="index.html" aria-current="page">Documentation</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html" aria-current="page">Install Raica</a><ul><li><a href="#linux">Linux</a></li><li><a href="#macos">macOS</a></li><li><a href="#check-a-download">Check a download</a></li><li><a href="#update">Update</a></li><li><a href="#uninstall">Uninstall</a></li></ul></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Contents</summary><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html" aria-current="page">Install Raica</a><ul><li><a href="#linux">Linux</a></li><li><a href="#macos">macOS</a></li><li><a href="#check-a-download">Check a download</a></li><li><a href="#update">Update</a></li><li><a href="#uninstall">Uninstall</a></li></ul></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="install-raica">Install Raica</h1>
+<h2 id="linux">Linux</h2>
+<p>You need an x86_64 computer with glibc 2.35 or newer, which means Ubuntu 22.04 or a distribution of the same age or later.</p>
+<h3 id="install-with-one-command">Install with one command</h3>
+<pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/vuongpa/raica/main/scripts/get.sh | sh
+</code></pre>
+<p>The script downloads the latest release, checks its SHA-256 sum, and installs into <code>~/.local</code>. It does not need root. It adds Raica to the application menu and lists any system library that is missing.</p>
+<p>To install a particular version, set <code>RAICA_VERSION</code>:</p>
+<pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/vuongpa/raica/main/scripts/get.sh | RAICA_VERSION=0.4.1 sh
+</code></pre>
+<h3 id="debian-and-ubuntu-package">Debian and Ubuntu package</h3>
+<p>Download <a href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.deb">raica-linux-x86_64.deb</a>, then install it from the folder that holds it:</p>
+<pre><code class="language-sh">sudo apt install ./raica-linux-x86_64.deb
+</code></pre>
+<h3 id="archive">Archive</h3>
+<p>Download <a href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.tar.gz">raica-linux-x86_64.tar.gz</a>, unpack it, and run the program:</p>
+<pre><code class="language-sh">tar -xzf raica-linux-x86_64.tar.gz
+./raica-linux-x86_64/raica
+</code></pre>
+<h3 id="what-else-linux-needs">What else Linux needs</h3>
+<ul>
+<li>A Wayland or X11 session.</li>
+<li>Vulkan, or OpenGL through EGL.</li>
+<li>A Secret Service keyring such as GNOME Keyring or KWallet, to save passwords. Without one, Raica keeps them in a private file and says so.</li>
+<li>The <code>ssh</code> command, only for SSH tunnels.</li>
+</ul>
+<h2 id="macos">macOS</h2>
+<p>You need a Mac with Apple Silicon. The macOS build has never been run on a Mac, so expect problems and please report them.</p>
+<ol>
+<li>Download <a href="https://github.com/vuongpa/raica/releases/latest/download/raica-macos-arm64.dmg">raica-macos-arm64.dmg</a>.</li>
+<li>Open it and drag Raica to <strong>Applications</strong>.</li>
+<li>Open Raica. macOS blocks the first launch, because the app is not signed with an Apple developer certificate and is not notarized.</li>
+<li>Open <strong>System Settings &gt; Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong>.</li>
+</ol>
+<p>You can also remove the download mark in Terminal:</p>
+<pre><code class="language-sh">xattr -dr com.apple.quarantine /Applications/Raica.app
+</code></pre>
+<h2 id="check-a-download">Check a download</h2>
+<p>Every package has a <code>.sha256</code> file next to it. Download both into the same folder and compare:</p>
+<pre><code class="language-sh">sha256sum -c raica-linux-x86_64.deb.sha256
+</code></pre>
+<p>On macOS use <code>shasum -a 256 -c raica-macos-arm64.dmg.sha256</code>.</p>
+<h2 id="update">Update</h2>
+<p>Raica does not update itself and does not check for updates in the background. <strong>Help &gt; Check for updates on GitHub</strong> opens the releases page. Install the new package over the old one.</p>
+<p>If you come from 0.2, your passwords move from <code>secrets.json</code> into the system keyring on the first launch. Going back to 0.2 means typing them again.</p>
+<h2 id="uninstall">Uninstall</h2>
+<p>For the <code>.deb</code> package:</p>
+<pre><code class="language-sh">sudo apt remove raica
+</code></pre>
+<p>For an install made by the script:</p>
+<pre><code class="language-sh">rm -r ~/.local/opt/raica ~/.local/bin/raica ~/.local/share/applications/raica.desktop ~/.local/share/icons/hicolor/1024x1024/apps/raica.png
+</code></pre>
+<p>On macOS, move Raica to the Trash.</p>
+<p>Your connections, scripts, and history stay in <code>~/.config/raica</code>. Passwords stay in the system keyring. To remove them too, delete your connections in Raica before you uninstall.</p><div class="pager"><a class="button" href="index.html">&#8249; Previous: Raica documentation</a><a class="button after" href="connect.html">Next: Connect to a database &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Apache 2.0 license</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Security</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Not affiliated with DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

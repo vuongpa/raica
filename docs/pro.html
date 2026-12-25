@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare and analyze (Pro) - Raica</title>
+<meta name="description" content="A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.">
+<link rel="icon" type="image/svg+xml" href="../assets/img/raica.svg">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page-pro">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Language"><b>English</b><a href="../vi/docs/pro.html" lang="vi" hreflang="vi">Tiếng Việt</a></span>
+</header>
+<nav class="menu"><a href="../index.html">Home</a><a href="../download.html">Download</a><a href="index.html" aria-current="page">Documentation</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html" aria-current="page">Compare and analyze (Pro)</a><ul><li><a href="#compare-schemas">Compare schemas</a></li><li><a href="#compare-data">Compare data</a></li><li><a href="#slow-queries">Slow queries</a></li><li><a href="#license">License</a></li></ul></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Contents</summary><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html" aria-current="page">Compare and analyze (Pro)</a><ul><li><a href="#compare-schemas">Compare schemas</a></li><li><a href="#compare-data">Compare data</a></li><li><a href="#slow-queries">Slow queries</a></li><li><a href="#license">License</a></li></ul></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="compare-and-analyze-pro">Compare and analyze (Pro)</h1>
+<p>Three features are <strong>Pro</strong>: schema compare, data compare, and slow queries from the server. They are free during the beta. Later versions will need a paid account for them. The price and the date are not decided, and they will be written in the release notes before anything changes. Everything else stays free, including Safe run, undo, read-only connections, and the confirmation before destructive statements.</p>
+<p>Open them from <strong>Analyze</strong> in the toolbar. Each one opens in its own tab, on its own read-only connections, so a connection without a saved password asks for it again. These tabs do not come back after a restart.</p>
+<p>None of them changes a database. A comparison opens a script in the SQL editor of the target connection. Read it, then run it yourself. On a Prod connection it goes through <a href="safe-run.html">Safe run</a> like any other script.</p>
+<h2 id="compare-schemas">Compare schemas</h2>
+<ol>
+<li>Choose a <strong>Source</strong> and a <strong>Target</strong>: a connection and a schema. Both must use the same engine.</li>
+<li>Press <strong>Compare</strong>. The list shows what differs in tables, columns, primary keys, unique and check constraints, indexes, foreign keys, and views.</li>
+<li>Select a line to see both sides and the statements for it.</li>
+<li>Tick what you want and press <strong>Open script in SQL editor</strong>.</li>
+</ol>
+<p>The script makes the target like the source. A change that loses data, such as a dropped table, a dropped column, or a changed type, is marked <strong>Destructive</strong> and is not ticked. A difference that Raica cannot write correctly has no checkbox and says why.</p>
+<ul>
+<li>If a statement depends on a change you left unticked, the server rejects it. Tick that change too.</li>
+<li>A view that reads a column whose type changes is dropped and created again. Grants on that view are lost.</li>
+<li>Functions, triggers, sequences on their own, grants, owners, and comments are not compared. Neither are MySQL table options such as the engine or the default character set.</li>
+<li>Partitioned, inherited, foreign, and virtual tables are listed but not scripted.</li>
+<li>SQLite cannot change most things about a table without rebuilding it. Those differences are listed without a statement.</li>
+</ul>
+<h2 id="compare-data">Compare data</h2>
+<ol>
+<li>Choose a table on each side. Both need the same primary key.</li>
+<li>Press <strong>Compare</strong>. Raica reads both tables in key order without keeping them in memory. <strong>Stop</strong> ends the run and shows no result.</li>
+<li>Select a row to see both sides.</li>
+<li>
+<p>Choose <strong>Insert</strong>, <strong>Update</strong>, and <strong>Delete</strong>, then open the script. <strong>Delete</strong> is not ticked.</p>
+</li>
+<li>
+<p>A column is left out, with the reason, when it is missing on one side, has a different type, is generated, or cannot be written back exactly. Rows the script inserts do not fill those columns, so the server uses the default or rejects the row.</p>
+</li>
+<li>With more than 10,000 differences Raica shows the counts and writes no script.</li>
+<li>The script compares against what was read. If the target changes in between, compare again.</li>
+<li>A data script may set the time zone, <code>sql_mode</code>, or character set of your session while it runs, and puts them back at the end. If it stops midway while run as a whole, Raica puts them back. If you run it statement by statement and stop early, run the restoring lines at the end yourself.</li>
+<li>In PostgreSQL, inserting explicit keys does not move the sequence forward.</li>
+</ol>
+<h2 id="slow-queries">Slow queries</h2>
+<p>Choose a connection. The list shows calls, total time, average time, and rows for each statement the server has recorded for that database, up to 200. Select a column header to sort by it. Double-click a line to open the statement in the SQL editor. The server replaces values with placeholders, so a statement may need them filled in before it runs.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Server</th>
+<th>Source</th>
+<th>What it needs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PostgreSQL</td>
+<td><code>pg_stat_statements</code></td>
+<td><code>shared_preload_libraries</code> and <code>CREATE EXTENSION</code> in the database. To see other users' statements, <code>pg_read_all_stats</code>.</td>
+</tr>
+<tr>
+<td>MySQL, MariaDB</td>
+<td><code>performance_schema</code></td>
+<td><code>performance_schema = ON</code> and <code>SELECT</code> on <code>performance_schema</code>.</td>
+</tr>
+<tr>
+<td>SQLite</td>
+<td>none</td>
+<td>SQLite keeps no statistics.</td>
+</tr>
+</tbody>
+</table></div>
+<p>When something is missing, the tab says what and shows the command. Raica does not run it and has no button to reset the statistics.</p>
+<h2 id="license">License</h2>
+<p>The source of these three features is in <code>crates/raica-app/src/pro</code> under the <a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Elastic License 2.0</a>. You can read it, but it is not an open source license. The rest of Raica is open source under <a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Apache 2.0</a>.</p><div class="pager"><a class="button" href="ai-tools.html">&#8249; Previous: Let AI tools read your database</a><a class="button after" href="shortcuts.html">Next: Keyboard shortcuts &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Apache 2.0 license</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Security</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Not affiliated with DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

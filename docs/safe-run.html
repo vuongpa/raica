@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Safe run and undo - Raica</title>
+<meta name="description" content="A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.">
+<link rel="icon" type="image/svg+xml" href="../assets/img/raica.svg">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page-safe-run">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Language"><b>English</b><a href="../vi/docs/safe-run.html" lang="vi" hreflang="vi">Tiếng Việt</a></span>
+</header>
+<nav class="menu"><a href="../index.html">Home</a><a href="../download.html">Download</a><a href="index.html" aria-current="page">Documentation</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html" aria-current="page">Safe run and undo</a><ul><li><a href="#read-the-dialog">Read the dialog</a></li><li><a href="#limits-that-protect-the-server">Limits that protect the server</a></li><li><a href="#statements-that-cannot-be-rolled-back">Statements that cannot be rolled back</a></li><li><a href="#destructive-statements">Destructive statements</a></li><li><a href="#commit-by-hand-instead">Commit by hand instead</a></li><li><a href="#undo-a-committed-change">Undo a committed change</a></li><li><a href="#when-there-is-no-undo">When there is no undo</a></li><li><a href="#what-safe-run-does-not-do">What Safe run does not do</a></li></ul></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Contents</summary><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html" aria-current="page">Safe run and undo</a><ul><li><a href="#read-the-dialog">Read the dialog</a></li><li><a href="#limits-that-protect-the-server">Limits that protect the server</a></li><li><a href="#statements-that-cannot-be-rolled-back">Statements that cannot be rolled back</a></li><li><a href="#destructive-statements">Destructive statements</a></li><li><a href="#commit-by-hand-instead">Commit by hand instead</a></li><li><a href="#undo-a-committed-change">Undo a committed change</a></li><li><a href="#when-there-is-no-undo">When there is no undo</a></li><li><a href="#what-safe-run-does-not-do">What Safe run does not do</a></li></ul></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="safe-run-and-undo">Safe run and undo</h1>
+<p>A connection of type <strong>Production</strong> shows <strong>Safe run</strong> in the toolbar. Every statement that writes, and every save from the data grid, runs inside a transaction first. Nothing is committed until you choose <strong>Commit</strong>.</p>
+<p><a class="picture" href="../assets/img/safe-run-dialog.png"><img src="../assets/img/safe-run-dialog.png" alt="The Safe run dialog: rows deleted in three tables, one session waiting, and the Commit and Rollback buttons" width="599" height="274"></a></p>
+<h2 id="read-the-dialog">Read the dialog</h2>
+<ul>
+<li>The target: the connection, user, host, and database.</li>
+<li>The SQL that ran.</li>
+<li>The rows changed in each table, and what could not be counted, such as rows written by triggers on MySQL.</li>
+<li>Whether the change can be undone, with up to three rows before and after.</li>
+<li>The sessions that wait for your locks. PostgreSQL and MySQL report them.</li>
+<li>The time left. After 30 seconds Raica rolls back by itself.</li>
+</ul>
+<p><strong>Rollback</strong> is the default. <code>Enter</code>, <code>Esc</code>, and the close button all roll back, also after you move to <strong>Commit</strong> with <code>Tab</code>. To commit from the keyboard, move to <strong>Commit</strong> and press <code>Space</code>.</p>
+<p><a class="picture" href="../assets/img/undo-preview.png"><img src="../assets/img/undo-preview.png" alt="A Safe run of an UPDATE that says it can be undone and shows rows before and after" width="596" height="275"></a></p>
+<h2 id="limits-that-protect-the-server">Limits that protect the server</h2>
+<p>A safe run gives up after 5 seconds if someone else holds a lock it needs. On PostgreSQL a statement is stopped after 60 seconds. If your computer sleeps or the network drops while the dialog is open, nothing is committed, and the server rolls back by itself. If the connection drops during the commit itself, Raica says it does not know the outcome and does not run the statement again. Check the data before you retry.</p>
+<h2 id="statements-that-cannot-be-rolled-back">Statements that cannot be rolled back</h2>
+<p>Some statements take effect at once, for example MySQL <code>TRUNCATE</code> and changes to MySQL table structure, or a write to a table without transactions. Raica asks first and says <strong>This cannot be rolled back</strong>. There is no preview and no undo.</p>
+<p>In Safe run, Raica refuses <code>BEGIN</code>, <code>COMMIT</code>, a <code>ROLLBACK</code> next to a write, and other statements that control transactions. It also refuses a script that mixes statements that can be rolled back with statements that cannot.</p>
+<h2 id="destructive-statements">Destructive statements</h2>
+<p>On every connection, Raica asks before <code>DROP</code>, <code>TRUNCATE</code>, and a <code>DELETE</code> or <code>UPDATE</code> without <code>WHERE</code>, and names the table. On Production the statement then goes through Safe run if it can be rolled back.</p>
+<p>A blank line ends a statement. If a blank line cuts off the rest of a write, for example its <code>WHERE</code>, Raica warns you before it runs.</p>
+<h2 id="commit-by-hand-instead">Commit by hand instead</h2>
+<p>Choose <strong>Manual commit</strong> in the toolbar to keep a transaction open over several statements. On Production, Raica asks before each write, and the status bar shows the pending rows and how long you have held them. A transaction that sits idle for 5 minutes is rolled back, with a warning one minute earlier.</p>
+<p>Commit succeeds only if the server still holds your whole transaction. A server can give it up on its own, for example after a failed statement on PostgreSQL or a deadlock on MySQL. Raica then says so, and nothing is reported as saved. Check the data, choose <strong>Rollback</strong>, and run your changes again.</p>
+<h2 id="undo-a-committed-change">Undo a committed change</h2>
+<p>After you commit a safe run of a plain <code>UPDATE</code> or <code>DELETE</code>, or of a save from the data grid, you can undo it for 7 days.</p>
+<ol>
+<li>Press <code>Ctrl+H</code> outside the SQL editor, or choose the clock button.</li>
+<li>Choose <strong>Undo</strong> on the statement.</li>
+<li>Check the rows that will be restored, then choose <strong>Commit</strong>.</li>
+</ol>
+<p>A save from the grid is one entry in History, and one undo takes back all of it: changed rows get their old values, deleted rows are added again, and added rows are removed. In the dialog, <code>+</code> marks a row that will be added and <code>-</code> a row that will be removed.</p>
+<p><a class="picture" href="../assets/img/history-undo.png"><img src="../assets/img/history-undo.png" alt="Statement history with the Undo button" width="476" height="130"></a></p>
+<p><a class="picture" href="../assets/img/undo-dialog.png"><img src="../assets/img/undo-dialog.png" alt="The undo runs as a safe run and lists the values it restores" width="597" height="310"></a></p>
+<p>Undo writes a row only if it still holds what your statement left there. A row that someone changed, deleted, or created again since is listed and left alone.</p>
+<h2 id="when-there-is-no-undo">When there is no undo</h2>
+<p>The dialog tells you before you commit, with the reason. Undo works only for one <code>UPDATE</code> or <code>DELETE</code>, or one grid save, on one ordinary table that ran in Safe run. It is not offered in these cases:</p>
+<ul>
+<li>Scripts, and statements with a subquery, a join, or <code>LIMIT</code>.</li>
+<li>On MySQL, a new row whose key the server does not report, for example a UUID default.</li>
+<li>Functions whose result can differ on a second call.</li>
+<li>Tables with no primary key, with triggers, with cascading foreign keys, with partitions or inheritance, or with generated or identity columns.</li>
+<li>A change to the primary key itself.</li>
+<li>Column types that may not be written back exactly.</li>
+<li>More than 1,000 rows or 8 MiB of old values.</li>
+</ul>
+<p>Undo keeps the old rows, unencrypted, in <code>~/.config/raica/undo</code>, readable only by your account.</p>
+<h2 id="what-safe-run-does-not-do">What Safe run does not do</h2>
+<p>Safe run is not a permission system. A rollback does not reset sequences or counters, and it does not take back what a trigger or function already sent outside the database. To look at production without risk, use a database account that cannot write. <a href="safety.html">What Raica promises</a> has the full list and how each promise was checked.</p><div class="pager"><a class="button" href="connect.html">&#8249; Previous: Connect to a database</a><a class="button after" href="daily-work.html">Next: Daily work &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Apache 2.0 license</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Security</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Not affiliated with DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

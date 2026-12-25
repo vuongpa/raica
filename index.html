@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raica</title>
+<meta name="description" content="A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.">
+<link rel="icon" type="image/svg+xml" href="assets/img/raica.svg">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="page-home">
+<div class="window">
+<header>
+<a class="brand" href="index.html"><img src="assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Language"><b>English</b><a href="vi/index.html" lang="vi" hreflang="vi">Tiếng Việt</a></span>
+</header>
+<nav class="menu"><a href="index.html" aria-current="page">Home</a><a href="download.html">Download</a><a href="docs/index.html">Documentation</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<section class="intro">
+<div class="pitch">
+<h1>A native database client for Linux and macOS that makes it hard to wreck production.</h1>
+<p>For PostgreSQL, MySQL, MariaDB, and SQLite. On a connection you mark as production, a write runs in a transaction first. You see the rows it touched in each table and who is waiting on you, then you choose <b>Commit</b> or <b>Rollback</b>.</p>
+<p>Written in Rust. No telemetry. The free part is open source under Apache 2.0 and needs no account. <a href="docs/pro.html">Schema compare, data compare, and slow queries are Pro</a>: free during the beta, source-available under Elastic License 2.0, not open source.</p>
+</div>
+<div class="panel downloads">
+<h2>Download</h2>
+<div class="panel-body">
+<a class="button primary" href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.deb"><b>Debian, Ubuntu</b><span>.deb, x86_64</span></a>
+<a class="button" href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.tar.gz"><b>Other Linux</b><span>.tar.gz, x86_64</span></a>
+<a class="button" href="https://github.com/vuongpa/raica/releases/latest/download/raica-macos-arm64.dmg"><b>macOS</b><span>.dmg, Apple Silicon, untested</span></a>
+<p>Or one command on Linux:</p>
+<pre class="command"><code>curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>vuongpa/raica/<wbr>main/scripts/<wbr>get.sh | sh</code></pre>
+<p><a href="download.html">Requirements, checksums, and what is not tested</a></p>
+</div>
+</div>
+</section>
+
+<figure class="shot">
+<a href="assets/img/safe-run.png">
+<picture>
+<source media="(max-width: 600px)" srcset="assets/img/safe-run-dialog.png">
+<img src="assets/img/safe-run.png" width="1100" height="700" alt="The Safe run dialog on a production connection: rows deleted in three tables, one session waiting, Commit and Rollback">
+</picture>
+</a>
+<figcaption>A <code>DELETE</code> on production: 828 rows in three tables, one session waiting behind it, and nothing committed yet. The data is made up. <a href="assets/img/safe-run.gif">Watch the recording</a></figcaption>
+</figure>
+
+<h2 class="band">What is different</h2>
+
+<section class="feature">
+<div>
+<h3>Undo after commit</h3>
+<p>A plain <code>UPDATE</code> or <code>DELETE</code>, or a data grid save, can be taken back from History for 7 days. Raica keeps the old rows on your computer and writes back only the rows nobody has changed since.</p>
+<p><a href="docs/safe-run.html#undo-a-committed-change">How undo works, and when there is none</a></p>
+</div>
+<div class="shots">
+<img src="assets/img/history-undo.png" width="476" height="130" alt="Statement history with an Undo button">
+<img src="assets/img/undo-dialog.png" width="597" height="310" alt="The undo dialog restores four rows">
+<p><a href="assets/img/undo.gif">Watch the recording</a></p>
+</div>
+</section>
+
+<section class="feature">
+<div>
+<h3>Production looks like production</h3>
+<p>Each connection has a type. Production is marked in the toolbar and tree, starts in Safe run, and rolls back a transaction left idle for 5 minutes.</p>
+<p><code>DROP</code>, <code>TRUNCATE</code>, and a <code>DELETE</code> or <code>UPDATE</code> without <code>WHERE</code> ask first on every connection, and name what they would destroy.</p>
+<p><a href="docs/safety.html">Each promise and how it was checked</a></p>
+</div>
+<div class="shots">
+<a href="assets/img/light.png"><img src="assets/img/light.png" width="1920" height="1200" alt="A production connection with a red toolbar, a query, and its result grid"></a>
+</div>
+</section>
+
+<section class="feature">
+<div>
+<h3>Connect the way you already do</h3>
+<p>Paste a connection URL, or import from DBeaver and <code>.pgpass</code>. Tunnels run through your own <code>ssh</code>, so <code>~/.ssh/config</code> and jump hosts work.</p>
+<p>The status bar says what each connection got: not encrypted, encrypted but not verified, or verified. Passwords go into the system keyring.</p>
+<p><a href="docs/connect.html">Connect to a database</a></p>
+</div>
+<div class="table">
+<table>
+<tbody>
+<tr><th>URL</th><td><code>postgres://</code>, <code>mysql://</code>, <code>mariadb://</code>, <code>sqlite:</code></td></tr>
+<tr><th>Import</th><td>DBeaver, <code>.pgpass</code></td></tr>
+<tr><th>Tunnel</th><td>Your own <code>ssh</code>, with <code>~/.ssh/config</code> and jump hosts</td></tr>
+<tr><th>TLS</th><td><code>disable</code> to <code>verify-full</code>, and the status bar says what you got</td></tr>
+<tr><th>Passwords</th><td>System keyring, or ask every time</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<h2 class="band">Features</h2>
+
+<div class="table">
+<table>
+<tbody>
+<tr><th>Production safety</th><td>Safe run, undo from history, confirmation for destructive statements, read-only connections</td></tr>
+<tr><th>Connecting</th><td>TLS with certificate checks, SSH tunnels, system keyring, connection URLs, DBeaver and <code>.pgpass</code> import, reconnect after sleep</td></tr>
+<tr><th>SQL editor</th><td>Completion with joins from foreign keys, <code>*</code> expansion, find and replace, <code>:name</code> parameters, formatting, server notices and warnings, query plans as a tree, saved scripts, history</td></tr>
+<tr><th>Data</th><td>Edit in the grid, filter, sort, find, follow foreign keys, import CSV, export to CSV or JSON</td></tr>
+<tr><th>Compare and analyze (Pro)</th><td>Schema compare, data compare, slow queries from the server. Free during the beta, <a href="docs/pro.html">later versions will need a paid account</a></td></tr>
+<tr><th>Object tree</th><td>Tables, views, functions, sequences, triggers, types, find a table by name, write a rename, truncate or drop statement</td></tr>
+<tr><th>Sessions and locks</th><td>On PostgreSQL and MySQL, see who blocks whom, cancel a statement, terminate a session</td></tr>
+<tr><th>AI tools</th><td><code>raica mcp</code> lets tools such as Claude and Cursor <a href="docs/ai-tools.html">read a database</a>, off until you turn it on for a connection</td></tr>
+<tr><th>Interface</th><td>English or Vietnamese, light, dark, or system theme, adjustable fonts and sizes, <a href="docs/shortcuts.html">keyboard shortcuts</a></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 class="band">Measured</h2>
+
+<div class="table">
+<table>
+<tbody>
+<tr><th>Launch until the window is drawn</th><td>303 ms median, 280 to 328 ms over 11 runs</td></tr>
+<tr><th>Resident memory after 5 seconds, not connected</th><td>176 MB median</td></tr>
+<tr><th>Download</th><td>24 MB <code>.tar.gz</code>, 17 MB <code>.deb</code></td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">Version 0.3.0, release build on Ubuntu 26.04 with a Xeon E5-2699 v3, in a virtual X server with software rendering. A computer with a graphics driver will give different numbers, which have not been measured. <a href="docs/develop.html#measure-startup-time-and-memory">How to measure</a></p>
+
+<h2 class="band">Limits</h2>
+
+<ul>
+<li>Safe run is not a permission system. To rule out writes, use a database account that cannot write.</li>
+<li>Undo covers one plain <code>UPDATE</code> or <code>DELETE</code>, or one data grid save, on one table.</li>
+<li>Linux on x86_64 and Macs with Apple Silicon only. There is no Windows version.</li>
+<li>The macOS build has never been run on a Mac.</li>
+</ul>
+
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Apache 2.0 license</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Security</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Not affiliated with DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

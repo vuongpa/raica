@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build and develop Raica - Raica</title>
+<meta name="description" content="A native database client for PostgreSQL, MySQL, MariaDB and SQLite on Linux and macOS that makes it hard to wreck production.">
+<link rel="icon" type="image/svg+xml" href="../assets/img/raica.svg">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="page-develop">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Language"><b>English</b><a href="../vi/docs/index.html" lang="vi" hreflang="vi">Tiếng Việt</a></span>
+</header>
+<nav class="menu"><a href="../index.html">Home</a><a href="../download.html">Download</a><a href="index.html" aria-current="page">Documentation</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html" aria-current="page">Build and develop Raica</a><ul><li><a href="#build-from-source">Build from source</a></li><li><a href="#run-the-tests">Run the tests</a></li><li><a href="#measure-startup-time-and-memory">Measure startup time and memory</a></li><li><a href="#build-the-website">Build the website</a></li></ul></li></ul></nav><details class="contents"><summary>Contents</summary><ul><li><a href="index.html">Documentation</a></li><li><a href="install.html">Install Raica</a></li><li><a href="connect.html">Connect to a database</a></li><li><a href="safe-run.html">Safe run and undo</a></li><li><a href="daily-work.html">Daily work</a></li><li><a href="ai-tools.html">Let AI tools read your database</a></li><li><a href="pro.html">Compare and analyze (Pro)</a></li><li><a href="shortcuts.html">Keyboard shortcuts</a></li><li><a href="privacy.html">Privacy and safety</a></li><li><a href="troubleshooting.html">Troubleshooting and FAQ</a></li></ul><p>Reference (English)</p><ul><li><a href="safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="develop.html" aria-current="page">Build and develop Raica</a><ul><li><a href="#build-from-source">Build from source</a></li><li><a href="#run-the-tests">Run the tests</a></li><li><a href="#measure-startup-time-and-memory">Measure startup time and memory</a></li><li><a href="#build-the-website">Build the website</a></li></ul></li></ul></details><article><h1 id="build-and-develop-raica">Build and develop Raica</h1>
+<h2 id="build-from-source">Build from source</h2>
+<p>You need Rust stable 1.100 or newer.</p>
+<pre><code class="language-bash">git clone https://github.com/vuongpa/raica.git
+cd raica
+./scripts/linux-deps.sh
+./scripts/install.sh
+</code></pre>
+<p><code>linux-deps.sh</code> installs the development packages with <code>apt</code>. On macOS, skip it and install the Command Line Tools with <code>xcode-select --install</code>. Without root on Linux, <code>scripts/env.sh</code> uses headers unpacked under <code>~/.local/sysroot-gpui</code> and <code>zig</code> as the C compiler.</p>
+<h2 id="run-the-tests">Run the tests</h2>
+<pre><code class="language-bash">. scripts/env.sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+</code></pre>
+<p>The driver integration tests need PostgreSQL on <code>127.0.0.1:55433</code> (user <code>postgres</code>) and MySQL on <code>127.0.0.1:53306</code> (user <code>root</code>), both with password and database <code>raica</code>:</p>
+<pre><code class="language-bash">docker run -d --rm --name raica-pg -e POSTGRES_PASSWORD=raica -e POSTGRES_DB=raica -p 127.0.0.1:55433:5432 postgres:17-alpine
+docker run -d --rm --name raica-mysql -e MYSQL_ROOT_PASSWORD=raica -e MYSQL_DATABASE=raica -p 127.0.0.1:53306:3306 mysql:8.4
+</code></pre>
+<h3 id="test-compatible-servers">Test compatible servers</h3>
+<p>The tests for MariaDB, CockroachDB and TiDB are skipped unless you ask for them. Start the servers you want to test. On a machine with little memory, start one at a time.</p>
+<pre><code class="language-bash">docker run -d --rm --name raica-mariadb -e MARIADB_ROOT_PASSWORD=raica -e MARIADB_DATABASE=raica -p 127.0.0.1:53310:3306 mariadb:11.8
+docker run -d --rm --name raica-cockroach -p 127.0.0.1:53311:26257 cockroachdb/cockroach:v26.4.3 start-single-node --insecure --cache=256MiB --max-sql-memory=256MiB
+docker run -d --rm --name raica-tidb -p 127.0.0.1:53312:4000 pingcap/tidb:v8.5.8
+</code></pre>
+<p>Then run the tests of that server, for example:</p>
+<pre><code class="language-bash">cargo test -p raica-drivers --test compatible -- --include-ignored mariadb_
+</code></pre>
+<p>To also exercise a real prepared transaction, add <code>-c max_prepared_transactions=10</code> at the end of the <code>raica-pg</code> command.</p>
+<p>The TLS tests need a PostgreSQL and a MySQL server with certificates from a throwaway authority, on <code>127.0.0.1:55434</code> and <code>127.0.0.1:53307</code>. The script generates the certificates under <code>target/tls-test</code> and needs Docker and <code>openssl</code>:</p>
+<pre><code class="language-bash">./scripts/tls-servers.sh up
+./scripts/tls-servers.sh down
+</code></pre>
+<p>The SSH tunnel tests also need those TLS servers, plus an SSH server in a container. The script keeps its throwaway keys under <code>target/ssh-test</code>:</p>
+<pre><code class="language-bash">./scripts/ssh-server.sh up
+./scripts/ssh-server.sh down
+</code></pre>
+<p>The keyring code has its own test, which starts a private D-Bus and <code>gnome-keyring-daemon</code> in a temporary directory and never touches your keyring:</p>
+<pre><code class="language-bash">./scripts/keyring-test.sh
+</code></pre>
+<p>The widgets live in <code>crates/raica-ui</code>. Scope and design are in <a href="https://github.com/vuongpa/raica/blob/main/docs/spec.md">spec.md</a>, <a href="https://github.com/vuongpa/raica/blob/main/docs/spec-ui-0.2.md">spec-ui-0.2.md</a>, <a href="https://github.com/vuongpa/raica/blob/main/docs/spec-0.3.md">spec-0.3.md</a> and <a href="https://github.com/vuongpa/raica/blob/main/docs/spec-0.4.md">spec-0.4.md</a>.</p>
+<h2 id="measure-startup-time-and-memory">Measure startup time and memory</h2>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Measure</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>From launch until the window is drawn</td>
+<td>303 ms median, 280 to 328 ms over 11 runs</td>
+</tr>
+<tr>
+<td>Resident memory 5 seconds after launch, not connected</td>
+<td>176 MB median</td>
+</tr>
+<tr>
+<td>Download</td>
+<td>24 MB (<code>.tar.gz</code>), 17 MB (<code>.deb</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p>These numbers are for version 0.3.0, a release build on Ubuntu 26.04 with a Xeon E5-2699 v3. Raica ran in a virtual X server with software rendering, with its files already cached. About 69 MB of the memory belongs to the software renderer's libraries. A computer with a graphics driver will give different numbers, which have not been measured. The download sizes are for packages built on Ubuntu 22.04.</p>
+<p>To measure on your machine:</p>
+<pre><code class="language-bash">sudo apt install xvfb python3-xlib
+cargo build --release
+xvfb-run -a -s &quot;-screen 0 1440x900x24&quot; python3 scripts/measure-startup.py target/release/raica
+./scripts/package.sh &amp;&amp; ls -l target/dist
+</code></pre>
+<h2 id="build-the-website">Build the website</h2>
+<p>The website renders the Markdown files in <code>docs/</code> and the pages in <code>site/pages/</code> into <code>site/dist</code>.</p>
+<pre><code class="language-bash">uv run --with markdown --with fonttools --with brotli python site/build.py
+</code></pre>
+<p>The build stops on a broken link, anchor, or image. A push to <code>main</code> publishes the site to the <code>gh-pages</code> branch.</p></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Apache 2.0 license</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Security</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Not affiliated with DBeaver</span>
+</footer>
+</div>
+</body>
+</html>

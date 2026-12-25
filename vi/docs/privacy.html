@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riêng tư và an toàn - Raica</title>
+<meta name="description" content="Chương trình database native cho PostgreSQL, MySQL, MariaDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.">
+<link rel="icon" type="image/svg+xml" href="../../assets/img/raica.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="page-privacy">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Ngôn ngữ"><a href="../../docs/privacy.html" lang="en" hreflang="en">English</a><b>Tiếng Việt</b></span>
+</header>
+<nav class="menu"><a href="../index.html">Trang chủ</a><a href="../download.html">Tải về</a><a href="index.html" aria-current="page">Tài liệu</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Tài liệu</a></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html">Kết nối database</a></li><li><a href="safe-run.html">Safe run và hoàn tác</a></li><li><a href="daily-work.html">Việc hằng ngày</a></li><li><a href="ai-tools.html">Cho công cụ AI đọc database</a></li><li><a href="pro.html">So sánh và phân tích (Pro)</a></li><li><a href="shortcuts.html">Phím tắt</a></li><li><a href="privacy.html" aria-current="page">Riêng tư và an toàn</a><ul><li><a href="#kết-nối-mạng">Kết nối mạng</a></li><li><a href="#công-cụ-ai">Công cụ AI</a></li><li><a href="#file-trên-máy-bạn">File trên máy bạn</a></li><li><a href="#những-gì-raica-không-chặn-được">Những gì Raica không chặn được</a></li><li><a href="#báo-lỗi-bảo-mật">Báo lỗi bảo mật</a></li></ul></li><li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Mục lục</summary><ul><li><a href="index.html">Tài liệu</a></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html">Kết nối database</a></li><li><a href="safe-run.html">Safe run và hoàn tác</a></li><li><a href="daily-work.html">Việc hằng ngày</a></li><li><a href="ai-tools.html">Cho công cụ AI đọc database</a></li><li><a href="pro.html">So sánh và phân tích (Pro)</a></li><li><a href="shortcuts.html">Phím tắt</a></li><li><a href="privacy.html" aria-current="page">Riêng tư và an toàn</a><ul><li><a href="#kết-nối-mạng">Kết nối mạng</a></li><li><a href="#công-cụ-ai">Công cụ AI</a></li><li><a href="#file-trên-máy-bạn">File trên máy bạn</a></li><li><a href="#những-gì-raica-không-chặn-được">Những gì Raica không chặn được</a></li><li><a href="#báo-lỗi-bảo-mật">Báo lỗi bảo mật</a></li></ul></li><li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="riêng-tư-và-an-toàn">Riêng tư và an toàn</h1>
+<h2 id="kết-nối-mạng">Kết nối mạng</h2>
+<p>Raica không gửi dữ liệu sử dụng, không gửi báo cáo lỗi và không tự kiểm tra bản mới. Bản beta này không có tài khoản và không kiểm bản quyền, kể cả với <a href="pro.html">tính năng Pro</a>. Nó chỉ kết nối tới các server database bạn cấu hình, và tới máy SSH của chúng qua lệnh <code>ssh</code> của bạn khi kết nối dùng tunnel. Trong Raica không có HTTP client.</p>
+<p>Trong menu <strong>Trợ giúp</strong>, mục <strong>Xem bản mới trên GitHub</strong> mở một trang trên trình duyệt. Mục <strong>Chép thông tin chẩn đoán</strong> đưa phiên bản Raica, hệ điều hành, máy chủ hiển thị và card đồ hoạ vào clipboard. Trong đó không có host, user hay mật khẩu, và Raica không gửi đi đâu.</p>
+<p>Bạn tự kiểm được việc kết nối mạng trên Linux:</p>
+<pre><code class="language-sh">strace -f -qq -e trace=connect -o raica.connect raica
+grep AF_INET raica.connect
+</code></pre>
+<h2 id="công-cụ-ai">Công cụ AI</h2>
+<p>Không có gì mở cho công cụ AI cho tới khi bạn bật trên một kết nối. Khi đã bật, những dòng công cụ đọc được sẽ rời khỏi máy bạn qua công cụ đó. Các câu lệnh nó gửi được lưu trong <code>history.jsonl</code>. Xem <a href="ai-tools.html">Cho công cụ AI đọc database</a>.</p>
+<h2 id="file-trên-máy-bạn">File trên máy bạn</h2>
+<p>Raica lưu file trong <code>~/.config/raica</code>, cả trên Linux và macOS, và chỉ tài khoản của bạn đọc được.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>File</th>
+<th>Chứa gì</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>connections.json</code></td>
+<td>Host, port, user, database, máy SSH và đường dẫn file khoá của từng kết nối</td>
+</tr>
+<tr>
+<td><code>keyring.json</code></td>
+<td>Kết nối nào có mật khẩu nằm trong keyring</td>
+</tr>
+<tr>
+<td><code>secrets.json</code></td>
+<td>Mật khẩu, không mã hoá. Chỉ có trên máy không có keyring</td>
+</tr>
+<tr>
+<td><code>history.jsonl</code></td>
+<td>Các câu lệnh đã chạy, dạng chữ thường</td>
+</tr>
+<tr>
+<td><code>scripts/</code></td>
+<td>Script bạn đã lưu, dạng chữ thường</td>
+</tr>
+<tr>
+<td><code>workspace.json</code></td>
+<td>Tab đang mở, ngôn ngữ, giao diện và các thiết lập khác</td>
+</tr>
+<tr>
+<td><code>undo/</code></td>
+<td>Giá trị cũ của các dòng còn hoàn tác được, không mã hoá, giữ 7 ngày</td>
+</tr>
+</tbody>
+</table></div>
+<p>Mật khẩu bạn gõ trong câu lệnh, ví dụ <code>CREATE USER</code>, sẽ nằm lại trong lịch sử và trong script.</p>
+<p>Keyring bảo vệ mật khẩu lúc lưu trữ. Khi keyring đang mở khoá, nó không chặn được chương trình khác chạy dưới tài khoản của bạn.</p>
+<h2 id="những-gì-raica-không-chặn-được">Những gì Raica không chặn được</h2>
+<ul>
+<li>Loại kết nối là do bạn chọn. Safe run chỉ chạy trên kết nối Production.</li>
+<li>Nếu bạn tự mở port forward, một server ở xa sẽ trông như máy của bạn.</li>
+<li>Câu <code>SELECT</code> gọi một hàm có ghi dữ liệu được tính là câu đọc và chạy ngay.</li>
+<li>Raica phân tích SQL dựa trên chữ, nó không phải bộ phân tích của server.</li>
+</ul>
+<p>Trang <a href="../../docs/safety.html">Những gì Raica cam kết</a> (tiếng Anh) liệt kê từng cam kết kèm cách đã kiểm, và hướng dẫn tạo tài khoản database chỉ đọc.</p>
+<h2 id="báo-lỗi-bảo-mật">Báo lỗi bảo mật</h2>
+<p>Báo riêng qua <a href="https://github.com/vuongpa/raica/security/advisories/new">GitHub security advisories</a>. Đừng mở issue công khai.</p><div class="pager"><a class="button" href="shortcuts.html">&#8249; Trang trước: Phím tắt</a><a class="button after" href="troubleshooting.html">Trang sau: Gỡ lỗi và hỏi đáp &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Giấy phép Apache 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/crates/raica-app/src/pro/LICENSE">Pro: Elastic License 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Bảo mật</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Không liên quan tới DBeaver</span>
+</footer>
+</div>
+</body>
+</html>
