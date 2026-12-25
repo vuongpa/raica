@@ -1,17 +1,35 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
-- Groundwork for more database engines: each engine declares what it can do, and the drivers refuse the rest. PostgreSQL, MySQL and SQLite behave as before.
-- TiDB is its own database type, with browsing, Safe run, grid editing, CSV import and cancel. Undo, sessions, explain plans, compare, slow queries and AI tools are not available for it. A read-only TiDB connection, refused before, now opens and checks the text of each statement, because the server cannot enforce it. `tidb://` URLs and DBeaver TiDB connections choose it. A MySQL connection to a TiDB server is now refused; edit it and choose TiDB.
-- Fixed: on TiDB, exporting all rows failed.
-- TiDB `BATCH` statements ask first.
-- CockroachDB is its own database type, with browsing, Safe run, grid editing, CSV import, cancel, and AI tools. Undo, sessions, explain plans, compare, and slow queries are not available for it yet. A PostgreSQL connection to a CockroachDB server is now refused; edit it and choose CockroachDB. `cockroach://`, `cockroachdb://` and DBeaver CockroachDB connections choose it.
-- Fixed: on CockroachDB, Safe run failed, the tree could not list tables, and primary keys were not found.
-- MariaDB is its own database type, with Safe run, undo, grid editing, import, sessions, schema and data compare, and AI tools. Explain plans and slow queries are not available for it yet. A MySQL connection to a MariaDB server keeps working and says MariaDB in the status bar. `mariadb://` URLs and DBeaver MariaDB connections now choose MariaDB.
-- Fixed: on MariaDB 11.8, an undo failed with "Illegal mix of collations".
-- Fixed: on MySQL, a Safe run of `EXPLAIN ANALYZE DELETE` or `UPDATE` showed the number of plan lines as the number of rows changed. It now says those rows are not counted.
-- On MariaDB, `CREATE OR REPLACE TABLE`, `DATABASE`, `SCHEMA` and `SEQUENCE` ask first, and `sql_mode=ORACLE` is refused.
+MariaDB, CockroachDB and TiDB are database types of their own. PostgreSQL, MySQL and SQLite connections work as before, apart from the fixes below.
+
+Before you update:
+
+- A MySQL connection to a TiDB server, and a PostgreSQL connection to a CockroachDB server, are now refused. Edit the connection and choose TiDB or CockroachDB. A MySQL connection to a MariaDB server keeps working, and the status bar says MariaDB.
+- Once this version saves your connections, older versions cannot open the file. A copy of the old file stays next to it as `connections.json.v3.bak`.
+
+Fixes that protect your data. Please update if you use MySQL, MariaDB or TiDB:
+
+- A comment could hide a write, which then ran without a question, also on Production. Examples are `/*!99999 ' */ DELETE …` and `SELECT 1 --/*!00000 1*/; DELETE …` on MySQL, MariaDB and TiDB, and on TiDB `/*T![…] */` comments that name a feature the server knows beside one it does not.
+- A read-only connection to MariaDB, with an account that may change server settings, could change them through a comment that MariaDB skips.
+- On TiDB, a setting name written in backticks could turn on changing the whole server with a plain `SET`, without a question.
+
+New:
+
+- **MariaDB:** Safe run, undo, grid editing, CSV import, sessions, schema and data compare, and AI tools. Explain plans and slow queries are not available yet. `mariadb://` URLs and DBeaver MariaDB connections choose it.
+- **CockroachDB:** browsing, Safe run, grid editing, CSV import, cancel, and AI tools. Undo, sessions, explain plans, compare and slow queries are not available yet, and the Safe run dialog says it cannot list who is waiting on you. `cockroach://`, `cockroachdb://` and DBeaver CockroachDB connections choose it.
+- **TiDB:** browsing, Safe run, grid editing, CSV import and cancel. Undo, sessions, explain plans, compare, slow queries and AI tools are not available, and the Safe run dialog says it cannot list who is waiting on you. TiDB cannot enforce read-only, so Raica checks the text of each statement; use an account without write permission when nothing may be written. `tidb://` URLs and DBeaver TiDB connections choose it.
+- The connection dialog shows a sample URL for the chosen database type.
+
+Also fixed:
+
+- On MariaDB 11.8, an undo failed with "Illegal mix of collations".
+- On MySQL, a Safe run of `EXPLAIN ANALYZE DELETE` or `UPDATE` showed the number of plan lines as the number of rows changed. It now says those rows are not counted.
+- On CockroachDB, Safe run failed, the tree could not list tables, and primary keys were not found.
+- On TiDB, exporting all rows failed.
+- On MariaDB, `CREATE OR REPLACE TABLE`, `DATABASE`, `SCHEMA` and `SEQUENCE` now ask first, and `sql_mode=ORACLE` is refused.
+- On TiDB, `BATCH` statements now ask first.
 
 ## 0.4.1
 
