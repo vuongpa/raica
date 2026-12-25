@@ -31,6 +31,10 @@ pub fn looks_like_url(text: &str) -> bool {
     text.contains("://") || text.starts_with("sqlite:")
 }
 
+pub fn url_example(_engine: Engine) -> &'static str {
+    "postgres://user:password@host:5432/database"
+}
+
 fn decode(text: &str) -> Result<String, UrlFault> {
     percent_decode_str(text)
         .decode_utf8()
@@ -207,6 +211,15 @@ mod tests {
         assert_eq!(url.database, "shop");
         assert_eq!(url.ssl, Some(SslMode::Require));
         assert!(url.ignored.is_empty());
+    }
+
+    #[test]
+    fn the_sample_url_of_every_engine_reads_back_as_that_engine() {
+        for engine in Engine::ALL {
+            let url = parse(url_example(engine));
+            assert_eq!(url.engine, engine);
+            assert_eq!(url.port, engine.default_port(), "{engine:?}");
+        }
     }
 
     #[test]

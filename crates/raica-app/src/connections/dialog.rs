@@ -19,7 +19,7 @@ use crate::{
         opens_production_to_ai, reconnects, run_once_command, unverified_risk,
     },
     dialogs::{self, Confirmation},
-    i18n::{Message, tr},
+    i18n::{Message, Strings, tr},
     workbench::environment_tone,
 };
 
@@ -36,6 +36,10 @@ const DRIVER_PAGE: usize = 1;
 const SSH_PAGE: usize = 2;
 const SSH_DEFAULT_PORT: &str = "22";
 const URL_EXAMPLE: &str = "postgres://user:password@host:5432/database";
+
+fn read_only_label(_read_only: ReadOnly, strings: &dyn Strings) -> &'static str {
+    strings.read_only_option()
+}
 
 struct ConnectionForm {
     hub: Entity<ConnectionHub>,
@@ -896,7 +900,7 @@ impl Render for ConnectionForm {
         let picked = form.clone();
         fields = fields.unlabeled(
             Checkbox::new("read-only")
-                .label(strings.read_only_option())
+                .label(read_only_label(engine.capabilities().read_only, strings))
                 .checked(self.draft.read_only || !writes)
                 .disabled(!writes)
                 .on_change(move |checked, _, cx| {
@@ -1102,5 +1106,27 @@ impl Render for ConnectionForm {
                     },
                 ))),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use raica_domain::Language;
+
+    use super::*;
+    use crate::i18n::strings;
+
+    #[test]
+    fn the_read_only_box_promises_no_more_than_the_engine_keeps() {
+        let english = strings(Language::English);
+        for engine in Engine::ALL {
+            let read_only = engine.capabilities().read_only;
+            let claims_the_server = read_only_label(read_only, english).contains("session level");
+            assert_eq!(
+                claims_the_server,
+                read_only != ReadOnly::ByTextCheck,
+                "{engine:?}"
+            );
+        }
     }
 }
