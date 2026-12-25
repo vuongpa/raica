@@ -275,7 +275,15 @@ pub(super) async fn structure(
     if hides_columns {
         let hidden = hidden_columns(client, oid).await?;
         let all_hidden = |names: &[String]| names.iter().all(|name| hidden.contains(name));
+        let partly_hidden_key = indexes.iter().any(|index| {
+            index.info.primary && index.info.columns.iter().any(|name| hidden.contains(name))
+        });
         columns.retain(|column| !hidden.contains(&column.name));
+        if partly_hidden_key {
+            columns
+                .iter_mut()
+                .for_each(|column| column.primary_key = false);
+        }
         indexes.retain(|index| !(index.info.primary && all_hidden(&index.info.columns)));
         constraints.retain(|constraint| {
             !(constraint.kind == Some(ConstraintKind::PrimaryKey)
