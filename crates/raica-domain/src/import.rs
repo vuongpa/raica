@@ -173,6 +173,8 @@ fn engine_of(source: &Value) -> Result<Engine, SkipReason> {
     let driver = text(source, "driver");
     let kind = driver.to_ascii_lowercase();
     match provider.as_str() {
+        "cockroach" | "cockroachdb" => Ok(Engine::Cockroach),
+        "postgresql" if kind.contains("cockroach") => Ok(Engine::Cockroach),
         "postgresql" => Ok(Engine::Postgres),
         "mariadb" => Ok(Engine::Mariadb),
         "mysql" if kind.contains("mariadb") => Ok(Engine::Mariadb),
@@ -443,6 +445,20 @@ mod tests {
 
     fn dbeaver(content: &str) -> ImportList {
         read_dbeaver(content).unwrap_or_else(|fault| panic!("{fault:?}"))
+    }
+
+    #[test]
+    fn a_driver_names_the_server_behind_a_shared_protocol() {
+        for (provider, driver, engine) in [
+            ("postgresql", "postgres-jdbc", Engine::Postgres),
+            ("postgresql", "postgres-cockroachdb", Engine::Cockroach),
+            ("cockroach", "cockroach_jdbc", Engine::Cockroach),
+            ("mysql", "mysql8", Engine::Mysql),
+            ("mysql", "mariaDB", Engine::Mariadb),
+        ] {
+            let source = serde_json::json!({ "provider": provider, "driver": driver });
+            assert_eq!(engine_of(&source).ok(), Some(engine), "{provider} {driver}");
+        }
     }
 
     #[test]

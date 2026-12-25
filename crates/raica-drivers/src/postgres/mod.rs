@@ -1,6 +1,7 @@
 mod activity;
 mod catalog;
 mod error;
+mod reach;
 mod rows;
 mod undo;
 
@@ -18,10 +19,11 @@ use std::{
 
 use async_trait::async_trait;
 use raica_domain::{
-    ColumnValues, ConnectionProfile, Dialect, Driver, Engine, Error, Feature, Impact, NoUndo,
-    Outcome, ReadLimits, Refusal, Result, ResultSet, Reversed, RowEffect, RowSink, SchemaObject,
-    ServerMessage, ServerMessages, ServerSession, ServerSessions, Session, SessionAction, Severity,
-    SslMode, TableRef, TableStructure, TableSummary, Transport, Uncounted, UndoColumn, UndoTable,
+    Address, ColumnValues, ConnectionProfile, Dialect, Driver, Engine, Error, Feature, Impact,
+    NoUndo, Outcome, ReadLimits, Refusal, Result, ResultSet, Reversed, RowEffect, RowSink,
+    SchemaObject, ServerMessage, ServerMessages, ServerSession, ServerSessions, Session,
+    SessionAction, Severity, SslMode, TableRef, TableStructure, TableSummary, Transport, Uncounted,
+    UndoColumn, UndoTable,
     sql::{Risk, WriteTarget, first_word, qualified_name, quote_identifier, risk_of, statements},
 };
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -69,14 +71,30 @@ const ANSWER_BATCH: usize = 20;
 const BLOCKED: &str = "SELECT left(query, 300) FROM pg_stat_activity \
     WHERE $1 = ANY(pg_blocking_pids(pid))";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Server {
+    Postgres,
+    Cockroach,
+}
+
+impl Server {
+    fn engine(self) -> Engine {
+        match self {
+            Server::Postgres => Engine::Postgres,
+            Server::Cockroach => Engine::Cockroach,
+        }
+    }
+}
+
 pub(crate) struct PostgresDriver {
     pub(crate) ssh: PathBuf,
+    pub(crate) engine: Engine,
 }
 
 #[async_trait]
 impl Driver for PostgresDriver {
     fn engine(&self) -> Engine {
-        Engine::Postgres
+        self.engine
     }
 
     async fn connect(
@@ -85,7 +103,7 @@ impl Driver for PostgresDriver {
         password: Option<&str>,
     ) -> Result<Arc<dyn Session>> {
         let forward = Forward::of(&self.ssh, profile)?;
-        ManagedSession::connect(connector(profile, password), forward, profile).await
+        ManagedSession::connect(connector(self.engine, profile, password), forward, profile).await
     }
 
     async fn read_only_query(
@@ -101,7 +119,8 @@ impl Driver for PostgresDriver {
             Feature::AiTools,
         )?;
         let forward = Forward::of(&self.ssh, profile)?;
-        read_only::query(connector(profile, password), forward, statement, limits).await
+        let connector = connector(self.engine, profile, password);
+        read_only::query(connector, forward, statement, limits).await
     }
 
     async fn test_tunnel(&self, profile: &ConnectionProfile) -> Result<()> {
@@ -109,10 +128,22 @@ impl Driver for PostgresDriver {
     }
 }
 
-fn connector(profile: &ConnectionProfile, password: Option<&str>) -> PostgresConnector {
+fn standard_address(engine: Engine) -> (u16, &'static str) {
+    match engine.capabilities().address {
+        Address::Server { port, user } => (port, user),
+        Address::File => (0, ""),
+    }
+}
+
+fn connector(
+    engine: Engine,
+    profile: &ConnectionProfile,
+    password: Option<&str>,
+) -> PostgresConnector {
     PostgresConnector {
-        config: configuration(profile, password),
-        port: profile.port.unwrap_or(5432),
+        engine,
+        config: configuration(engine, profile, password),
+        port: profile.port.unwrap_or(standard_address(engine).0),
         host: profile.host.trim().to_string(),
         ssl: profile.ssl,
         root_cert: profile.ssl_root_cert.clone(),
@@ -120,16 +151,20 @@ fn connector(profile: &ConnectionProfile, password: Option<&str>) -> PostgresCon
     }
 }
 
-fn configuration(profile: &ConnectionProfile, password: Option<&str>) -> Config {
+fn configuration(engine: Engine, profile: &ConnectionProfile, password: Option<&str>) -> Config {
     let or = |value: &str, fallback: &str| match value.trim() {
         "" => fallback.to_string(),
         value => value.to_string(),
     };
-    let user = or(&profile.user, "postgres");
+    let user = or(&profile.user, standard_address(engine).1);
+    let database = match engine {
+        Engine::Cockroach => "defaultdb",
+        _ => &user,
+    };
     let mut config = Config::new();
     config
         .host(or(&profile.host, "localhost"))
-        .dbname(or(&profile.database, &user))
+        .dbname(or(&profile.database, database))
         .user(user)
         .application_name("raica")
         .keepalives_idle(KEEPALIVE_IDLE)
@@ -148,6 +183,7 @@ fn configuration(profile: &ConnectionProfile, password: Option<&str>) -> Config 
 }
 
 struct PostgresConnector {
+    engine: Engine,
     config: Config,
     port: u16,
     host: String,
@@ -173,7 +209,7 @@ impl PostgresConnector {
 #[async_trait]
 impl Connector for PostgresConnector {
     fn engine(&self) -> Engine {
-        Engine::Postgres
+        self.engine
     }
 
     async fn open(&self, forwarded: Option<u16>) -> Result<Opened> {
@@ -191,7 +227,13 @@ impl Connector for PostgresConnector {
         let (client, connection) = config.connect(tls.clone()).await.map_err(|failed| {
             tls::rejection(&failed, &self.host).unwrap_or_else(|| error::connection(failed))
         })?;
-        let cockroach = connection.parameter("crdb_version").is_some();
+        let server = match connection.parameter("crdb_version") {
+            Some(_) => Server::Cockroach,
+            None => Server::Postgres,
+        };
+        if server.engine() != self.engine {
+            return Err(Error::Refused(Refusal::WrongServer(server.engine())));
+        }
         let heard = Arc::new(Mutex::new(ServerMessages::default()));
         tokio::spawn(listen(connection, heard.clone()));
         client
@@ -204,14 +246,14 @@ impl Connector for PostgresConnector {
         });
         let link = Box::new(PostgresLink {
             client,
-            cockroach,
+            server,
             read_only: false,
             show_all_databases: self.show_all_databases,
             counted_before: HashMap::new(),
             heard,
         });
         Ok(Opened {
-            server: Engine::Postgres,
+            server: server.engine(),
             link,
             interrupter,
             transport: self.transport(handshake.load(Ordering::SeqCst)),
@@ -269,7 +311,7 @@ impl Interrupter for PostgresInterrupter {
 
 struct PostgresLink {
     client: Client,
-    cockroach: bool,
+    server: Server,
     read_only: bool,
     show_all_databases: bool,
     counted_before: HashMap<i64, [i64; 3]>,
@@ -364,10 +406,9 @@ impl PostgresLink {
     }
 
     async fn probe(&mut self) -> std::result::Result<LinkTransaction, tokio_postgres::Error> {
-        let probe = if self.cockroach {
-            "SHOW transaction_status"
-        } else {
-            "SELECT now() <> statement_timestamp()"
+        let probe = match self.server {
+            Server::Cockroach => "SHOW transaction_status",
+            Server::Postgres => "SELECT now() <> statement_timestamp()",
         };
         let outcome = match rows::read(&self.client, probe, Default::default(), 1).await {
             Err(error) if error.code() == Some(&SqlState::INVALID_TRANSACTION_STATE) => {
@@ -532,7 +573,10 @@ impl PostgresLink {
                     .map_err(|error| self.failure_in(error, single, range.start))?;
                 columns = rows::Described::of(&prepared);
             }
-            if selects && risk_of(single, Dialect::Postgres) == Risk::Read {
+            if selects
+                && self.server == Server::Postgres
+                && risk_of(single, Dialect::Postgres) == Risk::Read
+            {
                 self.take_messages();
                 return self
                     .through_cursor(single, columns, max_rows, formats)
@@ -559,9 +603,13 @@ impl Link for PostgresLink {
     }
 
     async fn schemas(&mut self) -> Result<Vec<String>> {
-        catalog::schemas(&self.client)
+        let mut schemas = catalog::schemas(&self.client)
             .await
-            .map_err(|error| self.failure(error))
+            .map_err(|error| self.failure(error))?;
+        if self.server == Server::Cockroach {
+            schemas.retain(|schema| schema != "crdb_internal");
+        }
+        Ok(schemas)
     }
 
     async fn tables(&mut self, schema: &str) -> Result<Vec<TableSummary>> {
@@ -571,7 +619,8 @@ impl Link for PostgresLink {
     }
 
     async fn structure(&mut self, table: &TableRef) -> Result<TableStructure> {
-        let structure = catalog::structure(&self.client, table)
+        let hides_columns = self.server == Server::Cockroach;
+        let structure = catalog::structure(&self.client, table, hides_columns)
             .await
             .map_err(|error| self.failure(error))?;
         structure.ok_or_else(|| {
@@ -595,7 +644,7 @@ impl Link for PostgresLink {
     }
 
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
-        if !self.cockroach {
+        if self.server == Server::Postgres {
             return self.answer(statement, max_rows, "").await;
         }
         if let Some(setting) = turns_on(statement) {
@@ -708,6 +757,9 @@ impl Link for PostgresLink {
             .batch_execute(BEGIN_SAFE_RUN)
             .await
             .map_err(|error| self.failure(error))?;
+        if self.server == Server::Cockroach {
+            return Ok(());
+        }
         self.counted_before = self
             .tuple_counts()
             .await?
@@ -717,7 +769,12 @@ impl Link for PostgresLink {
         Ok(())
     }
 
-    async fn count_safe_run(&mut self, _ran: &[Ran]) -> Result<Counted> {
+    async fn count_safe_run(&mut self, ran: &[Ran]) -> Result<Counted> {
+        if self.server == Server::Cockroach {
+            return reach::count(&self.client, ran)
+                .await
+                .map_err(|error| self.failure(error));
+        }
         let mut impacts = Vec::new();
         for (id, table, counts) in self.tuple_counts().await? {
             let before = self.counted_before.get(&id).copied().unwrap_or_default();
@@ -894,10 +951,10 @@ impl Link for PostgresLink {
     async fn backend(&mut self) -> Result<Option<u64>> {
         let row = self
             .client
-            .query_one("SELECT pg_backend_pid()", &[])
+            .query_one("SELECT pg_backend_pid()::int8", &[])
             .await
             .map_err(|error| self.failure(error))?;
-        Ok(u64::try_from(row.get::<_, i32>(0)).ok())
+        Ok(u64::try_from(row.get::<_, i64>(0)).ok())
     }
 
     async fn blocked_by(&mut self, backend: u64) -> Result<Vec<String>> {
@@ -919,11 +976,11 @@ impl Link for PostgresLink {
         failed: bool,
     ) -> Result<LinkTransaction> {
         let trusted = expected == LinkTransaction::Idle
-            || (!self.cockroach && expected == LinkTransaction::Active);
+            || (self.server == Server::Postgres && expected == LinkTransaction::Active);
         if !failed && trusted {
             return Ok(expected);
         }
-        let asked = if failed || self.cockroach {
+        let asked = if failed || self.server == Server::Cockroach {
             self.probe().await
         } else {
             self.client

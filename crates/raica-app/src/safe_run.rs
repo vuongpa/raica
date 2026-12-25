@@ -82,7 +82,7 @@ fn counts(report: &RunReport, strings: &dyn Strings) -> Vec<String> {
             .iter()
             .map(|impact| strings.rows_changed(&impact.table, impact.effect, impact.rows))
             .collect()
-    } else if affected(report) == 0 && !report.uncounted.contains(&Uncounted::PlanRun) {
+    } else if affected(report) == 0 && !report.uncounted.contains(&Uncounted::NotARowCount) {
         vec![strings.no_rows_changed().to_string()]
     } else {
         vec![strings.counts_not_reported().to_string()]

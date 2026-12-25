@@ -729,12 +729,10 @@ impl Render for ConnectionForm {
             .unwrap_or(0);
 
         let picked = form.clone();
-        let engines = Engine::ALL
-            .iter()
-            .fold(Segmented::new("engine"), |all, engine| {
-                all.item(engine.label())
-            })
-            .selected(engine_index)
+        let engines = Select::new("engine")
+            .fill()
+            .options(Engine::ALL.map(Engine::label))
+            .selected(Some(engine_index))
             .on_select(move |index, window, cx| {
                 picked.update(cx, |form, cx| {
                     form.set_engine(Engine::ALL[index], window, cx)
@@ -768,7 +766,7 @@ impl Render for ConnectionForm {
         let mut fields = Form::new()
             .label_width(size::form_label(cx))
             .row(strings.paste_url(), TextField::new(&self.url))
-            .row(strings.database_kind(), div().flex().child(engines));
+            .row(strings.database_kind(), engines);
         if networked {
             fields = fields.row(
                 "Host",

@@ -22,6 +22,7 @@ macro_rules! engines {
 engines! {
     #[default]
     Postgres,
+    Cockroach,
     Mysql,
     Mariadb,
     Sqlite,
@@ -115,6 +116,28 @@ const POSTGRES: Capabilities = Capabilities {
     schema_compare: true,
     data_compare: true,
     slow_queries: true,
+};
+
+const COCKROACH: Capabilities = Capabilities {
+    name: "CockroachDB",
+    dialect: Dialect::Postgres,
+    address: Address::Server {
+        port: 26257,
+        user: "root",
+    },
+    layout: Layout::DatabasesOfSchemas,
+    read_only: ReadOnly::ByServer { ai_tools: true },
+    writes: Some(Writes {
+        rollback: Rollback::RowWritesOnly,
+        editing: true,
+        undo: false,
+        import: true,
+    }),
+    sessions: false,
+    explain: false,
+    schema_compare: false,
+    data_compare: false,
+    slow_queries: false,
 };
 
 const MYSQL: Capabilities = Capabilities {
@@ -232,6 +255,7 @@ impl Engine {
     pub const fn capabilities(self) -> &'static Capabilities {
         match self {
             Engine::Postgres => &POSTGRES,
+            Engine::Cockroach => &COCKROACH,
             Engine::Mysql => &MYSQL,
             Engine::Mariadb => &MARIADB,
             Engine::Sqlite => &SQLITE,

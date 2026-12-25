@@ -3,7 +3,7 @@ use raica_domain::{
     Reference, SchemaObject, TableKind, TableRef, TableStructure, TableSummary,
     sql::{qualified_name, quote_identifier},
 };
-use tokio_postgres::{Client, Error};
+use tokio_postgres::{Client, Error, SimpleQueryMessage};
 
 const SCHEMAS: &str = "
 SELECT nspname::text FROM pg_catalog.pg_namespace
@@ -34,7 +34,8 @@ SELECT a.attname::text,
     WHEN a.attgenerated <> '' THEN 'GENERATED ALWAYS AS (' || pg_catalog.pg_get_expr(d.adbin, d.adrelid) || ') STORED'
     ELSE pg_catalog.pg_get_expr(d.adbin, d.adrelid)
   END,
-  COALESCE(pg_catalog.array_position(i.indkey::int2[], a.attnum) < i.indnkeyatts, false)
+  EXISTS (SELECT 1 FROM pg_catalog.unnest(i.indkey::int2[]) WITH ORDINALITY AS k(number, position)
+    WHERE k.number = a.attnum AND k.position <= i.indnkeyatts)
 FROM pg_catalog.pg_attribute a
 LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
 LEFT JOIN pg_catalog.pg_index i ON i.indrelid = a.attrelid AND i.indisprimary
@@ -218,7 +219,9 @@ pub(super) async fn tables(client: &Client, schema: &str) -> Result<Vec<TableSum
                 "m" => TableKind::MaterializedView,
                 _ => TableKind::Table,
             };
-            let estimate = u64::try_from(row.try_get::<_, i64>(2)?).ok();
+            let estimate = row
+                .try_get::<_, Option<i64>>(2)?
+                .and_then(|rows| u64::try_from(rows).ok());
             Ok(TableSummary {
                 table: TableRef {
                     schema: schema.to_string(),
@@ -236,9 +239,27 @@ struct Index {
     definition: Option<String>,
 }
 
+const HIDDEN_COLUMNS: &str = "
+SELECT attname::text FROM pg_catalog.pg_attribute WHERE attrelid = $1 AND attishidden";
+
+async fn hidden_columns(client: &Client, oid: u32) -> Result<Vec<String>, Error> {
+    let rows = client.query(HIDDEN_COLUMNS, &[&oid]).await?;
+    rows.iter().map(|row| row.try_get(0)).collect()
+}
+
+async fn shown_create(client: &Client, table: &TableRef) -> Result<Option<String>, Error> {
+    let shown = format!("SHOW CREATE {}", qualified_name(Dialect::Postgres, table));
+    let rows = client.simple_query(&shown).await?;
+    Ok(rows.iter().find_map(|message| match message {
+        SimpleQueryMessage::Row(row) => row.get(1).map(str::to_string),
+        _ => None,
+    }))
+}
+
 pub(super) async fn structure(
     client: &Client,
     table: &TableRef,
+    hides_columns: bool,
 ) -> Result<Option<TableStructure>, Error> {
     let Some(relation) = client
         .query_opt(RELATION, &[&table.schema, &table.name])
@@ -248,9 +269,23 @@ pub(super) async fn structure(
     };
     let oid: u32 = relation.try_get(0)?;
     let kind: String = relation.try_get(1)?;
-    let columns = columns(client, oid).await?;
-    let indexes = indexes(client, oid).await?;
-    let constraints = constraints(client, oid).await?;
+    let mut columns = columns(client, oid).await?;
+    let mut indexes = indexes(client, oid).await?;
+    let mut constraints = constraints(client, oid).await?;
+    if hides_columns {
+        let hidden = hidden_columns(client, oid).await?;
+        let all_hidden = |names: &[String]| names.iter().all(|name| hidden.contains(name));
+        columns.retain(|column| !hidden.contains(&column.name));
+        indexes.retain(|index| !(index.info.primary && all_hidden(&index.info.columns)));
+        constraints.retain(|constraint| {
+            !(constraint.kind == Some(ConstraintKind::PrimaryKey)
+                && all_hidden(&constraint.columns))
+        });
+    }
+    let written = match hides_columns {
+        true => shown_create(client, table).await?,
+        false => None,
+    };
     let ddl = match relation.try_get::<_, Option<String>>(2)? {
         Some(view) => {
             let materialized = if kind == "m" { "MATERIALIZED " } else { "" };
@@ -261,6 +296,7 @@ pub(super) async fn structure(
         }
         None => table_ddl(table, &columns, &constraints, &indexes),
     };
+    let ddl = written.unwrap_or(ddl);
     Ok(Some(TableStructure {
         foreign_keys: foreign_keys(client, oid).await?,
         references: references(client, oid, table).await?,

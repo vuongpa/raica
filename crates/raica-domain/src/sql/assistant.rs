@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 use super::{
-    calls::{called_names, escaped_names, takes_next_value},
+    calls::{called_names, calls_into, escaped_names, takes_next_value},
     lex::{Kind, readings, tokens},
     risk::{Risk, risk_of},
 };
@@ -236,6 +236,9 @@ pub fn reaching_call(statement: &str, dialect: Dialect) -> Option<String> {
     readings(statement, dialect).iter().find_map(|reading| {
         if let Some(escaped) = escaped_names(reading, dialect).first() {
             return Some(format!("U&{}", escaped.written));
+        }
+        if dialect == Dialect::Postgres && calls_into(reading, dialect, "crdb_internal") {
+            return Some("crdb_internal".to_string());
         }
         if takes_next_value(reading, dialect) {
             return Some("NEXT VALUE FOR".to_string());

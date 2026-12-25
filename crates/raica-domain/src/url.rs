@@ -67,6 +67,7 @@ impl ConnectionUrl {
         let engine = match scheme.to_ascii_lowercase().as_str() {
             "sqlite" => return Self::file(rest),
             "postgres" | "postgresql" => Engine::Postgres,
+            "cockroach" | "cockroachdb" => Engine::Cockroach,
             "mysql" => Engine::Mysql,
             "mariadb" => Engine::Mariadb,
             _ if rest.starts_with("//") => return Err(UrlFault::Scheme(scheme.into())),
@@ -212,6 +213,8 @@ mod tests {
         assert_eq!(parse("postgresql://h/d").engine, Engine::Postgres);
         assert_eq!(parse("mysql://h/d").engine, Engine::Mysql);
         assert_eq!(parse("MariaDB://h/d").engine, Engine::Mariadb);
+        assert_eq!(parse("cockroach://h/d").engine, Engine::Cockroach);
+        assert_eq!(parse("cockroachdb://h/d").engine, Engine::Cockroach);
         assert_eq!(parse("sqlite:///tmp/a%20b.db").database, "/tmp/a b.db");
         assert_eq!(parse("sqlite:data/app.db").database, "data/app.db");
         assert_eq!(parse("sqlite:/srv/app.db").database, "/srv/app.db");

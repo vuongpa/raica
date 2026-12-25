@@ -1485,9 +1485,9 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
             Uncounted::Trigger { name, table } => {
                 format!("Not counted: trigger {name} on {table} may write more rows")
             }
-            Uncounted::PlanRun => {
-                "Rows changed by a statement run through EXPLAIN ANALYZE, ANALYZE or TRACE \
-                 are not counted"
+            Uncounted::NotARowCount => {
+                "Rows are not counted for a statement that answers with a result of its own, such \
+                 as RETURNING, EXPLAIN ANALYZE, TRACE or a write inside a query"
                     .into()
             }
             Uncounted::StatisticsOff => {

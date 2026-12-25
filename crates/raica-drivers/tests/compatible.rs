@@ -7,11 +7,12 @@ use std::{
 };
 
 use raica_domain::{
-    Capture, CommitMode, ConnectionId, ConnectionProfile, Engine, Environment, Error, NoUndo,
-    ObjectKind, Refusal, Reversibility, RowEffect, SafeRun, Session, TransactionState, Uncounted,
-    Verdict, Work,
+    Capture, Cell, CommitMode, ConnectionId, ConnectionProfile, CsvFormat, CsvImport, Engine,
+    Environment, Error, ImportColumn, NoUndo, ObjectKind, ReadLimits, Refusal, Reversibility,
+    RowChange, RowEffect, RowsDone, SafeRun, Session, TransactionState, Uncounted, Verdict, Work,
     sql::{Dialect, Hazard, Risk, hazards, risk_of},
 };
+use raica_drivers::registry;
 use support::*;
 
 const HOLD: Duration = Duration::from_secs(20);
@@ -28,7 +29,8 @@ enum Server {
 impl Server {
     fn engine(self) -> Engine {
         match self {
-            Server::Postgres | Server::Cockroach => Engine::Postgres,
+            Server::Postgres => Engine::Postgres,
+            Server::Cockroach => Engine::Cockroach,
             Server::Mysql | Server::Tidb => Engine::Mysql,
             Server::Mariadb => Engine::Mariadb,
         }
@@ -204,7 +206,7 @@ impl Bench {
             "{statement}: {:?}",
             report.impacts
         );
-        assert_eq!(report.uncounted, [Uncounted::PlanRun], "{statement}");
+        assert_eq!(report.uncounted, [Uncounted::NotARowCount], "{statement}");
         run.decide(false);
         block_on(run.verdict()).unwrap();
         assert_eq!(self.values(), ["1", "2", "3"], "{statement}");
@@ -1192,4 +1194,339 @@ fn mariadb_lists_sequences_apart_from_tables() {
     assert_eq!(objects[0].kind, ObjectKind::Sequence);
     let definition = block_on(bench.plain.definition(&objects[0])).unwrap();
     assert!(definition.unwrap().contains("CREATE SEQUENCE"));
+}
+
+fn counted(run: &Arc<dyn SafeRun>) -> Vec<(String, RowEffect, u64)> {
+    run.report()
+        .impacts
+        .iter()
+        .map(|impact| {
+            let name = impact.table.rsplit('.').next().unwrap_or_default();
+            (name.to_string(), impact.effect, impact.rows)
+        })
+        .collect()
+}
+
+fn discard(run: Arc<dyn SafeRun>) {
+    run.decide(false);
+    block_on(run.verdict()).unwrap();
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_tries_writes_before_committing_them() {
+    let bench = Bench::new(Server::Cockroach);
+    let update = "update {t} set v = 9 where id < 3";
+    bench.refused_outside_a_safe_run(update);
+    bench.roll_back_after_safe_run(&[update], RowEffect::Updated, 2);
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+    let run = bench.safe_run(&[update]).unwrap();
+    run.decide(true);
+    assert_eq!(block_on(run.verdict()), Ok(Verdict::Committed));
+    assert_eq!(bench.values(), ["9", "9", "3"]);
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_counts_the_rows_a_safe_run_changed() {
+    let bench = Bench::new(Server::Cockroach);
+    exec(
+        &bench.plain,
+        &bench.sql("create table {s}.log (id int, v int)"),
+    );
+    for (statement, effect, rows) in [
+        (
+            "insert into {t} values (4, 4), (5, 5)",
+            RowEffect::Inserted,
+            2,
+        ),
+        ("delete from {t} where id > 1", RowEffect::Deleted, 2),
+        (
+            "upsert into {t} values (1, 7), (6, 6)",
+            RowEffect::Touched,
+            2,
+        ),
+        (
+            "insert into {t} values (1, 1) on conflict (id) do update set v = 8",
+            RowEffect::Touched,
+            1,
+        ),
+        ("delete from {t} where id = 99", RowEffect::Deleted, 0),
+    ] {
+        let run = bench.safe_run(&[statement]).unwrap();
+        assert_eq!(counted(&run), [("p".into(), effect, rows)], "{statement}");
+        assert_eq!(run.report().uncounted, [], "{statement}");
+        discard(run);
+    }
+    for statement in [
+        "delete from {t} returning id",
+        "with gone as (delete from {t} where id = 1 returning *) insert into {s}.log select * from gone",
+        "select * from [delete from {t} returning id]",
+    ] {
+        let run = bench.safe_run(&[statement]).unwrap();
+        assert_eq!(counted(&run), [], "{statement}");
+        assert_eq!(
+            run.report().uncounted,
+            [Uncounted::NotARowCount],
+            "{statement}"
+        );
+        discard(run);
+    }
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_lists_the_cascades_and_triggers_it_cannot_count() {
+    let bench = Bench::new(Server::Cockroach);
+    exec(
+        &bench.plain,
+        &bench.sql("create table {s}.child (id int primary key, p int references {t} (id) on delete cascade)"),
+    );
+    exec(
+        &bench.plain,
+        &bench.sql("create function {s}.keep() returns trigger language plpgsql as 'begin return new; end'"),
+    );
+    exec(
+        &bench.plain,
+        &bench.sql(
+            "create trigger kept before update on {t} for each row execute function {s}.keep()",
+        ),
+    );
+    let run = bench.safe_run(&["delete from {t} where id = 1"]).unwrap();
+    assert_eq!(
+        run.report().uncounted,
+        [Uncounted::ForeignKey {
+            table: bench.sql("{s}.child"),
+            parent: bench.sql("{t}"),
+            rule: "ON DELETE CASCADE".into(),
+        }]
+    );
+    discard(run);
+    let run = bench.safe_run(&["update {t} set v = 0"]).unwrap();
+    assert_eq!(
+        run.report().uncounted,
+        [Uncounted::Trigger {
+            name: "kept".into(),
+            table: bench.sql("{t}"),
+        }]
+    );
+    discard(run);
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn a_cockroach_hidden_rowid_is_not_editable() {
+    let bench = Bench::new(Server::Cockroach);
+    exec(&bench.plain, &bench.sql("create table {s}.bare (v int)"));
+    let structure =
+        |name: &str| block_on(bench.plain.structure(&table(&bench.schema, name))).unwrap();
+    let bare = structure("bare");
+    assert_eq!(bare.primary_key(), Vec::<String>::new());
+    let names: Vec<&str> = bare
+        .columns
+        .iter()
+        .map(|column| column.name.as_str())
+        .collect();
+    assert_eq!(names, ["v"]);
+    assert!(
+        bare.indexes.iter().all(|index| !index.primary),
+        "{:?}",
+        bare.indexes
+    );
+    assert_eq!(structure("p").primary_key(), ["id"]);
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_browses_the_tree() {
+    let bench = Bench::new(Server::Cockroach);
+    for statement in [
+        "create view {s}.seen as select id from {t}",
+        "create sequence {s}.numbers",
+        "create type {s}.mood as enum ('glad', 'sad')",
+        "create function {s}.one() returns int language sql as 'select 1'",
+        "create function {s}.keep() returns trigger language plpgsql as 'begin return new; end'",
+        "create trigger kept before update on {t} for each row execute function {s}.keep()",
+    ] {
+        exec(&bench.plain, &bench.sql(statement));
+    }
+    let schemas = block_on(bench.plain.schemas()).unwrap();
+    assert!(schemas.contains(&bench.schema), "{schemas:?}");
+    assert!(
+        !schemas.contains(&"crdb_internal".to_string()),
+        "{schemas:?}"
+    );
+    let tables = block_on(bench.plain.tables(&bench.schema)).unwrap();
+    let names: Vec<&str> = tables
+        .iter()
+        .map(|found| found.table.name.as_str())
+        .collect();
+    assert_eq!(names, ["p", "seen"]);
+    let structure = block_on(bench.plain.structure(&table(&bench.schema, "p"))).unwrap();
+    assert!(structure.ddl.unwrap().starts_with("CREATE TABLE"));
+    let view = block_on(bench.plain.structure(&table(&bench.schema, "seen"))).unwrap();
+    assert!(view.ddl.unwrap().starts_with("CREATE VIEW"));
+    let objects = block_on(bench.plain.objects(&bench.schema)).unwrap();
+    let kinds: Vec<ObjectKind> = objects.iter().map(|object| object.kind).collect();
+    for kind in [
+        ObjectKind::Function,
+        ObjectKind::Sequence,
+        ObjectKind::Trigger,
+        ObjectKind::Type,
+    ] {
+        assert!(kinds.contains(&kind), "{kind:?}: {objects:?}");
+    }
+    for object in &objects {
+        let definition = block_on(bench.plain.definition(object))
+            .unwrap_or_else(|error| panic!("{object:?}: {error}"));
+        assert!(
+            definition.is_some_and(|text| text.to_ascii_uppercase().contains("CREATE")),
+            "{object:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_saves_grid_edits_imports_and_exports() {
+    let bench = Bench::new(Server::Cockroach);
+    let target = table(&bench.schema, "p");
+    let change = RowChange::Update {
+        key: vec![("id".into(), Cell::text("1"))],
+        values: vec![("v".into(), Cell::text("10"))],
+    };
+    let work = Work::Changes {
+        table: target.clone(),
+        changes: vec![change],
+    };
+    let run = block_on(bench.prod.safe_run(None, work, 0, HOLD)).unwrap();
+    assert_eq!(counted(&run), [("p".into(), RowEffect::Updated, 1)]);
+    run.decide(true);
+    assert_eq!(block_on(run.verdict()), Ok(Verdict::Committed));
+
+    let path = std::env::temp_dir().join(format!("{}.csv", bench.schema));
+    std::fs::write(&path, "id,v\n4,40\n5,50\n").unwrap();
+    let import = CsvImport {
+        path: path.clone(),
+        format: CsvFormat::default(),
+        table: target,
+        columns: ["id", "v"]
+            .into_iter()
+            .enumerate()
+            .map(|(source, name)| ImportColumn {
+                source,
+                name: name.into(),
+            })
+            .collect(),
+        first: vec!["id".into(), "v".into()],
+        done: RowsDone::default(),
+    };
+    let run = block_on(bench.prod.safe_run(None, Work::Import(import), 0, HOLD)).unwrap();
+    assert_eq!(counted(&run), [("p".into(), RowEffect::Inserted, 2)]);
+    run.decide(true);
+    assert_eq!(block_on(run.verdict()), Ok(Verdict::Committed));
+    std::fs::remove_file(path).unwrap();
+
+    let exported = stream(
+        &bench.connect(),
+        &bench.sql("select v from {t} order by id"),
+    )
+    .unwrap();
+    let values: Vec<Option<&str>> = exported.rows.iter().map(|row| row[0].as_text()).collect();
+    assert_eq!(values, ["10", "2", "3", "40", "50"].map(Some));
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_cancel_stops_the_statement() {
+    let session = connect(&Server::Cockroach.profile(), None).unwrap();
+    cancel(&session, "select pg_sleep(30)", Duration::from_millis(400));
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_answers_reads_and_refuses_every_write() {
+    let bench = Bench::new(Server::Cockroach);
+    let profile = Server::Cockroach.profile();
+    let driver = registry().driver(profile.engine).expect("driver");
+    let limits = ReadLimits {
+        rows: 10,
+        bytes: 64 * 1024,
+        cell_bytes: 1024,
+        time: Duration::from_secs(10),
+    };
+    let read = |statement: &str| {
+        block_on(driver.read_only_query(&profile, None, &bench.sql(statement), limits))
+    };
+    let found = read("select v from {t} order by id").unwrap();
+    assert_eq!(texts(&found, 0), ["1", "2", "3"]);
+    for statement in [
+        "delete from {t}",
+        "select 1; delete from {t}",
+        "with gone as (delete from {t} returning *) select * from gone",
+        "select * from [delete from {t} returning id]",
+        "select crdb_internal.force_retry('1s')",
+        "select \"crdb_internal\".\"force_error\"('x', 'y')",
+    ] {
+        assert!(read(statement).is_err(), "{statement}");
+    }
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+    let hurried = ReadLimits {
+        time: Duration::from_secs(2),
+        ..limits
+    };
+    let started = Instant::now();
+    let slept = block_on(driver.read_only_query(&profile, None, "select pg_sleep(30)", hurried));
+    assert!(slept.is_err(), "{slept:?}");
+    assert!(started.elapsed() < Duration::from_secs(8));
+
+    let session = connect(
+        &ConnectionProfile {
+            read_only: true,
+            ..Server::Cockroach.profile()
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        rows(&session, &bench.sql("select v from {t}")).rows.len(),
+        3
+    );
+    for statement in [
+        "delete from {t}",
+        "select crdb_internal.force_error('x', 'y')",
+        "set default_transaction_read_only = off",
+    ] {
+        let refused = block_on(session.execute(None, &bench.sql(statement), 10)).map(drop);
+        assert_eq!(refused, Err(Error::ReadOnly), "{statement}");
+    }
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn a_postgres_connection_refuses_a_cockroach_server() {
+    let chosen = ConnectionProfile {
+        engine: Engine::Postgres,
+        ..Server::Cockroach.profile()
+    };
+    let refused = connect(&chosen, None).map(drop);
+    assert_eq!(
+        refused,
+        Err(Error::Refused(Refusal::WrongServer(Engine::Cockroach)))
+    );
+}
+
+#[test]
+#[ignore = "needs PostgreSQL on 127.0.0.1:55433, see docs/develop.md"]
+fn a_cockroach_connection_refuses_a_postgres_server() {
+    let chosen = ConnectionProfile {
+        engine: Engine::Cockroach,
+        ..Server::Postgres.profile()
+    };
+    let refused = connect(&chosen, Server::Postgres.password()).map(drop);
+    assert_eq!(
+        refused,
+        Err(Error::Refused(Refusal::WrongServer(Engine::Postgres)))
+    );
 }

@@ -52,6 +52,15 @@ pub(super) fn calls_any(statement: &str, dialect: Dialect, names: &[&str]) -> bo
             .any(|name| names.contains(&name.as_str()))
 }
 
+pub(super) fn calls_into(statement: &str, dialect: Dialect, schema: &str) -> bool {
+    tokens(statement, dialect).windows(4).any(|four| {
+        let name = |index: usize| statement[four[index].range.clone()].trim_matches('"');
+        name(0).eq_ignore_ascii_case(schema)
+            && four[1].kind == Kind::Symbol('.')
+            && four[3].kind == Kind::Symbol('(')
+    })
+}
+
 pub(super) fn takes_next_value(statement: &str, dialect: Dialect) -> bool {
     tokens(statement, dialect).windows(3).any(|three| {
         three

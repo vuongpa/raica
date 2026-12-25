@@ -115,6 +115,10 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
             Refusal::OracleMode => {
                 "sql_mode=ORACLE luôn tắt: Raica không đọc được câu lệnh ở chế độ này".into()
             }
+            Refusal::WrongServer(engine) => format!(
+                "Server này là {name}. Chọn loại database {name}",
+                name = engine.label()
+            ),
             Refusal::UnsupportedEngine(engine) => format!("Chưa hỗ trợ {}", engine.label()),
             Refusal::Unsupported(engine, feature) => {
                 let feature = match feature {
@@ -1687,8 +1691,9 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
             Uncounted::Trigger { name, table } => {
                 format!("Không đếm được: trigger {name} trên {table} có thể ghi thêm dòng")
             }
-            Uncounted::PlanRun => {
-                "Không đếm được số dòng của câu lệnh chạy qua EXPLAIN ANALYZE, ANALYZE hoặc TRACE"
+            Uncounted::NotARowCount => {
+                "Không đếm được số dòng của câu lệnh trả về kết quả riêng, như RETURNING, \
+                 EXPLAIN ANALYZE, TRACE hoặc câu ghi nằm trong truy vấn"
                     .into()
             }
             Uncounted::StatisticsOff => {

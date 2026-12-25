@@ -1,5 +1,5 @@
 use super::{
-    calls::{advances_mysql_sequence, calls_any},
+    calls::{advances_mysql_sequence, calls_any, calls_into},
     effect::{Effect, effect_of, read_as, words},
     hazard::Reader,
     lex::{Kind, readings, tokens},
@@ -148,7 +148,8 @@ fn reversible(statement: &str, words: &[String], dialect: Dialect) -> bool {
             };
             let lasting_call = MAY_ONLY_CALL.contains(&head)
                 && !changes_data(words)
-                && calls_any(statement, dialect, &POSTGRES_LASTING_FUNCTIONS);
+                && (calls_any(statement, dialect, &POSTGRES_LASTING_FUNCTIONS)
+                    || calls_into(statement, dialect, "crdb_internal"));
             !(POSTGRES_OUTSIDE_TRANSACTIONS.contains(&head)
                 || server_wide
                 || lasting_call
@@ -257,7 +258,10 @@ fn targets_of(statement: &str, dialect: Dialect) -> Vec<TableRef> {
         (from..terms.len())
             .find(|&index| terms[index].1 == 0 && wanted.contains(&terms[index].0.as_str()))
     };
-    let Some(head) = top(0, &["INSERT", "REPLACE", "UPDATE", "DELETE", "LOAD"]) else {
+    let Some(head) = top(
+        0,
+        &["INSERT", "UPSERT", "REPLACE", "UPDATE", "DELETE", "LOAD"],
+    ) else {
         return Vec::new();
     };
     let mut reader = Reader::new(statement, dialect);

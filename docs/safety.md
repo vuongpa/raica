@@ -136,7 +136,7 @@ Imported rows cannot be undone, and the safe run says so before Commit.
 
 ## Compatible servers
 
-MariaDB has its own choice and can also be reached through the MySQL choice. TiDB is reached through the MySQL choice, CockroachDB through the PostgreSQL choice.
+MariaDB has its own choice and can also be reached through the MySQL choice. CockroachDB has its own choice. TiDB is reached through the MySQL choice.
 
 | Promise | Proof |
 |---|---|
@@ -158,6 +158,11 @@ MariaDB has its own choice and can also be reached through the MySQL choice. TiD
 | `CREATE OR REPLACE` of a table, database, schema, or sequence asks first and never runs in a Safe run | `mariadb_replacing_a_table_needs_confirming`, `replacing_what_already_holds_rows_is_destructive` |
 | Rows a plan reports are not counted as rows changed, on MySQL | `mysql_rows_run_through_explain_analyze_are_not_counted_from_the_plan` |
 | Undo on MariaDB works again after a try that was rolled back | `mariadb_undo_puts_rows_back_after_a_try_that_was_rolled_back` |
+| A PostgreSQL connection refuses a CockroachDB server, and the other way round | `a_postgres_connection_refuses_a_cockroach_server`, `a_cockroach_connection_refuses_a_postgres_server` |
+| Writes on CockroachDB are tried in a Safe run before they are committed | `cockroach_tries_writes_before_committing_them`, `cockroach_saves_grid_edits_imports_and_exports` |
+| A CockroachDB Safe run counts the rows each statement changed, and says when it cannot | `cockroach_counts_the_rows_a_safe_run_changed`, `cockroach_lists_the_cascades_and_triggers_it_cannot_count` |
+| A CockroachDB table with only a hidden `rowid` cannot be edited | `a_cockroach_hidden_rowid_is_not_editable` |
+| AI tools and read-only connections refuse writes and `crdb_internal` functions on CockroachDB | `cockroach_answers_reads_and_refuses_every_write` |
 | A system-versioned MariaDB table has no undo | `mariadb_a_system_versioned_table_is_not_undone` |
 | Sessions waiting for a row lock on MariaDB are named, and what cannot be seen is said | `mariadb_names_who_blocks_whom` |
 

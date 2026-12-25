@@ -1,5 +1,5 @@
 use super::{
-    calls::{advances_mysql_sequence, calls_any, escaped_names},
+    calls::{advances_mysql_sequence, calls_any, calls_into, escaped_names},
     lex::{Kind, readings, tokens},
     split::statements,
     wrapped::{Shell, unwrap},
@@ -218,6 +218,8 @@ impl<'a> Analysis<'a> {
     fn query(&self, head: usize) -> Risk {
         let called = write_if(
             calls_any(self.statement, self.dialect, &MUTATING_FUNCTIONS)
+                || (self.dialect == Dialect::Postgres
+                    && calls_into(self.statement, self.dialect, "crdb_internal"))
                 || advances_mysql_sequence(self.statement, self.dialect),
         );
         let inside = (head..self.terms.len())

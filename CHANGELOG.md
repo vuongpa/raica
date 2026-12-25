@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Groundwork for more database engines: each engine declares what it can do, and the drivers refuse the rest. PostgreSQL, MySQL and SQLite behave as before.
+- CockroachDB is its own database type, with browsing, Safe run, grid editing, CSV import, cancel, and AI tools. Undo, sessions, explain plans, compare, and slow queries are not available for it yet. A PostgreSQL connection to a CockroachDB server is now refused; edit it and choose CockroachDB. `cockroach://`, `cockroachdb://` and DBeaver CockroachDB connections choose it.
+- Fixed: on CockroachDB, Safe run failed, the tree could not list tables, and primary keys were not found.
 - MariaDB is its own database type, with Safe run, undo, grid editing, import, sessions, schema and data compare, and AI tools. Explain plans and slow queries are not available for it yet. A MySQL connection to a MariaDB server keeps working and says MariaDB in the status bar. `mariadb://` URLs and DBeaver MariaDB connections now choose MariaDB.
 - Fixed: on MariaDB 11.8, an undo failed with "Illegal mix of collations".
 - Fixed: on MySQL, a Safe run of `EXPLAIN ANALYZE DELETE` or `UPDATE` showed the number of plan lines as the number of rows changed. It now says those rows are not counted.

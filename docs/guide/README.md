@@ -1,6 +1,6 @@
 # Raica documentation
 
-Raica is a database client for PostgreSQL, MySQL, MariaDB, and SQLite on Linux and macOS. On a connection you mark as production, a write runs in a transaction first and waits for your decision.
+Raica is a database client for PostgreSQL, CockroachDB, MySQL, MariaDB, and SQLite on Linux and macOS. On a connection you mark as production, a write runs in a transaction first and waits for your decision.
 
 - [Install](install.md). Packages for Linux and macOS, checksums, uninstall.
 - [Connect to a database](connect.md). Paste a URL, import, SSH tunnel, TLS, passwords.

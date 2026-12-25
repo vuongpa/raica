@@ -124,6 +124,8 @@ pub enum Refusal {
     SettingKeptOff(String),
     #[error("sql_mode=ORACLE stays off: Raica cannot read statements in that mode")]
     OracleMode,
+    #[error("This server is {name}. Choose {name} as the database type", name = .0.label())]
+    WrongServer(Engine),
     #[error("Column {0} holds binary data and cannot be written as SQL")]
     BinaryExport(String),
     #[error("A script named {0} already exists")]

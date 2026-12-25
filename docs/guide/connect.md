@@ -11,6 +11,7 @@ Choose **Paste URL** and paste the URL. Raica fills in the form. You can also pa
 | `postgres://`, `postgresql://` | PostgreSQL |
 | `mysql://` | MySQL |
 | `mariadb://` | MariaDB |
+| `cockroachdb://`, `cockroach://` | CockroachDB |
 | `sqlite:` followed by a file path | SQLite |
 
 Raica reads the user, password, host, port, database, and the parameters `sslmode`, `ssl`, `sslrootcert`, and `ssl-ca`. It names the parameters it did not apply. It never lowers the TLS level a URL asks for, and it refuses a value it cannot honour, such as `sslmode=allow`.
@@ -19,7 +20,7 @@ If the password contains `#`, `?`, or `/`, write it percent-encoded, for example
 
 ## Fill in the form
 
-1. Choose the **Database type**: PostgreSQL, MySQL, MariaDB, or SQLite.
+1. Choose the **Database type**: PostgreSQL, CockroachDB, MySQL, MariaDB, or SQLite.
 2. For a server, enter **Host**, **Port**, **Database**, **Username**, and **Password**. An empty host means `localhost`, and an empty port means the default port. For SQLite, choose the database file.
 3. Enter a **Connection name**, or leave it empty to use the host and database.
 4. Choose the **Connection type**. You cannot save a connection without it.
@@ -27,12 +28,12 @@ If the password contains `#`, `?`, or `/`, write it percent-encoded, for example
 
 ## MariaDB, CockroachDB, and TiDB
 
-Choose **MariaDB** for MariaDB, **MySQL** for TiDB, and **PostgreSQL** for CockroachDB. These servers have statements of their own that write, and Raica holds them back on Production like any other write.
+Choose **MariaDB** for MariaDB, **CockroachDB** for CockroachDB, and **MySQL** for TiDB. These servers have statements of their own that write, and Raica holds them back on Production like any other write.
 
 | Server | What to expect |
 |---|---|
 | MariaDB | `SET STATEMENT … FOR` and `ANALYZE` are judged by the statement they run. With changes waiting, `BACKUP` and `EXECUTE` are refused, because they can commit them |
-| CockroachDB | Safe run does not work yet, so a Production connection cannot write rows. The tree may not list tables. Raica keeps `autocommit_before_ddl` and `force_savepoint_restart` off, so a schema change or a released savepoint does not commit your pending changes. `SHOW COMMIT TIMESTAMP` and `RELEASE SAVEPOINT cockroach_restart` commit, and Raica then shows nothing left to roll back |
+| CockroachDB | A **PostgreSQL** connection to it is refused. Raica keeps `autocommit_before_ddl` and `force_savepoint_restart` off, so a schema change or a released savepoint does not commit your pending changes. `SHOW COMMIT TIMESTAMP` and `RELEASE SAVEPOINT cockroach_restart` commit, and Raica then shows nothing left to roll back |
 | TiDB | A read-only connection is refused, because TiDB cannot enforce it. A plain `SET` cannot change a setting of the whole server. SQL inside `/*T! … */` counts, because TiDB runs it. With changes waiting, statements such as `FLASHBACK` and `EXECUTE` are refused, because they can commit them |
 
 ## What MariaDB does differently
@@ -46,6 +47,18 @@ A connection saved as **MySQL** that reaches a MariaDB server keeps working, and
 - Sequences are listed apart from tables.
 - A system-versioned table has no undo.
 - **Sessions** names who waits for a row lock. Who waits for a change of a table is not shown while `performance_schema` is off, and the tab says so.
+
+## What CockroachDB does differently
+
+Choose **CockroachDB** to browse, run, use Safe run, edit rows, import CSV, cancel a statement, and open the connection to AI tools. The default port is 26257, the default user `root`, and the default database `defaultdb`. Undo, sessions, explain plans, schema and data compare, and slow queries are not available for CockroachDB yet.
+
+A connection saved as **PostgreSQL** that reaches CockroachDB is now refused. Edit it and choose **CockroachDB**.
+
+- Safe run offers Rollback for `INSERT`, `UPSERT`, `UPDATE`, `DELETE`, and reads. Every other statement runs only after you confirm it.
+- Row counts come from the answer of each statement. A statement with `RETURNING`, or with a write inside a query, is listed as not counted. Cascades and triggers are listed, not counted. Writes made by a function you call are not shown.
+- A table without a primary key of its own has only a hidden `rowid`. Its rows cannot be edited.
+- A `crdb_internal` function is treated as a write.
+- **Stop** ends a `SELECT` because Raica reads the whole result instead of using a cursor. A very large result takes as long as the server needs to send it.
 
 ## Choose the connection type
 

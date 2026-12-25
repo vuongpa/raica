@@ -7,6 +7,7 @@ mod link;
 mod mysql;
 mod paths;
 mod postgres;
+mod reach;
 mod read_only;
 mod runtime;
 mod safe_run;
@@ -33,7 +34,7 @@ pub fn registry_with_ssh(ssh: impl Into<PathBuf>) -> DriverRegistry {
         .fold(DriverRegistry::default(), |registry, engine| {
             let ssh = ssh.clone();
             registry.with(match engine.dialect() {
-                Dialect::Postgres => Arc::new(postgres::PostgresDriver { ssh }),
+                Dialect::Postgres => Arc::new(postgres::PostgresDriver { ssh, engine }),
                 Dialect::Mysql => Arc::new(mysql::MysqlDriver { ssh, engine }),
                 Dialect::Sqlite => Arc::new(sqlite::SqliteDriver),
             })

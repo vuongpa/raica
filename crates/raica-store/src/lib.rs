@@ -34,7 +34,7 @@ const WORKSPACE: &str = "workspace.json";
 const SCRIPTS: &str = "scripts";
 const UNDO: &str = "undo";
 
-const CONNECTIONS_VERSION: u64 = 4;
+const CONNECTIONS_VERSION: u64 = 5;
 
 #[derive(Serialize)]
 struct CurrentConnections<'a> {
