@@ -614,6 +614,28 @@ mod tests {
     }
 
     #[test]
+    fn tidb_features_past_what_can_be_tried_count_as_destructive() {
+        check(
+            Risk::Destructive,
+            Dialect::Mysql,
+            &["select 1 /*T![a,b,c,d,e,f,g] + 1 */"],
+        );
+        check(
+            Risk::Read,
+            Dialect::Mysql,
+            &["select 1 /*T![a,b,c,d,e,f] + 1 */"],
+        );
+        check(
+            Risk::Write,
+            Dialect::Mysql,
+            &[
+                "create table t (id bigint /*T![auto_rand] auto_random(5) */ primary key \
+               /*T![clustered_index] clustered */) /*T![ttl] ttl = c + interval 1 day */",
+            ],
+        );
+    }
+
+    #[test]
     fn a_version_comment_mariadb_ignores_is_read_as_mariadb_reads_it() {
         check(
             Risk::Write,

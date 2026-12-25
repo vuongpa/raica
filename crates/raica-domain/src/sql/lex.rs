@@ -25,15 +25,7 @@ pub fn tokens(script: &str, dialect: Dialect) -> Vec<Token> {
 }
 
 pub(crate) fn scan(script: &str, dialect: Dialect) -> Vec<Token> {
-    Lexer {
-        script,
-        dialect,
-        position: 0,
-        executable_comment: false,
-        escapes: Escapes::usual(dialect),
-        unterminated: false,
-    }
-    .collect()
+    Lexer::new(script, dialect, Escapes::usual(dialect)).collect()
 }
 
 pub(crate) fn other_scans(script: &str, dialect: Dialect) -> Vec<Vec<Token>> {
@@ -46,17 +38,7 @@ pub(crate) fn other_scans(script: &str, dialect: Dialect) -> Vec<Vec<Token>> {
         .flat_map(|text| {
             std::iter::once(Escapes::usual(dialect))
                 .chain(others.iter().copied())
-                .map(|escapes| {
-                    Lexer {
-                        script: text,
-                        dialect,
-                        position: 0,
-                        executable_comment: false,
-                        escapes,
-                        unterminated: false,
-                    }
-                    .collect()
-                })
+                .map(|escapes| Lexer::new(text, dialect, escapes).collect())
         })
         .collect()
 }
@@ -115,14 +97,7 @@ fn swallow_backslashes(script: &str) -> String {
 }
 
 fn reread(script: &str, dialect: Dialect, escapes: Escapes) -> String {
-    let mut lexer = Lexer {
-        script,
-        dialect,
-        position: 0,
-        executable_comment: false,
-        escapes,
-        unterminated: false,
-    };
+    let mut lexer = Lexer::new(script, dialect, escapes);
     let mut view = script.to_string();
     let mut complete = 0;
     while let Some(token) = lexer.next() {
@@ -164,44 +139,50 @@ fn views(script: &str, dialect: Dialect) -> Vec<String> {
     views
 }
 
-pub(crate) enum Gate {
+pub(crate) enum Gate<'a> {
     Opens(u32),
     Closes,
     MariaDb(u32),
-    TiDb { opener: usize, feature: bool },
+    TiDb { opener: usize, features: &'a str },
 }
 
-pub(crate) fn gate(comment: &str, dialect: Dialect) -> Option<Gate> {
+pub(crate) fn gate(comment: &str, dialect: Dialect) -> Option<Gate<'_>> {
     if !dialect.rules().version_comments {
         return None;
     }
-    let version = |rest: &str| {
-        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-        digits.parse().unwrap_or(0)
-    };
+    let version = |rest: &str| rest[..digits(rest)].parse().unwrap_or(0);
     if let Some(rest) = comment.strip_prefix("/*!") {
         Some(Gate::Opens(version(rest)))
     } else if let Some(rest) = comment.strip_prefix("/*M!") {
         Some(Gate::MariaDb(version(rest).max(1)))
     } else if let Some(rest) = comment.strip_prefix("/*T!") {
-        let features = feature_list(rest);
+        let (listed, features) = feature_list(rest);
         Some(Gate::TiDb {
-            opener: 4 + features,
-            feature: features > 0,
+            opener: 4 + listed,
+            features,
         })
     } else {
         (comment == "*/").then_some(Gate::Closes)
     }
 }
 
-fn feature_list(rest: &str) -> usize {
+fn digits(text: &str) -> usize {
+    text.chars().take_while(char::is_ascii_digit).count()
+}
+
+fn feature_list(rest: &str) -> (usize, &str) {
     let Some(listed) = rest.strip_prefix('[') else {
-        return 0;
+        return (0, "");
     };
-    let name = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == ',';
+    let name = |c: char| is_word(c) || c == '$' || c == ',';
     match listed.find(|c: char| !name(c)) {
-        Some(end) if listed[end..].starts_with(']') => end + 2,
-        _ => 0,
+        Some(end)
+            if listed[end..].starts_with(']')
+                && listed[..end].split(',').all(|name| !name.is_empty()) =>
+        {
+            (end + 2, &listed[..end])
+        }
+        _ => (0, ""),
     }
 }
 
@@ -247,99 +228,109 @@ fn up_to_syntax_error(mut reading: String, dialect: Dialect) -> String {
     reading
 }
 
+const MARIADB_SKIPS: Range<u32> = 50700..100000;
+const MOST_TIDB_FEATURES: usize = 6;
+const TOO_MANY_TIDB_FEATURES: &str = "drop database unread";
+
 #[derive(Clone, Copy)]
-enum Runs {
+enum Server<'a> {
     Mysql(u32),
     MariaDb(u32),
-    TiDb { feature: bool },
+    TiDb(&'a [&'a str]),
 }
 
-#[derive(Clone, Copy)]
-enum Server {
-    Versioned(u32),
-    TiDb { features: bool },
-}
-
-impl Server {
-    fn runs(self, gate: Runs) -> bool {
+impl Server<'_> {
+    fn runs(self, gate: &Gate) -> bool {
         match (self, gate) {
-            (Server::Versioned(newest), Runs::Mysql(version) | Runs::MariaDb(version)) => {
-                version <= newest
+            (Server::Mysql(newest), Gate::Opens(version)) => *version <= newest,
+            (Server::MariaDb(newest), Gate::Opens(version)) => {
+                *version <= newest && !MARIADB_SKIPS.contains(version)
             }
-            (Server::Versioned(_), Runs::TiDb { .. }) => false,
-            (Server::TiDb { .. }, Runs::Mysql(_)) => true,
-            (Server::TiDb { .. }, Runs::MariaDb(_)) => false,
-            (Server::TiDb { features }, Runs::TiDb { feature }) => features || !feature,
+            (Server::MariaDb(newest), Gate::MariaDb(version)) => *version <= newest,
+            (Server::TiDb(_), Gate::Opens(_)) => true,
+            (Server::TiDb(known), Gate::TiDb { features, .. }) => features
+                .split_terminator(',')
+                .all(|feature| known.contains(&feature)),
+            _ => false,
+        }
+    }
+
+    fn skipped_depth(self, gate: &Gate) -> usize {
+        match (self, gate) {
+            (Server::Mysql(_) | Server::MariaDb(_), Gate::Opens(_))
+            | (Server::MariaDb(_), Gate::MariaDb(_)) => 2,
+            _ => 1,
         }
     }
 }
 
 fn gate_readings(script: &str, dialect: Dialect) -> Vec<String> {
-    let mut gated: Vec<(Runs, Range<usize>, [Range<usize>; 2])> = Vec::new();
-    let mut open = None;
-    for token in scan(script, dialect) {
-        if token.kind != Kind::Comment {
-            continue;
+    let mut versions = vec![0];
+    let mut features: Vec<&str> = Vec::new();
+    let mut gated = false;
+    for (start, _) in script.match_indices("/*") {
+        match gate(&script[start..], dialect) {
+            Some(Gate::Opens(version) | Gate::MariaDb(version)) => versions.push(version),
+            Some(Gate::TiDb {
+                features: listed, ..
+            }) => features.extend(listed.split_terminator(',')),
+            Some(Gate::Closes) | None => continue,
         }
-        let Range { start, end } = token.range.clone();
-        let text = &script[token.range.clone()];
-        let closer = if text.ends_with("*/") { 2 } else { 0 };
-        match gate(text, dialect) {
-            Some(Gate::Opens(version)) => open = Some((version, token.range)),
-            Some(Gate::Closes) => {
-                if let Some((version, opener)) = open.take() {
-                    let whole = opener.start..end;
-                    gated.push((Runs::Mysql(version), whole, [opener, token.range]));
-                }
-            }
-            Some(Gate::MariaDb(version)) => {
-                let digits = text[4..].chars().take_while(char::is_ascii_digit).count();
-                let delimiters = [start..start + 4 + digits, end - closer..end];
-                gated.push((Runs::MariaDb(version), token.range, delimiters));
-            }
-            Some(Gate::TiDb { opener, feature }) => {
-                let delimiters = [start..start + opener, end - closer..end];
-                gated.push((Runs::TiDb { feature }, token.range, delimiters));
-            }
-            None => {}
-        }
+        gated = true;
     }
-    if let Some((version, opener)) = open {
-        let whole = opener.start..script.len();
-        let delimiters = [opener, script.len()..script.len()];
-        gated.push((Runs::Mysql(version), whole, delimiters));
+    if !gated {
+        return vec![script.to_string()];
     }
-    let mut versions: Vec<u32> = gated
-        .iter()
-        .filter_map(|(gate, ..)| match gate {
-            Runs::Mysql(version) | Runs::MariaDb(version) => Some(*version),
-            Runs::TiDb { .. } => None,
-        })
-        .collect();
-    versions.push(0);
     versions.sort_unstable();
     versions.dedup();
-    let mut servers: Vec<Server> = versions.into_iter().map(Server::Versioned).collect();
-    if !gated.is_empty() {
-        servers.extend([false, true].map(|features| Server::TiDb { features }));
+    features.sort_unstable();
+    features.dedup();
+    let countable = features.len() <= MOST_TIDB_FEATURES;
+    let known: Vec<Vec<&str>> = if countable {
+        (0..1usize << features.len())
+            .map(|chosen| {
+                features
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| chosen & (1 << index) != 0)
+                    .map(|(_, feature)| *feature)
+                    .collect()
+            })
+            .collect()
+    } else {
+        vec![Vec::new(), features.clone()]
+    };
+    let mut readings: Vec<String> = Vec::new();
+    let servers = versions
+        .iter()
+        .flat_map(|version| [Server::Mysql(*version), Server::MariaDb(*version)])
+        .chain(known.iter().map(|known| Server::TiDb(known)));
+    for server in servers {
+        let reading = seen_by(script, dialect, server);
+        if !readings.contains(&reading) {
+            readings.push(reading);
+        }
     }
-    servers
-        .into_iter()
-        .map(|server| {
-            let mut reading = script.to_string();
-            for (gate, whole, delimiters) in &gated {
-                let hidden = if server.runs(*gate) {
-                    delimiters.as_slice()
-                } else {
-                    std::slice::from_ref(whole)
-                };
-                for range in hidden {
-                    blank(&mut reading, range.clone());
-                }
-            }
-            reading
-        })
-        .collect()
+    if !countable {
+        readings.push(TOO_MANY_TIDB_FEATURES.to_string());
+    }
+    readings
+}
+
+fn seen_by(script: &str, dialect: Dialect, server: Server) -> String {
+    let lexer = Lexer {
+        server: Some(server),
+        ..Lexer::new(script, dialect, Escapes::usual(dialect))
+    };
+    let mut seen = String::with_capacity(script.len());
+    let mut copied = 0;
+    for token in lexer.filter(|token| token.kind == Kind::Comment) {
+        seen.push_str(&script[copied..token.range.start]);
+        seen.push_str("/**/");
+        copied = token.range.end;
+    }
+    seen.push_str(&script[copied..]);
+    seen
 }
 
 struct Lexer<'a> {
@@ -349,6 +340,7 @@ struct Lexer<'a> {
     executable_comment: bool,
     escapes: Escapes,
     unterminated: bool,
+    server: Option<Server<'a>>,
 }
 
 impl Iterator for Lexer<'_> {
@@ -371,6 +363,18 @@ impl Iterator for Lexer<'_> {
 }
 
 impl<'a> Lexer<'a> {
+    fn new(script: &'a str, dialect: Dialect, escapes: Escapes) -> Self {
+        Self {
+            script,
+            dialect,
+            position: 0,
+            executable_comment: false,
+            escapes,
+            unterminated: false,
+            server: None,
+        }
+    }
+
     fn rest(&self) -> &'a str {
         &self.script[self.position..]
     }
@@ -388,15 +392,20 @@ impl<'a> Lexer<'a> {
                 Dialect::Mysql | Dialect::Sqlite => rest.find('\n'),
             };
             self.position += end.unwrap_or(rest.len());
-        } else if self.dialect.rules().version_comments && rest.starts_with("/*!") {
-            let digits = rest[3..].chars().take_while(char::is_ascii_digit).count();
-            self.position += 3 + digits;
-            self.executable_comment = true;
         } else if self.executable_comment && rest.starts_with("*/") {
             self.position += 2;
             self.executable_comment = false;
+        } else if let Some(server) = self.server
+            && rest.starts_with("/*")
+            && let Some(gate) = gate(rest, self.dialect)
+        {
+            self.pass(server, &gate);
+        } else if self.dialect.rules().version_comments && rest.starts_with("/*!") {
+            self.position += 3 + digits(&rest[3..]);
+            self.executable_comment = true;
         } else if rest.starts_with("/*") {
-            self.skip_block_comment();
+            let nests = self.dialect.rules().nested_comments;
+            self.skip_block_comment(if nests { usize::MAX } else { 1 });
         } else {
             return false;
         }
@@ -418,8 +427,21 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn skip_block_comment(&mut self) {
-        let nests = self.dialect.rules().nested_comments;
+    fn pass(&mut self, server: Server, gate: &Gate) {
+        if !server.runs(gate) {
+            return self.skip_block_comment(server.skipped_depth(gate));
+        }
+        let rest = self.rest();
+        self.position += match gate {
+            Gate::Opens(_) => 3 + digits(&rest[3..]),
+            Gate::MariaDb(_) => 4 + digits(&rest[4..]),
+            Gate::TiDb { opener, .. } => *opener,
+            Gate::Closes => 2,
+        };
+        self.executable_comment = true;
+    }
+
+    fn skip_block_comment(&mut self, deepest: usize) {
         let bytes = self.rest().as_bytes();
         let mut index = 2;
         let mut depth = 1;
@@ -427,7 +449,7 @@ impl<'a> Lexer<'a> {
             if bytes[index..].starts_with(b"*/") {
                 depth -= 1;
                 index += 2;
-            } else if nests && bytes[index..].starts_with(b"/*") {
+            } else if depth < deepest && bytes[index..].starts_with(b"/*") {
                 depth += 1;
                 index += 2;
             } else {
