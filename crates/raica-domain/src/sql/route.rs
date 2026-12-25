@@ -1,6 +1,6 @@
 use super::{
     calls::{advances_mysql_sequence, calls_any},
-    effect::{Effect, read_as},
+    effect::{Effect, effect_of, read_as, words},
     hazard::Reader,
     lex::{Kind, readings, tokens},
     risk::{Risk, risk_as},
@@ -47,7 +47,7 @@ const POSTGRES_LASTING_FUNCTIONS: [&str; 9] = [
     "DBLINK_EXEC",
 ];
 
-const MAY_ONLY_CALL: [&str; 5] = ["SELECT", "VALUES", "WITH", "TABLE", "EXPLAIN"];
+const MAY_ONLY_CALL: [&str; 6] = ["SELECT", "VALUES", "WITH", "TABLE", "EXPLAIN", "DECLARE"];
 
 const ROW_WRITES: [&str; 7] = [
     "INSERT", "UPDATE", "DELETE", "REPLACE", "UPSERT", "WITH", "SELECT",
@@ -56,14 +56,6 @@ const ROW_WRITES: [&str; 7] = [
 const MYSQL_REVERSIBLE: [&str; 8] = [
     "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH", "SELECT", "DO", "EXPLAIN",
 ];
-
-fn words(statement: &str, dialect: Dialect) -> Vec<String> {
-    tokens(statement, dialect)
-        .into_iter()
-        .filter(|token| token.kind == Kind::Word)
-        .map(|token| statement[token.range].to_ascii_uppercase())
-        .collect()
-}
 
 pub fn safety_of(statement: &str, dialect: Dialect, rollback: Rollback) -> Safety {
     let sent = statements(statement, dialect).len();
@@ -144,7 +136,13 @@ fn reversible(statement: &str, words: &[String], dialect: Dialect) -> bool {
                 "CREATE" | "DROP" => {
                     matches!(word(1), "DATABASE" | "TABLESPACE" | "SUBSCRIPTION")
                 }
-                "COPY" => has("TO"),
+                "COMMIT" | "ROLLBACK" => word(1) == "PREPARED",
+                "COPY" => {
+                    has("TO")
+                        || words
+                            .windows(2)
+                            .any(|pair| pair[0] == "FROM" && pair[1] == "PROGRAM")
+                }
                 "SET" | "RESET" => word(1) == "CLUSTER",
                 _ => false,
             };
@@ -203,16 +201,18 @@ pub fn route<'a>(
     dialect: Dialect,
     rollback: Rollback,
 ) -> Route {
-    let found: Vec<Safety> = scripts
-        .into_iter()
-        .flat_map(|script| {
-            statements(script, dialect)
-                .into_iter()
-                .map(move |range| safety_of(&script[range], dialect, rollback))
-        })
-        .collect();
+    let mut found = Vec::new();
+    let mut rolls_back = false;
+    for script in scripts {
+        for range in statements(script, dialect) {
+            let statement = &script[range];
+            rolls_back |= effect_of(statement, dialect) == Effect::Rollback;
+            found.push(safety_of(statement, dialect, rollback));
+        }
+    }
     let has = |safety| found.contains(&safety);
-    if has(Safety::Control) {
+    let writes = has(Safety::Reversible) || has(Safety::Irreversible);
+    if has(Safety::Control) || (rolls_back && writes) {
         Route::Control
     } else {
         match (has(Safety::Reversible), has(Safety::Irreversible)) {
@@ -597,6 +597,9 @@ mod tests {
         assert_eq!(route("truncate t; drop table u"), Route::Irreversible);
         assert_eq!(route("delete from t; truncate u"), Route::Mixed);
         assert_eq!(route("begin; delete from t"), Route::Control);
+        assert_eq!(route("delete from t; rollback"), Route::Control);
+        assert_eq!(route("rollback; truncate t"), Route::Control);
+        assert_eq!(route("select 1; rollback"), Route::Direct);
     }
 
     #[test]

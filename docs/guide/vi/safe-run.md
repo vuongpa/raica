@@ -25,7 +25,7 @@ Nếu người khác đang giữ khoá mà câu lệnh cần, Safe run bỏ cu�
 
 Có những câu lệnh có hiệu lực ngay, ví dụ `TRUNCATE` hay đổi cấu trúc bảng trên MySQL, hoặc ghi vào bảng không hỗ trợ transaction. Raica hỏi trước và báo **Câu này không rollback được**. Trường hợp này không có xem trước và không hoàn tác được.
 
-Trong Safe run, Raica từ chối `BEGIN`, `COMMIT` và các câu điều khiển transaction. Script trộn câu rollback được với câu không rollback được cũng bị từ chối.
+Trong Safe run, Raica từ chối `BEGIN`, `COMMIT`, `ROLLBACK` đi cùng câu ghi và các câu điều khiển transaction. Script trộn câu rollback được với câu không rollback được cũng bị từ chối.
 
 ## Câu lệnh phá huỷ dữ liệu
 

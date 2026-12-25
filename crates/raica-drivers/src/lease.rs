@@ -7,7 +7,7 @@ use std::{
 use raica_domain::{
     Capabilities, CommitMode, Dialect, Engine, Error, Feature, Outcome, Refusal, Result,
     ServerMessages, TableRef, TransactionState, Transport,
-    sql::{Effect, effect_of, statements},
+    sql::{Effect, effect_of, may_end_transaction, statements},
 };
 use tokio::{
     sync::{Mutex, MutexGuard},
@@ -478,7 +478,7 @@ impl<'a> Lease<'a> {
             return Err(Error::Cancelled);
         }
         let ledger = &self.core.ledger;
-        ledger.admit(self.core.dialect, part.effect)?;
+        ledger.admit(self.core.dialect, part.effect, part.may_end)?;
         if ledger.is_open() && part.commits(self.core.dialect) {
             self.check_pending().await?;
         }
@@ -714,6 +714,7 @@ pub(crate) fn rows_of(outcome: &Outcome) -> u64 {
 pub(crate) struct Part {
     pub(crate) text: String,
     pub(crate) effect: Effect,
+    may_end: bool,
 }
 
 impl Part {
@@ -737,6 +738,13 @@ pub(crate) fn declared(
     }
 }
 
+fn only_names_a_statement(statement: &str, dialect: Dialect) -> bool {
+    dialect.rules().implicit_commits
+        && statement.split_whitespace().next().is_some_and(|word| {
+            word.eq_ignore_ascii_case("prepare") || word.eq_ignore_ascii_case("deallocate")
+        })
+}
+
 pub(crate) fn parts(script: &str, dialect: Dialect) -> Vec<Part> {
     let ranges = statements(script, dialect);
     let whole = ranges.len() == 1;
@@ -745,7 +753,12 @@ pub(crate) fn parts(script: &str, dialect: Dialect) -> Vec<Part> {
         .map(|range| {
             let single = &script[range];
             Part {
-                effect: effect_of(single, dialect),
+                effect: if only_names_a_statement(single, dialect) {
+                    Effect::Read
+                } else {
+                    effect_of(single, dialect)
+                },
+                may_end: may_end_transaction(single, dialect),
                 text: if whole { script } else { single }.to_string(),
             }
         })

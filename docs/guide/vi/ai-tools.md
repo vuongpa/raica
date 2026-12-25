@@ -73,7 +73,7 @@ Một câu lệnh phải qua được tất cả các lớp sau:
 
 1. Phải là đúng một câu lệnh, bắt đầu bằng `SELECT`, `WITH`, `VALUES`, `TABLE`, `SHOW`, `EXPLAIN`, `DESCRIBE` hoặc `DESC`.
 2. Raica phải phân loại nó là câu đọc. Khoá dòng như `FOR UPDATE` bị từ chối.
-3. Hàm tác động ra ngoài transaction bị từ chối theo tên, ví dụ `pg_terminate_backend`, `dblink`, `nextval`, `load_file` và `get_lock`. Trên MySQL và MariaDB, câu nào chứa `/*!`, `/*M!`, `outfile` hoặc `dumpfile` đều bị từ chối, kể cả khi nằm trong chuỗi.
+3. Hàm tác động ra ngoài transaction bị từ chối theo tên, ví dụ `pg_terminate_backend`, `dblink`, `nextval`, `load_file` và `get_lock`. Trên MySQL và MariaDB, câu nào chứa `/*!`, `/*M!`, `/*T!`, `outfile` hoặc `dumpfile` đều bị từ chối, kể cả khi nằm trong chuỗi.
 4. Câu lệnh chạy trên một kết nối riêng, trong transaction chỉ đọc và luôn bị rollback. File SQLite được mở ở chế độ chỉ đọc.
 
 Các lớp không che cùng một phạm vi. Trên MySQL và MariaDB, transaction chỉ đọc không chặn được procedure tự commit hay `INTO OUTFILE`. Chỉ ba lớp đầu chặn được hai thứ đó.

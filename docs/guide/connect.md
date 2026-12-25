@@ -30,9 +30,9 @@ Choose **MySQL** for MariaDB and TiDB, and **PostgreSQL** for CockroachDB. These
 
 | Server | What to expect |
 |---|---|
-| MariaDB | `SET STATEMENT … FOR` and `ANALYZE` are judged by the statement they run |
-| CockroachDB | Safe run does not work yet, so a Production connection cannot write rows. The tree may not list tables. Raica keeps `autocommit_before_ddl` off, so a schema change does not commit your pending changes |
-| TiDB | A read-only connection is refused, because TiDB cannot enforce it. A plain `SET` cannot change a setting of the whole server |
+| MariaDB | `SET STATEMENT … FOR` and `ANALYZE` are judged by the statement they run. With changes waiting, `BACKUP` and `EXECUTE` are refused, because they can commit them |
+| CockroachDB | Safe run does not work yet, so a Production connection cannot write rows. The tree may not list tables. Raica keeps `autocommit_before_ddl` and `force_savepoint_restart` off, so a schema change or a released savepoint does not commit your pending changes. `SHOW COMMIT TIMESTAMP` and `RELEASE SAVEPOINT cockroach_restart` commit, and Raica then shows nothing left to roll back |
+| TiDB | A read-only connection is refused, because TiDB cannot enforce it. A plain `SET` cannot change a setting of the whole server. SQL inside `/*T! … */` counts, because TiDB runs it. With changes waiting, statements such as `FLASHBACK` and `EXECUTE` are refused, because they can commit them |
 
 ## Choose the connection type
 

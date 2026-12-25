@@ -37,6 +37,63 @@ const MYSQL_COMMITTING: [&str; 17] = [
     "UNINSTALL",
 ];
 
+const MYSQL_KEEPS_PENDING: [&str; 27] = [
+    "SELECT",
+    "WITH",
+    "VALUES",
+    "TABLE",
+    "INSERT",
+    "UPDATE",
+    "DELETE",
+    "REPLACE",
+    "DO",
+    "CALL",
+    "SHOW",
+    "EXPLAIN",
+    "DESCRIBE",
+    "DESC",
+    "USE",
+    "HELP",
+    "SET",
+    "SAVEPOINT",
+    "RELEASE",
+    "ROLLBACK",
+    "PREPARE",
+    "DEALLOCATE",
+    "HANDLER",
+    "CHECKSUM",
+    "SIGNAL",
+    "GET",
+    "KILL",
+];
+
+fn keeps_pending(words: &[String]) -> bool {
+    let word = |index: usize| words.get(index).map(String::as_str).unwrap_or_default();
+    match word(0) {
+        "" | "CREATE" | "DROP" | "RESET" => true,
+        "LOAD" => matches!(word(1), "DATA" | "XML"),
+        "ADMIN" => matches!(word(1), "SHOW" | "CHECK"),
+        head => MYSQL_KEEPS_PENDING.contains(&head),
+    }
+}
+
+pub fn may_end_transaction(statement: &str, dialect: Dialect) -> bool {
+    dialect.rules().implicit_commits
+        && readings(statement, dialect).iter().any(|reading| {
+            statements(reading, dialect).into_iter().any(|range| {
+                !keeps_pending(&words(unwrap(&reading[range], dialect).inner, dialect))
+            })
+        })
+}
+
+pub(super) fn words(statement: &str, dialect: Dialect) -> Vec<String> {
+    tokens(statement, dialect)
+        .into_iter()
+        .filter(|token| token.kind == Kind::Word)
+        .map(|token| statement[token.range].to_ascii_uppercase())
+        .collect()
+}
+
 fn mysql_commits(head: &str, second: Option<&str>, third: Option<&str>) -> bool {
     match head {
         "SET" => second == Some("PASSWORD") || (second, third) == (Some("DEFAULT"), Some("ROLE")),
@@ -93,11 +150,7 @@ pub(super) fn read_as(statement: &str, dialect: Dialect) -> Effect {
 }
 
 fn read_bare(statement: &str, dialect: Dialect) -> Effect {
-    let words: Vec<String> = tokens(statement, dialect)
-        .into_iter()
-        .filter(|token| token.kind == Kind::Word)
-        .map(|token| statement[token.range].to_ascii_uppercase())
-        .collect();
+    let words = words(statement, dialect);
     let has = |wanted: &str| words.iter().any(|word| word == wanted);
     let second = words.get(1).map(String::as_str);
     let chains = has("CHAIN") && !has("NO");
@@ -105,6 +158,8 @@ fn read_bare(statement: &str, dialect: Dialect) -> Effect {
     match head {
         "BEGIN" => Effect::Begin,
         "START" if second == Some("TRANSACTION") => Effect::Begin,
+        "SHOW" if second == Some("COMMIT") && has("TIMESTAMP") => Effect::Commit,
+        "COMMIT" | "ROLLBACK" if second == Some("PREPARED") => Effect::Write,
         "COMMIT" | "END" if chains => Effect::Chain,
         "COMMIT" | "END" => Effect::Commit,
         "ROLLBACK" if has("TO") => Effect::Read,
@@ -151,6 +206,44 @@ mod tests {
                 "{statement}"
             );
         }
+    }
+
+    #[test]
+    fn knows_which_mysql_statements_leave_a_transaction_open() {
+        for statement in [
+            "(select 1)",
+            "insert into t values (1)",
+            "set @a = 1",
+            "analyze delete from t",
+            "set statement max_statement_time = 1 for select 1",
+            "load data infile 'x' into table t",
+            "create temporary table t (id int)",
+            "admin show ddl",
+            "-- nothing",
+        ] {
+            assert!(
+                !may_end_transaction(statement, Dialect::Mysql),
+                "{statement}"
+            );
+        }
+        for statement in [
+            "execute s",
+            "execute immediate 'drop table t'",
+            "set statement a = 1 for execute s",
+            "backup stage start",
+            "flashback table t",
+            "recover table t",
+            "batch on id limit 1 delete from t",
+            "load stats 'x'",
+            "/*T! flashback table t */",
+            "something new",
+        ] {
+            assert!(
+                may_end_transaction(statement, Dialect::Mysql),
+                "{statement}"
+            );
+        }
+        assert!(!may_end_transaction("execute s", Dialect::Postgres));
     }
 
     #[test]

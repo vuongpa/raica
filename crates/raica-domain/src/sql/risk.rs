@@ -1,5 +1,5 @@
 use super::{
-    calls::{advances_mysql_sequence, calls_any},
+    calls::{advances_mysql_sequence, calls_any, escaped_names},
     lex::{Kind, readings, tokens},
     split::statements,
     wrapped::{Shell, unwrap},
@@ -127,15 +127,16 @@ impl<'a> Analysis<'a> {
             return Risk::Read;
         };
         match self.terms[head].text.as_str() {
-            "SELECT" | "VALUES" | "TABLE" | "WITH" => self.query(head),
+            "SELECT" | "VALUES" | "TABLE" | "WITH" | "DECLARE" => self.query(head),
             "SHOW" | "EXPLAIN" | "DESCRIBE" | "DESC" | "USE" | "HELP" | "FETCH" | "CLOSE"
-            | "MOVE" | "DECLARE" | "LISTEN" | "UNLISTEN" | "DEALLOCATE" => Risk::Read,
+            | "MOVE" | "LISTEN" | "UNLISTEN" | "DEALLOCATE" => Risk::Read,
             "BEGIN" | "COMMIT" | "END" | "ROLLBACK" | "SAVEPOINT" | "RELEASE" | "ABORT" => {
-                write_if(self.lifts_read_only())
+                write_if(self.lifts_read_only() || self.settles_prepared(head))
             }
             "START" => write_if(!self.has("TRANSACTION") || self.lifts_read_only()),
             "SET" => write_if(
                 self.lifts_read_only()
+                    || !escaped_names(self.statement, self.dialect).is_empty()
                     || advances_mysql_sequence(self.statement, self.dialect)
                     || self.sets_the_server(head)
                     || ["GLOBAL", "PERSIST", "PERSIST_ONLY", "PASSWORD"]
@@ -183,6 +184,12 @@ impl<'a> Analysis<'a> {
         }
     }
 
+    fn settles_prepared(&self, head: usize) -> bool {
+        self.terms
+            .get(head + 1)
+            .is_some_and(|term| term.is("PREPARED"))
+    }
+
     fn lifts_read_only(&self) -> bool {
         self.terms
             .windows(2)
@@ -198,9 +205,42 @@ impl<'a> Analysis<'a> {
             calls_any(self.statement, self.dialect, &MUTATING_FUNCTIONS)
                 || advances_mysql_sequence(self.statement, self.dialect),
         );
-        (head..self.terms.len())
+        let inside = (head..self.terms.len())
             .map(|index| self.risk_inside_query(index))
-            .fold(called, Risk::max)
+            .fold(called, Risk::max);
+        if self.terms[head].text == "WITH" {
+            inside.max(self.risk_after_recursion(head))
+        } else {
+            inside
+        }
+    }
+
+    fn risk_after_recursion(&self, head: usize) -> Risk {
+        let clause = (head + 1..self.terms.len()).find(|&index| {
+            let term = &self.terms[index];
+            (term.is("SEARCH") || term.is("CYCLE"))
+                && self.terms[index - 1].kind == Kind::Symbol(')')
+        });
+        let Some(clause) = clause else {
+            return Risk::Read;
+        };
+        let depth = self.terms[clause].depth;
+        (clause..self.terms.len())
+            .filter(|&index| self.terms[index].depth == depth && self.starts_rows_change(index))
+            .map(|index| self.rows_change(index))
+            .max()
+            .unwrap_or(Risk::Read)
+    }
+
+    fn starts_rows_change(&self, index: usize) -> bool {
+        let term = &self.terms[index];
+        if term.is("DELETE") {
+            self.terms
+                .get(index + 1)
+                .is_some_and(|next| next.is("FROM"))
+        } else {
+            term.is("UPDATE") && !matches!(self.terms[index - 1].text.as_str(), "FOR" | "KEY")
+        }
     }
 
     fn risk_inside_query(&self, index: usize) -> Risk {
@@ -464,6 +504,32 @@ mod tests {
     }
 
     #[test]
+    fn a_comment_only_tidb_runs_is_read_both_ways() {
+        check(
+            Risk::Destructive,
+            Dialect::Mysql,
+            &[
+                "explain /*T! analyze */ delete from t",
+                "desc /*T![clustered_index] analyze */ update t set v = 9",
+                "select 1 /*T! ; delete from t */",
+                "delete from t /*T! where id = 1 */",
+                "delete from t /*T![nope] where id = 1 */",
+                "delete from t /*T! */ /*M! where id = 1 */",
+                "/*T! drop table t */",
+            ],
+        );
+        check(
+            Risk::Read,
+            Dialect::Mysql,
+            &[
+                "select /*T! sql_no_cache */ * from t",
+                "select 1 /*T![clustered_index] + 1 */",
+                "select '/*T! ; delete from t */'",
+            ],
+        );
+    }
+
+    #[test]
     fn a_write_is_seen_under_every_quoting_rule_a_session_may_use() {
         check(
             Risk::Destructive,
@@ -618,6 +684,33 @@ mod tests {
                 "select array[1, 2] from t where a = any(array[3])",
             ],
         );
+    }
+
+    #[test]
+    fn the_statement_after_a_search_or_cycle_clause_is_judged() {
+        let walk = "with recursive a(x) as (select 1)";
+        for (risk, main) in [
+            (
+                Risk::Destructive,
+                "search depth first by x set o delete from t",
+            ),
+            (
+                Risk::Destructive,
+                "cycle x set c using p update t set v = 1",
+            ),
+            (
+                Risk::Write,
+                "search depth first by x set o delete from t where id = 1",
+            ),
+            (Risk::Read, "search depth first by x set o select * from a"),
+            (
+                Risk::Read,
+                "cycle x set c using p select * from a for no key update",
+            ),
+        ] {
+            let statement = format!("{walk} {main}");
+            assert_eq!(risk_of(&statement, Dialect::Postgres), risk, "{statement}");
+        }
     }
 
     #[test]

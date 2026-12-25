@@ -50,8 +50,9 @@ const KEY_SETTINGS: &str =
     "SELECT current_setting('client_encoding') || ' ' || current_setting('lc_monetary')";
 const READ_ONLY_DEFAULT: &str = "SET default_transaction_read_only = on";
 const CHECK_TRANSACTION: &str = "SAVEPOINT raica_proof; RELEASE SAVEPOINT raica_proof";
-const DDL_AUTOCOMMIT: &str = "autocommit_before_ddl";
-const KEEP_DDL_IN_TRANSACTION: &str = "SET autocommit_before_ddl = off";
+const KEPT_OFF: [&str; 2] = ["autocommit_before_ddl", "force_savepoint_restart"];
+const KEEP_ROLLBACK_POSSIBLE: &str =
+    "SET autocommit_before_ddl = off; SET force_savepoint_restart = off";
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
 const KEEPALIVE_RETRIES: u32 = 3;
@@ -197,12 +198,6 @@ impl Connector for PostgresConnector {
             .batch_execute(SESSION_FORMATS)
             .await
             .map_err(error::connection)?;
-        if cockroach {
-            client
-                .batch_execute(KEEP_DDL_IN_TRANSACTION)
-                .await
-                .map_err(error::connection)?;
-        }
         let interrupter = Arc::new(PostgresInterrupter {
             token: client.cancel_token(),
             tls,
@@ -289,27 +284,18 @@ fn leading_keyword(statement: &str) -> String {
         .to_ascii_uppercase()
 }
 
-fn turns_on_ddl_autocommit(script: &str) -> bool {
+fn turns_on(script: &str) -> Option<&'static str> {
     statements(script, Dialect::Postgres)
         .into_iter()
-        .any(|range| {
+        .find_map(|range| {
             let single = script[range].to_ascii_lowercase();
-            single.contains(DDL_AUTOCOMMIT)
-                && (matches!(
-                    first_word(&single, Dialect::Postgres).as_deref(),
-                    Some("SET" | "RESET")
-                ) || single.contains("set_config"))
-        })
-}
-
-fn resets_settings(script: &str) -> bool {
-    statements(script, Dialect::Postgres)
-        .into_iter()
-        .any(|range| {
-            matches!(
-                first_word(&script[range], Dialect::Postgres).as_deref(),
-                Some("RESET" | "DISCARD")
-            )
+            let writes_setting = matches!(
+                first_word(&single, Dialect::Postgres).as_deref(),
+                Some("SET" | "RESET")
+            ) || single.contains("set_config");
+            KEPT_OFF
+                .into_iter()
+                .find(|setting| writes_setting && single.contains(setting))
         })
 }
 
@@ -360,6 +346,15 @@ impl PostgresLink {
             .collect())
     }
 
+    async fn keep_rollback_possible(&mut self) -> Result<()> {
+        match self.client.batch_execute(KEEP_ROLLBACK_POSSIBLE).await {
+            Err(error) if error.code() != Some(&SqlState::IN_FAILED_SQL_TRANSACTION) => {
+                Err(self.failure(error))
+            }
+            _ => Ok(()),
+        }
+    }
+
     async fn in_transaction(&mut self) -> Result<bool> {
         self.probe()
             .await
@@ -373,7 +368,12 @@ impl PostgresLink {
         } else {
             "SELECT now() <> statement_timestamp()"
         };
-        let outcome = rows::read(&self.client, probe, Default::default(), 1).await?;
+        let outcome = match rows::read(&self.client, probe, Default::default(), 1).await {
+            Err(error) if error.code() == Some(&SqlState::INVALID_TRANSACTION_STATE) => {
+                return self.close_committed().await;
+            }
+            outcome => outcome?,
+        };
         let answer = match &outcome {
             Outcome::Rows(result) => result
                 .rows
@@ -385,8 +385,16 @@ impl PostgresLink {
         Ok(match answer {
             Some("t" | "Open") => LinkTransaction::Active,
             Some("Aborted") => LinkTransaction::Aborted,
+            Some("CommitWait") => return self.close_committed().await,
             _ => LinkTransaction::Idle,
         })
+    }
+
+    async fn close_committed(
+        &mut self,
+    ) -> std::result::Result<LinkTransaction, tokio_postgres::Error> {
+        self.client.batch_execute("COMMIT").await?;
+        Ok(LinkTransaction::Idle)
     }
 
     async fn pour(&mut self, statement: &str, sink: &mut dyn RowSink) -> Result<()> {
@@ -586,15 +594,15 @@ impl Link for PostgresLink {
     }
 
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
-        if self.cockroach && turns_on_ddl_autocommit(statement) {
-            return Err(Error::Refused(Refusal::SettingKeptOff(
-                DDL_AUTOCOMMIT.into(),
-            )));
+        if !self.cockroach {
+            return self.answer(statement, max_rows, "").await;
         }
+        if let Some(setting) = turns_on(statement) {
+            return Err(Error::Refused(Refusal::SettingKeptOff(setting.into())));
+        }
+        self.keep_rollback_possible().await?;
         let outcome = self.answer(statement, max_rows, "").await?;
-        if self.cockroach && resets_settings(statement) {
-            self.run(KEEP_DDL_IN_TRANSACTION).await?;
-        }
+        self.probe().await.map_err(|error| self.failure(error))?;
         Ok(outcome)
     }
 
@@ -909,14 +917,27 @@ impl Link for PostgresLink {
         expected: LinkTransaction,
         failed: bool,
     ) -> Result<LinkTransaction> {
-        if !failed && expected != LinkTransaction::Aborted {
+        let trusted = expected == LinkTransaction::Idle
+            || (!self.cockroach && expected == LinkTransaction::Active);
+        if !failed && trusted {
             return Ok(expected);
         }
-        match self.probe().await {
+        let asked = if failed || self.cockroach {
+            self.probe().await
+        } else {
+            self.client
+                .batch_execute(CHECK_TRANSACTION)
+                .await
+                .map(|()| LinkTransaction::Active)
+        };
+        match asked {
             Err(error) if error.code() == Some(&SqlState::IN_FAILED_SQL_TRANSACTION) => {
                 Ok(LinkTransaction::Aborted)
             }
-            probed => probed.map_err(|error| self.failure(error)),
+            Err(error) if error.code() == Some(&SqlState::NO_ACTIVE_SQL_TRANSACTION) => {
+                Ok(LinkTransaction::Idle)
+            }
+            asked => asked.map_err(|error| self.failure(error)),
         }
     }
 

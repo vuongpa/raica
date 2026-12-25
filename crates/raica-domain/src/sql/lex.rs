@@ -168,6 +168,7 @@ pub(crate) enum Gate {
     Opens(u32),
     Closes,
     MariaDb(u32),
+    TiDb { opener: usize, feature: bool },
 }
 
 pub(crate) fn gate(comment: &str, dialect: Dialect) -> Option<Gate> {
@@ -182,8 +183,25 @@ pub(crate) fn gate(comment: &str, dialect: Dialect) -> Option<Gate> {
         Some(Gate::Opens(version(rest)))
     } else if let Some(rest) = comment.strip_prefix("/*M!") {
         Some(Gate::MariaDb(version(rest).max(1)))
+    } else if let Some(rest) = comment.strip_prefix("/*T!") {
+        let features = feature_list(rest);
+        Some(Gate::TiDb {
+            opener: 4 + features,
+            feature: features > 0,
+        })
     } else {
         (comment == "*/").then_some(Gate::Closes)
+    }
+}
+
+fn feature_list(rest: &str) -> usize {
+    let Some(listed) = rest.strip_prefix('[') else {
+        return 0;
+    };
+    let name = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == ',';
+    match listed.find(|c: char| !name(c)) {
+        Some(end) if listed[end..].starts_with(']') => end + 2,
+        _ => 0,
     }
 }
 
@@ -229,48 +247,91 @@ fn up_to_syntax_error(mut reading: String, dialect: Dialect) -> String {
     reading
 }
 
+#[derive(Clone, Copy)]
+enum Runs {
+    Mysql(u32),
+    MariaDb(u32),
+    TiDb { feature: bool },
+}
+
+#[derive(Clone, Copy)]
+enum Server {
+    Versioned(u32),
+    TiDb { features: bool },
+}
+
+impl Server {
+    fn runs(self, gate: Runs) -> bool {
+        match (self, gate) {
+            (Server::Versioned(newest), Runs::Mysql(version) | Runs::MariaDb(version)) => {
+                version <= newest
+            }
+            (Server::Versioned(_), Runs::TiDb { .. }) => false,
+            (Server::TiDb { .. }, Runs::Mysql(_)) => true,
+            (Server::TiDb { .. }, Runs::MariaDb(_)) => false,
+            (Server::TiDb { features }, Runs::TiDb { feature }) => features || !feature,
+        }
+    }
+}
+
 fn gate_readings(script: &str, dialect: Dialect) -> Vec<String> {
-    let mut gated: Vec<(u32, Range<usize>, [Range<usize>; 2])> = Vec::new();
+    let mut gated: Vec<(Runs, Range<usize>, [Range<usize>; 2])> = Vec::new();
     let mut open = None;
     for token in scan(script, dialect) {
         if token.kind != Kind::Comment {
             continue;
         }
         let Range { start, end } = token.range.clone();
-        match gate(&script[token.range.clone()], dialect) {
+        let text = &script[token.range.clone()];
+        let closer = if text.ends_with("*/") { 2 } else { 0 };
+        match gate(text, dialect) {
             Some(Gate::Opens(version)) => open = Some((version, token.range)),
             Some(Gate::Closes) => {
                 if let Some((version, opener)) = open.take() {
-                    gated.push((version, opener.start..end, [opener, token.range]));
+                    let whole = opener.start..end;
+                    gated.push((Runs::Mysql(version), whole, [opener, token.range]));
                 }
             }
             Some(Gate::MariaDb(version)) => {
-                let text = &script[token.range.clone()];
                 let digits = text[4..].chars().take_while(char::is_ascii_digit).count();
-                let closer = if text.ends_with("*/") { 2 } else { 0 };
                 let delimiters = [start..start + 4 + digits, end - closer..end];
-                gated.push((version, token.range, delimiters));
+                gated.push((Runs::MariaDb(version), token.range, delimiters));
+            }
+            Some(Gate::TiDb { opener, feature }) => {
+                let delimiters = [start..start + opener, end - closer..end];
+                gated.push((Runs::TiDb { feature }, token.range, delimiters));
             }
             None => {}
         }
     }
     if let Some((version, opener)) = open {
         let whole = opener.start..script.len();
-        gated.push((version, whole, [opener, script.len()..script.len()]));
+        let delimiters = [opener, script.len()..script.len()];
+        gated.push((Runs::Mysql(version), whole, delimiters));
     }
-    let mut versions: Vec<u32> = gated.iter().map(|(version, ..)| *version).collect();
+    let mut versions: Vec<u32> = gated
+        .iter()
+        .filter_map(|(gate, ..)| match gate {
+            Runs::Mysql(version) | Runs::MariaDb(version) => Some(*version),
+            Runs::TiDb { .. } => None,
+        })
+        .collect();
     versions.push(0);
     versions.sort_unstable();
     versions.dedup();
-    versions
+    let mut servers: Vec<Server> = versions.into_iter().map(Server::Versioned).collect();
+    if !gated.is_empty() {
+        servers.extend([false, true].map(|features| Server::TiDb { features }));
+    }
+    servers
         .into_iter()
-        .map(|newest| {
+        .map(|server| {
             let mut reading = script.to_string();
-            for (version, whole, delimiters) in &gated {
-                let hidden = if *version > newest {
-                    std::slice::from_ref(whole)
-                } else {
+            for (gate, whole, delimiters) in &gated {
+                let hidden = if server.runs(*gate) {
                     delimiters.as_slice()
+                } else {
+                    std::slice::from_ref(whole)
                 };
                 for range in hidden {
                     blank(&mut reading, range.clone());

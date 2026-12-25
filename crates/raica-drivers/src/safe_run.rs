@@ -43,6 +43,9 @@ impl Plan {
                     .map(|script| parts(script, dialect))
                     .collect();
                 for part in scripts.iter().flatten() {
+                    if part.effect == Effect::Rollback {
+                        return Err(Error::Refused(Refusal::OwnTransaction));
+                    }
                     match safety_of(&part.text, dialect, rollback) {
                         Safety::Read | Safety::Reversible => {}
                         Safety::Control => return Err(Error::Refused(Refusal::OwnTransaction)),
@@ -363,7 +366,10 @@ async fn attempt(
 
 async fn still_inside(lease: &mut Lease<'_>) -> Result<()> {
     match lease.observe(LinkTransaction::Active, true).await {
-        Some(LinkTransaction::Active) => Ok(()),
+        Some(LinkTransaction::Active) => match lease.core().dialect {
+            Dialect::Postgres => lease.link()?.check_transaction().await,
+            Dialect::Mysql | Dialect::Sqlite => Ok(()),
+        },
         _ => Err(Error::Refused(Refusal::TransactionEnded)),
     }
 }

@@ -120,7 +120,7 @@ pub enum Refusal {
     CommitUnknown,
     #[error("This statement would commit {0} pending statement(s), COMMIT or ROLLBACK first")]
     ImplicitCommit(u32),
-    #[error("{0} stays off: with it on, a schema change commits the changes that are waiting")]
+    #[error("{0} stays off: with it on, changes that are waiting can be committed on their own")]
     SettingKeptOff(String),
     #[error("Column {0} holds binary data and cannot be written as SQL")]
     BinaryExport(String),
@@ -163,7 +163,7 @@ pub enum Refusal {
     #[error("An import is still running, wait for it or stop it before committing")]
     ImportRunning,
     #[error(
-        "Safe run opens its own transaction, remove BEGIN and COMMIT or switch to Manual commit"
+        "Safe run opens its own transaction, remove BEGIN, COMMIT and ROLLBACK or switch to Manual commit"
     )]
     OwnTransaction,
     #[error("Run statements that cannot be rolled back separately from other writes")]

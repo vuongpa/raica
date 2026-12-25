@@ -215,11 +215,9 @@ impl MysqlConnector {
         let version: Option<String> = connection.query_first("SELECT VERSION()").await?;
         let tidb = version.is_some_and(|version| version.contains("TiDB"));
         if tidb {
-            for setting in [SERVER_SETTINGS_NEED_GLOBAL, NO_IGNORED_CLAUSES] {
-                match connection.query_drop(setting).await {
-                    Err(MysqlError::Server(server)) if server.code == UNKNOWN_VARIABLE => {}
-                    applied => applied?,
-                }
+            match connection.query_drop(SERVER_SETTINGS_NEED_GLOBAL).await {
+                Err(MysqlError::Server(server)) if server.code == UNKNOWN_VARIABLE => {}
+                applied => applied?,
             }
         }
         Ok(tidb)

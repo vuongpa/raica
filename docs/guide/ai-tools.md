@@ -73,7 +73,7 @@ A statement has to pass all of these:
 
 1. The text must be one statement that starts with `SELECT`, `WITH`, `VALUES`, `TABLE`, `SHOW`, `EXPLAIN`, `DESCRIBE`, or `DESC`.
 2. Raica must classify it as a read. Row locks such as `FOR UPDATE` are refused.
-3. Functions that act outside a transaction are refused by name, such as `pg_terminate_backend`, `dblink`, `nextval`, `load_file`, and `get_lock`. On MySQL and MariaDB, any statement containing `/*!`, `/*M!`, `outfile`, or `dumpfile` is refused, also inside quoted text.
+3. Functions that act outside a transaction are refused by name, such as `pg_terminate_backend`, `dblink`, `nextval`, `load_file`, and `get_lock`. On MySQL and MariaDB, any statement containing `/*!`, `/*M!`, `/*T!`, `outfile`, or `dumpfile` is refused, also inside quoted text.
 4. It runs on a connection of its own, in a read-only transaction that is always rolled back. A SQLite file is opened read-only.
 
 The checks do not all cover the same things. On MySQL and MariaDB a read-only transaction does not stop a procedure that commits by itself, or `INTO OUTFILE`. Only the first three checks stop those.

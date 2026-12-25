@@ -20,6 +20,11 @@ These apply to a connection marked **Prod**, in its default mode, Safe run.
 | Sessions blocked by your open transaction are listed (PostgreSQL, MySQL) | `blocked_sessions_are_listed_while_a_safe_run_waits` |
 | A safe run gives up after 5 seconds on a lock held by someone else | `a_lock_held_by_someone_else_gives_up_after_five_seconds` |
 | Server-side time limits apply while a safe run is open and are put back afterwards | `postgres_limits_apply_only_inside_the_safe_run`, `mysql_limits_are_restored_after_the_safe_run` |
+| A script that rolls back its own transaction is refused before anything runs | `postgres_a_rollback_inside_a_script_cannot_commit_the_rest`, `a_script_takes_one_route` |
+| A plan that runs its statement is judged by that statement, however its options are written | `postgres_a_quoted_plan_option_is_still_an_option`, `postgres_a_plan_option_with_a_value_is_not_the_statement`, `plan_options_are_read_by_their_shape` |
+| A `DELETE` or `UPDATE` after a `SEARCH` or `CYCLE` clause is a write | `postgres_a_write_after_a_search_or_cycle_clause_is_not_a_read` |
+| A cursor is judged by the query it runs | `postgres_a_held_cursor_runs_its_query` |
+| `COMMIT PREPARED`, `ROLLBACK PREPARED` and `COPY … FROM PROGRAM` are writes with no Rollback | `postgres_a_prepared_transaction_is_not_settled_as_a_read`, `postgres_a_program_run_by_copy_is_not_offered_a_rollback` |
 | A statement that cannot be rolled back runs only after you confirm it, and no Rollback is offered | `statements_that_cannot_be_rolled_back_run_only_when_confirmed`, `mysql_tables_without_transactions_are_named_before_writing` |
 | If the connection drops while the dialog is open, nothing is committed | `a_connection_lost_during_the_wait_commits_nothing` |
 | If the connection drops during `COMMIT`, Raica says it does not know the outcome and does not run it again | `a_safe_run_commit_cut_off_is_reported_as_unknown`, `a_connection_lost_during_commit_is_reported_as_unknown` |
@@ -92,7 +97,7 @@ A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, c
 | Cancel drops what is waiting for the connection first; the statement running ahead of it is stopped only by cancelling again | `cancelling_what_is_waiting_leaves_the_running_statement_alone` |
 | Exporting all rows runs only a single query that reads, again, inside a read-only transaction | `only_a_single_read_that_returns_rows_can_be_run_again`, the three `exporting_every_row_reads_again_without_writing` tests |
 | On Prod, exporting all rows asks before it runs the query again | by hand |
-| MySQL statements that would commit your pending work by themselves are refused | `mysql_statements_that_would_commit_pending_work_are_refused`, `refuses_to_commit_pending_work_as_a_side_effect` |
+| MySQL statements that would commit your pending work by themselves are refused, and so is one Raica cannot tell, such as `EXECUTE`. A procedure you `CALL` can still commit; Raica then says the work is gone | `mysql_statements_that_would_commit_pending_work_are_refused`, `refuses_to_commit_pending_work_as_a_side_effect`, `mysql_a_prepared_statement_cannot_commit_pending_writes`, `mysql_ordinary_statements_run_while_writes_are_pending` |
 
 ## CSV import
 
@@ -139,10 +144,14 @@ MariaDB and TiDB are reached through the MySQL choice, CockroachDB through the P
 | A write inside the square brackets of a CockroachDB query is a write | `cockroach_a_write_inside_a_query_is_not_a_read` |
 | A `SET` or `RESET` that reaches past the session is a write | `cockroach_cluster_settings_cannot_skip_a_safe_run`, `tidb_bindings_and_roles_are_not_session_settings`, `a_set_that_reaches_past_the_session_is_a_write` (`SET CONFIG`, by the text check only) |
 | `SET DEFAULT ROLE`, which commits pending work on MySQL and MariaDB, never runs behind a Safe run or a pending change | `mysql_set_default_role_cannot_commit_behind_a_safe_run`, `mariadb_set_default_role_cannot_commit_behind_a_safe_run` |
-| A schema change on CockroachDB does not commit the changes waiting before it | `cockroach_ddl_never_commits_pending_writes` |
+| A comment that only TiDB runs, `/*T! … */`, is read both ways, so a write inside it is seen | `tidb_a_write_inside_a_tidb_comment_is_not_a_read` |
+| A statement that may commit is refused while writes are waiting on MariaDB and TiDB | `mariadb_a_statement_that_commits_is_refused_while_writes_are_pending`, `tidb_a_statement_that_commits_is_refused_while_writes_are_pending` |
+| A schema change on CockroachDB does not commit the changes waiting before it | `cockroach_ddl_never_commits_pending_writes`, `cockroach_no_setting_lets_a_schema_change_commit_pending_writes` |
+| A CockroachDB statement that commits your transaction is shown as a commit | `cockroach_a_statement_that_commits_is_never_offered_a_rollback` |
 | A statement CockroachDB already committed is not offered Rollback | `cockroach_a_finished_statement_is_never_offered_a_rollback` |
 | A plain `SET` on TiDB cannot change a setting of the whole server | `tidb_a_session_setting_never_changes_the_server` |
 | A TiDB server set to ignore `READ ONLY` refuses a read-only connection instead | `tidb_read_only_is_never_accepted_and_ignored` |
+| Locking reads and export keep working on a TiDB server that ignores such clauses | `tidb_reads_still_work_where_the_server_ignores_clauses` |
 | A commit the server cannot confirm is reported as unknown | `a_commit_the_server_cannot_confirm_is_reported_as_unknown` |
 
 ## Choosing the connection type

@@ -186,7 +186,7 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
                 self.number(u64::from(*writes))
             ),
             Refusal::SettingKeptOff(name) => format!(
-                "{name} luôn tắt: nếu bật, một câu đổi cấu trúc sẽ commit các thay đổi đang chờ"
+                "{name} luôn tắt: nếu bật, các thay đổi đang chờ có thể bị tự commit"
             ),
             Refusal::BinaryExport(column) => {
                 format!("Cột {column} là dữ liệu nhị phân, không xuất thành SQL INSERT được")
@@ -235,7 +235,7 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
                 "Đang nhập file, hãy đợi xong hoặc bấm dừng rồi mới commit".into()
             }
             Refusal::OwnTransaction => {
-                "Safe run tự mở transaction, hãy bỏ BEGIN và COMMIT hoặc chuyển sang Commit thủ công"
+                "Safe run tự mở transaction, hãy bỏ BEGIN, COMMIT và ROLLBACK hoặc chuyển sang Commit thủ công"
                     .into()
             }
             Refusal::MixedRollback => {

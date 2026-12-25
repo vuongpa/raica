@@ -69,7 +69,8 @@ fn significant(script: &str, dialect: Dialect) -> Vec<Significant> {
                 }
                 continue;
             }
-            Some(Gate::MariaDb(_)) if effect_of(text, dialect) != Effect::Read => {}
+            Some(Gate::MariaDb(_) | Gate::TiDb { .. })
+                if effect_of(text, dialect) != Effect::Read => {}
             _ if token.kind == Kind::Comment => continue,
             _ => {}
         }
