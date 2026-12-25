@@ -108,7 +108,7 @@ impl ManagedSession {
                 return Err(refusal);
             }
             let state = core.ledger.state();
-            if state.read_only && !reads {
+            if state.read_only && !(reads && core.capabilities.passes_text_check(&statement)) {
                 return Err(Error::ReadOnly);
             }
             lease.enter(database.as_deref(), parts.iter()).await?;
@@ -167,7 +167,9 @@ impl ManagedSession {
         statement: &str,
         mut sink: Box<dyn RowSink>,
     ) -> Result<()> {
-        if !can_rerun(self.core.dialect, statement) {
+        if !can_rerun(self.core.dialect, statement)
+            || !self.core.capabilities.passes_text_check(statement)
+        {
             return Err(Error::Refused(Refusal::NotExportable));
         }
         let (core, ticket) = self.begin();
@@ -641,6 +643,9 @@ impl Session for ManagedSession {
     async fn fetch_page(&self, request: &PageRequest) -> Result<ResultSet> {
         let (core, ticket) = self.begin();
         let statement = page_statement(core.dialect, request)?;
+        if core.ledger.state().read_only && !core.capabilities.passes_text_check(&statement) {
+            return Err(Error::ReadOnly);
+        }
         let database = home_of(core.capabilities, request);
         let limit = usize::try_from(request.limit).unwrap_or(usize::MAX);
         let table = request.table.clone();

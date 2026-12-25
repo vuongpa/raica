@@ -961,6 +961,9 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
         "Connection type"
     }
 
+    fn read_only_by_text(&self) -> &'static str {
+        "The server cannot enforce read-only. Use an account without write permission."
+    }
     fn read_only_option(&self) -> &'static str {
         "Read-only (blocks every write at session level)"
     }

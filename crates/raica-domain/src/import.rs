@@ -177,6 +177,8 @@ fn engine_of(source: &Value) -> Result<Engine, SkipReason> {
         "postgresql" if kind.contains("cockroach") => Ok(Engine::Cockroach),
         "postgresql" => Ok(Engine::Postgres),
         "mariadb" => Ok(Engine::Mariadb),
+        "tidb" => Ok(Engine::Tidb),
+        "mysql" if kind.contains("tidb") => Ok(Engine::Tidb),
         "mysql" if kind.contains("mariadb") => Ok(Engine::Mariadb),
         "mysql" => Ok(Engine::Mysql),
         "sqlite" => Ok(Engine::Sqlite),
@@ -455,6 +457,7 @@ mod tests {
             ("cockroach", "cockroach_jdbc", Engine::Cockroach),
             ("mysql", "mysql8", Engine::Mysql),
             ("mysql", "mariaDB", Engine::Mariadb),
+            ("mysql", "tidb_jdbc", Engine::Tidb),
         ] {
             let source = serde_json::json!({ "provider": provider, "driver": driver });
             assert_eq!(engine_of(&source).ok(), Some(engine), "{provider} {driver}");

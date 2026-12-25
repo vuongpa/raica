@@ -1,6 +1,6 @@
 # Tài liệu Raica
 
-Raica là chương trình làm việc với database PostgreSQL, CockroachDB, MySQL, MariaDB và SQLite trên Linux và macOS. Với kết nối bạn đánh dấu là production, câu lệnh ghi chạy trong một transaction trước rồi chờ bạn quyết.
+Raica là chương trình làm việc với database PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB và SQLite trên Linux và macOS. Với kết nối bạn đánh dấu là production, câu lệnh ghi chạy trong một transaction trước rồi chờ bạn quyết.
 
 - [Cài đặt](install.md). Gói cho Linux và macOS, kiểm checksum, gỡ cài đặt.
 - [Kết nối database](connect.md). Dán URL, nhập kết nối, SSH tunnel, TLS, mật khẩu.

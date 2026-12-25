@@ -12,6 +12,7 @@ Choose **Paste URL** and paste the URL. Raica fills in the form. You can also pa
 | `mysql://` | MySQL |
 | `mariadb://` | MariaDB |
 | `cockroachdb://`, `cockroach://` | CockroachDB |
+| `tidb://` | TiDB |
 | `sqlite:` followed by a file path | SQLite |
 
 Raica reads the user, password, host, port, database, and the parameters `sslmode`, `ssl`, `sslrootcert`, and `ssl-ca`. It names the parameters it did not apply. It never lowers the TLS level a URL asks for, and it refuses a value it cannot honour, such as `sslmode=allow`.
@@ -20,21 +21,11 @@ If the password contains `#`, `?`, or `/`, write it percent-encoded, for example
 
 ## Fill in the form
 
-1. Choose the **Database type**: PostgreSQL, CockroachDB, MySQL, MariaDB, or SQLite.
+1. Choose the **Database type**: PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, or SQLite.
 2. For a server, enter **Host**, **Port**, **Database**, **Username**, and **Password**. An empty host means `localhost`, and an empty port means the default port. For SQLite, choose the database file.
 3. Enter a **Connection name**, or leave it empty to use the host and database.
 4. Choose the **Connection type**. You cannot save a connection without it.
 5. Choose **Test connection**, then **Finish**. Raica saves the connection and connects.
-
-## MariaDB, CockroachDB, and TiDB
-
-Choose **MariaDB** for MariaDB, **CockroachDB** for CockroachDB, and **MySQL** for TiDB. These servers have statements of their own that write, and Raica holds them back on Production like any other write.
-
-| Server | What to expect |
-|---|---|
-| MariaDB | `SET STATEMENT … FOR` and `ANALYZE` are judged by the statement they run. With changes waiting, `BACKUP` and `EXECUTE` are refused, because they can commit them |
-| CockroachDB | A **PostgreSQL** connection to it is refused. Raica keeps `autocommit_before_ddl` and `force_savepoint_restart` off, so a schema change or a released savepoint does not commit your pending changes. `SHOW COMMIT TIMESTAMP` and `RELEASE SAVEPOINT cockroach_restart` commit, and Raica then shows nothing left to roll back |
-| TiDB | A read-only connection is refused, because TiDB cannot enforce it. A plain `SET` cannot change a setting of the whole server. SQL inside `/*T! … */` counts, because TiDB runs it. With changes waiting, statements such as `FLASHBACK` and `EXECUTE` are refused, because they can commit them |
 
 ## What MariaDB does differently
 
@@ -42,6 +33,7 @@ Choose **MariaDB** to browse, run, use Safe run and undo, edit rows, import CSV,
 
 A connection saved as **MySQL** that reaches a MariaDB server keeps working, and the status bar says MariaDB.
 
+- With changes waiting, `BACKUP` and `EXECUTE` are refused, because they can commit them. `SET STATEMENT … FOR` and `ANALYZE` are judged by the statement they run.
 - Raica keeps `sql_mode=ORACLE` off and refuses a `SET` that turns it on, because it cannot read statements written in that mode.
 - `CREATE OR REPLACE` of a table, database, schema, or sequence asks first, like `DROP`.
 - Sequences are listed apart from tables.
@@ -54,11 +46,25 @@ Choose **CockroachDB** to browse, run, use Safe run, edit rows, import CSV, canc
 
 A connection saved as **PostgreSQL** that reaches CockroachDB is now refused. Edit it and choose **CockroachDB**.
 
+- Raica keeps `autocommit_before_ddl` and `force_savepoint_restart` off, so a schema change or a released savepoint does not commit your pending changes. `SHOW COMMIT TIMESTAMP` and `RELEASE SAVEPOINT cockroach_restart` commit, and Raica then shows nothing left to roll back.
 - Safe run offers Rollback for `INSERT`, `UPSERT`, `UPDATE`, `DELETE`, and reads. Every other statement runs only after you confirm it.
 - Row counts come from the answer of each statement. A statement with `RETURNING`, or with a write inside a query, is listed as not counted. Cascades and triggers are listed, not counted. Writes made by a function you call are not shown.
 - A table without a primary key of its own has only a hidden `rowid`. Its rows cannot be edited.
 - A `crdb_internal` function is treated as a write.
 - **Stop** ends a `SELECT` because Raica reads the whole result instead of using a cursor. A very large result takes as long as the server needs to send it.
+
+## What TiDB does differently
+
+Choose **TiDB** to browse, run, use Safe run, edit rows, import CSV, and cancel a statement. The default port is 4000 and the default user `root`. Undo, sessions, explain plans, schema and data compare, slow queries, and AI tools are not available for TiDB.
+
+A connection saved as **MySQL** or **MariaDB** that reaches TiDB is now refused. Edit it and choose **TiDB**.
+
+- **TiDB cannot enforce read-only.** On a read-only connection Raica accepts only one statement at a time that it reads as a plain query, with no row lock and no function that acts outside a transaction. Use an account without write permission when nothing may be written.
+- Safe run offers Rollback for `INSERT`, `UPDATE`, `DELETE`, `REPLACE`, and reads. `BATCH … DELETE`, `UPDATE`, and `INSERT` run as many transactions of their own, so they ask first and cannot be rolled back.
+- Raica uses pessimistic transactions.
+- Cascades are listed, not counted.
+- With changes waiting, statements such as `FLASHBACK` and `EXECUTE` are refused, because they can commit them.
+- A plain `SET` cannot change a setting of the whole server. SQL inside `/*T! … */` counts, because TiDB runs it.
 
 ## Choose the connection type
 
@@ -72,7 +78,7 @@ The type decides how much Raica protects you. It is your answer, so choose the o
 
 If you mark a server on another machine, or one behind an SSH tunnel, as **Local**, Raica asks you to confirm.
 
-Tick **Read-only** to block every write at session level, whatever the type.
+Tick **Read-only** to block every write at session level, whatever the type. TiDB is the exception, described above.
 
 ## Import from DBeaver or .pgpass
 

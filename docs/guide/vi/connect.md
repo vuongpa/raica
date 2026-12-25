@@ -12,6 +12,7 @@ Chọn **Dán URL** rồi dán vào, Raica tự điền biểu mẫu. Bạn cũn
 | `mysql://` | MySQL |
 | `mariadb://` | MariaDB |
 | `cockroachdb://`, `cockroach://` | CockroachDB |
+| `tidb://` | TiDB |
 | `sqlite:` kèm đường dẫn file | SQLite |
 
 Raica đọc user, mật khẩu, host, port, database và các tham số `sslmode`, `ssl`, `sslrootcert`, `ssl-ca`. Tham số nào không dùng tới thì nó liệt kê ra. Raica không bao giờ hạ mức TLS mà URL yêu cầu, và từ chối giá trị nó không đáp ứng được, ví dụ `sslmode=allow`.
@@ -20,21 +21,11 @@ Mật khẩu có ký tự `#`, `?` hoặc `/` thì phải mã hoá kiểu percen
 
 ## Điền biểu mẫu
 
-1. Chọn **Loại database**: PostgreSQL, CockroachDB, MySQL, MariaDB hoặc SQLite.
+1. Chọn **Loại database**: PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB hoặc SQLite.
 2. Với database chạy trên server, điền **Host**, **Port**, **Database**, **Username** và mật khẩu. Để trống host nghĩa là `localhost`, để trống port nghĩa là port mặc định. Với SQLite, chọn **File database**.
 3. Điền **Tên kết nối**, hoặc để trống để lấy host và tên database.
 4. Chọn **Loại kết nối**. Chưa chọn thì không lưu được.
 5. Bấm **Kiểm tra kết nối**, rồi **Hoàn tất**. Raica lưu và kết nối luôn.
-
-## MariaDB, CockroachDB và TiDB
-
-Chọn **MariaDB** cho MariaDB, **CockroachDB** cho CockroachDB, **MySQL** cho TiDB. Các server này có câu lệnh ghi riêng, và Raica giữ chúng lại trên Production như mọi câu ghi khác.
-
-| Server | Cần biết |
-|---|---|
-| MariaDB | `SET STATEMENT … FOR` và `ANALYZE` được xét theo câu lệnh chúng chạy. Khi còn thay đổi đang chờ, `BACKUP` và `EXECUTE` bị từ chối vì chúng có thể commit các thay đổi đó |
-| CockroachDB | Kết nối loại **PostgreSQL** trỏ vào đây bị từ chối. Raica luôn tắt `autocommit_before_ddl` và `force_savepoint_restart`, nên câu đổi cấu trúc hay việc release một savepoint không commit các thay đổi đang chờ. `SHOW COMMIT TIMESTAMP` và `RELEASE SAVEPOINT cockroach_restart` có commit, khi đó Raica hiện là không còn gì để rollback |
-| TiDB | Kết nối chỉ đọc bị từ chối, vì TiDB không ép được. Câu `SET` thường không đổi được thiết lập của cả server. SQL nằm trong `/*T! … */` vẫn được tính vì TiDB chạy nó. Khi còn thay đổi đang chờ, các câu như `FLASHBACK` và `EXECUTE` bị từ chối vì chúng có thể commit các thay đổi đó |
 
 ## MariaDB khác gì
 
@@ -60,6 +51,19 @@ Kết nối đã lưu là **PostgreSQL** mà trỏ vào CockroachDB nay bị t�
 - Hàm `crdb_internal` được coi là câu ghi.
 - **Dừng** ngắt được `SELECT` vì Raica đọc thẳng kết quả chứ không dùng cursor. Kết quả rất lớn thì phải chờ server gửi hết.
 
+## TiDB khác gì
+
+Chọn **TiDB** thì xem cây, chạy câu lệnh, Safe run, sửa dòng, nhập CSV, dừng câu lệnh. Port mặc định là 4000, user mặc định `root`. Hoàn tác, xem phiên, kế hoạch thực thi (explain), so sánh cấu trúc và dữ liệu, query chậm và công cụ AI chưa có cho TiDB.
+
+Kết nối đã lưu là **MySQL** hoặc **MariaDB** mà trỏ vào TiDB nay bị từ chối. Sửa kết nối và chọn **TiDB**.
+
+- **TiDB không tự chặn ghi được.** Trên kết nối chỉ đọc, Raica chỉ nhận từng câu một mà nó đọc ra là câu truy vấn thường, không khoá dòng, không gọi hàm tác động ra ngoài transaction. Khi không được phép ghi gì, hãy dùng tài khoản không có quyền ghi.
+- Safe run cho Rollback với `INSERT`, `UPDATE`, `DELETE`, `REPLACE` và câu đọc. `BATCH … DELETE`, `UPDATE`, `INSERT` chạy thành nhiều transaction riêng, nên phải xác nhận và không rollback được.
+- Raica dùng transaction bi quan (pessimistic).
+- Cascade được liệt kê chứ không đếm.
+- Khi còn thay đổi đang chờ, các câu như `FLASHBACK` và `EXECUTE` bị từ chối vì chúng có thể commit các thay đổi đó.
+- Câu `SET` thường không đổi được thiết lập của cả server. SQL nằm trong `/*T! … */` vẫn được tính vì TiDB chạy nó.
+
 ## Chọn loại kết nối
 
 Loại kết nối quyết định Raica giữ tay bạn chặt tới đâu. Đây là câu trả lời của bạn, nên chọn đúng với dữ liệu thật.
@@ -72,7 +76,7 @@ Loại kết nối quyết định Raica giữ tay bạn chặt tới đâu. Đ�
 
 Nếu bạn đánh dấu **Máy cục bộ** cho một server ở máy khác, hoặc đi qua SSH tunnel, Raica hỏi lại cho chắc.
 
-Tích **Chỉ đọc** để chặn mọi câu lệnh ghi ở mức phiên, bất kể loại nào.
+Tích **Chỉ đọc** để chặn mọi câu lệnh ghi ở mức phiên, bất kể loại nào. TiDB là ngoại lệ, nói ở trên.
 
 ## Nhập từ DBeaver hoặc .pgpass
 

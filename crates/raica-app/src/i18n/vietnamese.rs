@@ -1173,6 +1173,9 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
         "Loại kết nối"
     }
 
+    fn read_only_by_text(&self) -> &'static str {
+        "Server không tự chặn ghi được. Hãy dùng tài khoản không có quyền ghi."
+    }
     fn read_only_option(&self) -> &'static str {
         "Chỉ đọc (chặn mọi câu lệnh ghi ở mức phiên)"
     }

@@ -7,7 +7,9 @@ use raica_domain::{
 
 const SCHEMAS: &str = "
 SELECT schema_name FROM information_schema.schemata
-WHERE schema_name NOT IN ('information_schema', 'performance_schema', 'mysql', 'sys')
+WHERE CAST(schema_name AS BINARY) NOT IN
+    ('information_schema', 'performance_schema', 'mysql', 'sys',
+    'INFORMATION_SCHEMA', 'METRICS_SCHEMA', 'PERFORMANCE_SCHEMA')
 ORDER BY NOT (schema_name <=> DATABASE()), schema_name";
 
 const TABLES: &str = "

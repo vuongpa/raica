@@ -4,7 +4,7 @@ use gpui::{
 };
 use raica_domain::{
     Address, ConnectionProfile, ConnectionUrl, Engine, Environment, Error, Feature, PasswordHome,
-    PasswordUpdate, Result, SslMode, looks_like_url,
+    PasswordUpdate, ReadOnly, Result, SslMode, looks_like_url,
 };
 use raica_ui::{
     Badge, Button, Checkbox, Dialog, Form, InputEvent, InputState, PasswordField, Segmented,
@@ -906,6 +906,17 @@ impl Render for ConnectionForm {
                     });
                 }),
         );
+        match engine.capabilities().read_only {
+            ReadOnly::ByServer { .. } => {}
+            ReadOnly::ByTextCheck => {
+                fields = fields.unlabeled(
+                    div()
+                        .w_full()
+                        .text_color(palette.ink(Tone::Warning))
+                        .child(strings.read_only_by_text()),
+                );
+            }
+        }
         if assisted {
             let picked = form.clone();
             fields = fields.unlabeled(

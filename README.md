@@ -4,7 +4,7 @@
 
 A native database client for Linux and macOS that makes it hard to wreck production.
 
-Raica connects to PostgreSQL, CockroachDB, MySQL, MariaDB, and SQLite. It is written in Rust and has no telemetry. The free part is [open source](#license) and needs no account. Schema compare, data compare, and slow queries are [Pro](docs/guide/pro.md): their source is available but not open source, and they are free during the beta.
+Raica connects to PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, and SQLite. It is written in Rust and has no telemetry. The free part is [open source](#license) and needs no account. Schema compare, data compare, and slow queries are [Pro](docs/guide/pro.md): their source is available but not open source, and they are free during the beta.
 
 [Website](https://vuongpa.github.io/raica/) · [Download](#download) · [Documentation](docs/guide/README.md) · [Tài liệu tiếng Việt](docs/guide/vi/README.md)
 
@@ -71,7 +71,7 @@ Select the image to watch an `UPDATE` being committed and undone. The data in th
 - macOS. The code has only been type-checked for Apple Silicon from Linux, including the Keychain code. It has never been built or run on a Mac.
 - Fedora, Arch, and Debian. The packages were tried in Ubuntu 22.04 and 24.04 containers.
 - Wayland. The checks ran under X11.
-- MariaDB and CockroachDB beyond their own tests. The main test suite uses PostgreSQL 17, MySQL 8.4, and SQLite; the tests for MariaDB 11.8 and CockroachDB 26.4 run [separately](docs/develop.md#test-compatible-servers).
+- MariaDB, CockroachDB, and TiDB beyond their own tests. The main test suite uses PostgreSQL 17, MySQL 8.4, and SQLite; the tests for MariaDB 11.8, CockroachDB 26.4, and TiDB 8.5 run [separately](docs/develop.md#test-compatible-servers).
 
 There is no Windows version.
 

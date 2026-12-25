@@ -136,7 +136,7 @@ Imported rows cannot be undone, and the safe run says so before Commit.
 
 ## Compatible servers
 
-MariaDB has its own choice and can also be reached through the MySQL choice. CockroachDB has its own choice. TiDB is reached through the MySQL choice.
+MariaDB has its own choice and can also be reached through the MySQL choice. CockroachDB and TiDB have their own choices.
 
 | Promise | Proof |
 |---|---|
@@ -150,7 +150,7 @@ MariaDB has its own choice and can also be reached through the MySQL choice. Coc
 | A CockroachDB statement that commits your transaction is shown as a commit | `cockroach_a_statement_that_commits_is_never_offered_a_rollback` |
 | A statement CockroachDB already committed is not offered Rollback | `cockroach_a_finished_statement_is_never_offered_a_rollback` |
 | A plain `SET` on TiDB cannot change a setting of the whole server | `tidb_a_session_setting_never_changes_the_server` |
-| A TiDB server set to ignore `READ ONLY` refuses a read-only connection instead | `tidb_read_only_is_never_accepted_and_ignored` |
+| A read-only TiDB connection, where the server cannot refuse writes, accepts only statements that pass the text check | `tidb_read_only_refuses_every_write` |
 | Locking reads and export keep working on a TiDB server that ignores such clauses | `tidb_reads_still_work_where_the_server_ignores_clauses` |
 | A commit the server cannot confirm is reported as unknown | `a_commit_the_server_cannot_confirm_is_reported_as_unknown` |
 | A MariaDB server opened through the MySQL choice is recognised as MariaDB | `a_mariadb_server_opens_under_a_mysql_connection` |
@@ -163,6 +163,10 @@ MariaDB has its own choice and can also be reached through the MySQL choice. Coc
 | A CockroachDB Safe run counts the rows each statement changed, and says when it cannot | `cockroach_counts_the_rows_a_safe_run_changed`, `cockroach_lists_the_cascades_and_triggers_it_cannot_count` |
 | A CockroachDB table with only a hidden `rowid` cannot be edited | `a_cockroach_hidden_rowid_is_not_editable` |
 | AI tools and read-only connections refuse writes and `crdb_internal` functions on CockroachDB | `cockroach_answers_reads_and_refuses_every_write` |
+| A MySQL or MariaDB connection refuses a TiDB server, and the other way round | `a_mysql_connection_refuses_a_tidb_server`, `a_tidb_connection_refuses_a_mysql_server` |
+| Writes on TiDB are tried in a Safe run before they are committed | `tidb_tries_writes_before_committing_them`, `tidb_browses_edits_imports_and_exports` |
+| TiDB `BATCH` statements, which commit as they go, ask first and never run in a Safe run | `tidb_batch_dml_needs_confirming`, `dml_split_into_transactions_of_its_own_is_destructive` |
+| Stop on TiDB ends only your own statement | `tidb_cancel_stops_only_its_own_statement` |
 | A system-versioned MariaDB table has no undo | `mariadb_a_system_versioned_table_is_not_undone` |
 | Sessions waiting for a row lock on MariaDB are named, and what cannot be seen is said | `mariadb_names_who_blocks_whom` |
 
@@ -249,6 +253,8 @@ On MySQL and MariaDB a read-only transaction does not stop a procedure that comm
 One PostgreSQL row can be up to 1 GB, and `raica mcp` holds such a row whole before it cuts the values, so a statement built to return one can make it use about 2 GB for that moment.
 
 ## What Raica cannot stop
+
+**TiDB cannot enforce read-only.** Raica checks the text of each statement instead. Only an account without write permission stops every write.
 
 **The connection type is your answer.** Safe run only happens on connections marked Prod. A port forward you set up yourself makes a remote server look like this computer, so Raica will not question marking it Local.
 

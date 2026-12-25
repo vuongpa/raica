@@ -8,8 +8,9 @@ use std::{
 
 use raica_domain::{
     Capture, Cell, CommitMode, ConnectionId, ConnectionProfile, CsvFormat, CsvImport, Engine,
-    Environment, Error, ImportColumn, NoUndo, ObjectKind, ReadLimits, Refusal, Reversibility,
-    RowChange, RowEffect, RowsDone, SafeRun, Session, TransactionState, Uncounted, Verdict, Work,
+    Environment, Error, ImportColumn, NoUndo, ObjectKind, Outcome, ReadLimits, Refusal,
+    Reversibility, RowChange, RowEffect, RowsDone, SafeRun, Session, TransactionState, Uncounted,
+    Verdict, Work,
     sql::{Dialect, Hazard, Risk, hazards, risk_of},
 };
 use raica_drivers::registry;
@@ -31,7 +32,8 @@ impl Server {
         match self {
             Server::Postgres => Engine::Postgres,
             Server::Cockroach => Engine::Cockroach,
-            Server::Mysql | Server::Tidb => Engine::Mysql,
+            Server::Mysql => Engine::Mysql,
+            Server::Tidb => Engine::Tidb,
             Server::Mariadb => Engine::Mariadb,
         }
     }
@@ -510,27 +512,6 @@ fn tidb_a_session_setting_never_changes_the_server() {
         exec(&bench.plain, "set tidb_general_log = 0");
     }
     assert_eq!(logging, "0");
-}
-
-#[test]
-#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
-fn tidb_read_only_is_never_accepted_and_ignored() {
-    let bench = Bench::new(Server::Tidb);
-    let _turn = noop_functions();
-    exec(&bench.plain, "set global tidb_enable_noop_functions = on");
-    let looking = connect(
-        &ConnectionProfile {
-            read_only: true,
-            ..bench.server.profile()
-        },
-        bench.server.password(),
-    );
-    let toggled = block_on(bench.connect().set_read_only(true));
-    exec(&bench.plain, "set global tidb_enable_noop_functions = off");
-    for refused in [looking.map(drop), toggled] {
-        let message = refused.unwrap_err().to_string();
-        assert!(message.contains("noop"), "{message}");
-    }
 }
 
 impl Bench {
@@ -1528,5 +1509,230 @@ fn a_cockroach_connection_refuses_a_postgres_server() {
     assert_eq!(
         refused,
         Err(Error::Refused(Refusal::WrongServer(Engine::Postgres)))
+    );
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_tries_writes_before_committing_them() {
+    let bench = Bench::new(Server::Tidb);
+    let update = "update {t} set v = 9 where id < 3";
+    bench.refused_outside_a_safe_run(update);
+    bench.roll_back_after_safe_run(&[update], RowEffect::Updated, 2);
+    bench.roll_back_after_safe_run(&["delete from {t}"], RowEffect::Deleted, 3);
+    bench.roll_back_after_safe_run(&["insert into {t} values (4, 4)"], RowEffect::Inserted, 1);
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+    bench.counts_nothing_from_a_plan("explain analyze delete from {t}");
+    let run = bench.safe_run(&[update]).unwrap();
+    run.decide(true);
+    assert_eq!(block_on(run.verdict()), Ok(Verdict::Committed));
+    assert_eq!(bench.values(), ["9", "9", "3"]);
+    exec(
+        &bench.plain,
+        &bench.sql(
+            "create table {s}.child (id int primary key, p int, \
+             foreign key (p) references {t} (id) on delete cascade)",
+        ),
+    );
+    let run = bench.safe_run(&["delete from {t} where id = 1"]).unwrap();
+    assert!(
+        matches!(
+            run.report().uncounted.as_slice(),
+            [Uncounted::ForeignKey { .. }]
+        ),
+        "{:?}",
+        run.report().uncounted
+    );
+    discard(run);
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_browses_edits_imports_and_exports() {
+    let bench = Bench::new(Server::Tidb);
+    exec(&bench.plain, &bench.sql("create table {s}.bare (v int)"));
+    exec(
+        &bench.plain,
+        &bench.sql("create view {s}.seen as select id from {t}"),
+    );
+    exec(&bench.plain, &bench.sql("create sequence {s}.numbers"));
+    let schemas = block_on(bench.plain.schemas()).unwrap();
+    assert!(schemas.contains(&bench.schema), "{schemas:?}");
+    for hidden in [
+        "information_schema",
+        "metrics_schema",
+        "performance_schema",
+        "mysql",
+        "sys",
+    ] {
+        assert!(
+            !schemas.iter().any(|name| name.eq_ignore_ascii_case(hidden)),
+            "{schemas:?}"
+        );
+    }
+    let tables = block_on(bench.plain.tables(&bench.schema)).unwrap();
+    let names: Vec<&str> = tables
+        .iter()
+        .map(|found| found.table.name.as_str())
+        .collect();
+    assert_eq!(names, ["bare", "p", "seen"]);
+    let target = table(&bench.schema, "p");
+    let structure = block_on(bench.plain.structure(&target)).unwrap();
+    assert_eq!(structure.primary_key(), ["id"]);
+    let bare = block_on(bench.plain.structure(&table(&bench.schema, "bare"))).unwrap();
+    assert_eq!(bare.primary_key(), Vec::<String>::new());
+    assert_eq!(bare.columns.len(), 1);
+    let objects = block_on(bench.plain.objects(&bench.schema)).unwrap();
+    let kinds: Vec<ObjectKind> = objects.iter().map(|object| object.kind).collect();
+    assert_eq!(kinds, [ObjectKind::Sequence], "{objects:?}");
+    let definition = block_on(bench.plain.definition(&objects[0])).unwrap();
+    assert!(definition.unwrap().contains("CREATE SEQUENCE"));
+
+    let work = Work::Changes {
+        table: target.clone(),
+        changes: vec![RowChange::Update {
+            key: vec![("id".into(), Cell::text("1"))],
+            values: vec![("v".into(), Cell::text("10"))],
+        }],
+    };
+    let run = block_on(bench.prod.safe_run(None, work, 0, HOLD)).unwrap();
+    assert_eq!(counted(&run), [("p".into(), RowEffect::Updated, 1)]);
+    run.decide(true);
+    assert_eq!(block_on(run.verdict()), Ok(Verdict::Committed));
+
+    let path = std::env::temp_dir().join(format!("{}.csv", bench.schema));
+    std::fs::write(&path, "id,v\n4,40\n5,50\n").unwrap();
+    let import = CsvImport {
+        path: path.clone(),
+        format: CsvFormat::default(),
+        table: target,
+        columns: ["id", "v"]
+            .into_iter()
+            .enumerate()
+            .map(|(source, name)| ImportColumn {
+                source,
+                name: name.into(),
+            })
+            .collect(),
+        first: vec!["id".into(), "v".into()],
+        done: RowsDone::default(),
+    };
+    let run = block_on(bench.prod.safe_run(None, Work::Import(import), 0, HOLD)).unwrap();
+    assert_eq!(counted(&run), [("p".into(), RowEffect::Inserted, 2)]);
+    run.decide(true);
+    assert_eq!(block_on(run.verdict()), Ok(Verdict::Committed));
+    std::fs::remove_file(path).unwrap();
+
+    let exported = stream(
+        &bench.connect(),
+        &bench.sql("select v from {t} order by id"),
+    )
+    .unwrap();
+    let values: Vec<Option<&str>> = exported.rows.iter().map(|row| row[0].as_text()).collect();
+    assert_eq!(values, ["10", "2", "3", "40", "50"].map(Some));
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_read_only_refuses_every_write() {
+    let bench = Bench::new(Server::Tidb);
+    let _turn = noop_functions();
+    for noop in ["off", "on"] {
+        exec(
+            &bench.plain,
+            &format!("set global tidb_enable_noop_functions = {noop}"),
+        );
+        let session = bench.read_only();
+        let toggled = bench.connect();
+        block_on(toggled.set_read_only(true)).unwrap();
+        for session in [&session, &toggled] {
+            assert_eq!(rows(session, &bench.sql("select v from {t}")).rows.len(), 3);
+            for statement in [
+                "delete from {t}",
+                "insert into {t} values (9, 9)",
+                "select 1; delete from {t}",
+                "select 1; select 2",
+                "batch on id limit 1 delete from {t}",
+                "explain analyze delete from {t}",
+                "select nextval({s}.numbers)",
+                "select load_file('/etc/hostname')",
+                "select v from {t} for update",
+                "set session transaction read write",
+                "/*T! delete from {t} */",
+            ] {
+                let refused = block_on(session.execute(None, &bench.sql(statement), 10)).map(drop);
+                assert_eq!(refused, Err(Error::ReadOnly), "{statement}");
+            }
+            let poured = stream(session, &bench.sql("select v from {t} order by id")).unwrap();
+            assert_eq!(poured.rows.len(), 3);
+        }
+    }
+    exec(&bench.plain, "set global tidb_enable_noop_functions = off");
+    let reaching = stream(&bench.connect(), "select load_file('/etc/hostname')").map(drop);
+    assert_eq!(reaching, Err(Error::Refused(Refusal::NotExportable)));
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_batch_dml_needs_confirming() {
+    let bench = Bench::new(Server::Tidb);
+    for statement in [
+        "batch on id limit 1 delete from {t}",
+        "batch limit 2 update {t} set v = 0",
+        "batch on id limit 1 insert into {t} select id + 10, v from {t}",
+    ] {
+        bench.asks_before_emptying_or_rewriting(statement);
+        bench.not_in_a_safe_run(&[statement]);
+        bench.refused_while_pending(statement);
+    }
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn tidb_cancel_stops_only_its_own_statement() {
+    let bench = Bench::new(Server::Tidb);
+    let other = bench.connect();
+    let untouched = thread::spawn(move || {
+        block_on(other.execute(None, "select sleep(3)", 1)).map(|done| done.outcome)
+    });
+    cancel(
+        &bench.connect(),
+        "select sleep(30)",
+        Duration::from_millis(500),
+    );
+    let Ok(Outcome::Rows(finished)) = untouched.join().unwrap() else {
+        panic!("the other statement was stopped");
+    };
+    assert_eq!(texts(&finished, 0), ["0"]);
+}
+
+#[test]
+#[ignore = "needs TiDB on 127.0.0.1:53312, see docs/develop.md"]
+fn a_mysql_connection_refuses_a_tidb_server() {
+    for engine in [Engine::Mysql, Engine::Mariadb] {
+        let chosen = ConnectionProfile {
+            engine,
+            ..Server::Tidb.profile()
+        };
+        let refused = connect(&chosen, None).map(drop);
+        assert_eq!(
+            refused,
+            Err(Error::Refused(Refusal::WrongServer(Engine::Tidb)))
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs MySQL on 127.0.0.1:53306, see docs/develop.md"]
+fn a_tidb_connection_refuses_a_mysql_server() {
+    let chosen = ConnectionProfile {
+        engine: Engine::Tidb,
+        ..Server::Mysql.profile()
+    };
+    let refused = connect(&chosen, Server::Mysql.password()).map(drop);
+    assert_eq!(
+        refused,
+        Err(Error::Refused(Refusal::WrongServer(Engine::Mysql)))
     );
 }

@@ -3,7 +3,7 @@ use std::{fmt, net::IpAddr};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::sql::Dialect;
+use crate::sql::{Dialect, assistant_gate};
 
 macro_rules! engines {
     ($($(#[$attribute:meta])* $engine:ident),+ $(,)?) => {
@@ -25,6 +25,7 @@ engines! {
     Cockroach,
     Mysql,
     Mariadb,
+    Tidb,
     Sqlite,
 }
 
@@ -44,6 +45,7 @@ pub enum Layout {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadOnly {
     ByServer { ai_tools: bool },
+    ByTextCheck,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,6 +186,28 @@ const MARIADB: Capabilities = Capabilities {
     slow_queries: false,
 };
 
+const TIDB: Capabilities = Capabilities {
+    name: "TiDB",
+    dialect: Dialect::Mysql,
+    address: Address::Server {
+        port: 4000,
+        user: "root",
+    },
+    layout: Layout::Databases,
+    read_only: ReadOnly::ByTextCheck,
+    writes: Some(Writes {
+        rollback: Rollback::RowWritesOnly,
+        editing: true,
+        undo: false,
+        import: true,
+    }),
+    sessions: false,
+    explain: false,
+    schema_compare: false,
+    data_compare: false,
+    slow_queries: false,
+};
+
 const SQLITE: Capabilities = Capabilities {
     name: "SQLite",
     dialect: Dialect::Sqlite,
@@ -213,7 +237,15 @@ impl Capabilities {
             Feature::Sessions => self.sessions,
             Feature::AiTools => match self.read_only {
                 ReadOnly::ByServer { ai_tools } => ai_tools,
+                ReadOnly::ByTextCheck => false,
             },
+        }
+    }
+
+    pub fn passes_text_check(&self, statement: &str) -> bool {
+        match self.read_only {
+            ReadOnly::ByServer { .. } => true,
+            ReadOnly::ByTextCheck => assistant_gate(statement, self.dialect).is_ok(),
         }
     }
 
@@ -258,6 +290,7 @@ impl Engine {
             Engine::Cockroach => &COCKROACH,
             Engine::Mysql => &MYSQL,
             Engine::Mariadb => &MARIADB,
+            Engine::Tidb => &TIDB,
             Engine::Sqlite => &SQLITE,
         }
     }

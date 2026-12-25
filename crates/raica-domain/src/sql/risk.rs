@@ -152,6 +152,7 @@ impl<'a> Analysis<'a> {
             "PRAGMA" => self.pragma(),
             "DELETE" | "UPDATE" => self.rows_change(head),
             "DROP" | "TRUNCATE" => Risk::Destructive,
+            "BATCH" if self.dialect == Dialect::Mysql => Risk::Destructive,
             "CREATE" if self.replaces_data(head) => Risk::Destructive,
             "ALTER" if self.alter_destroys() => Risk::Destructive,
             _ => Risk::Write,
@@ -492,6 +493,19 @@ mod tests {
         check(Risk::Destructive, Dialect::Postgres, &[statement]);
         check(Risk::Read, Dialect::Mysql, &[statement]);
         check(Risk::Read, Dialect::Sqlite, &[statement]);
+    }
+
+    #[test]
+    fn dml_split_into_transactions_of_its_own_is_destructive() {
+        check(
+            Risk::Destructive,
+            Dialect::Mysql,
+            &[
+                "batch on id limit 1 delete from t where id > 0",
+                "BATCH LIMIT 2 update t set v = 0",
+                "batch on id limit 1 insert into u select * from t",
+            ],
+        );
     }
 
     #[test]

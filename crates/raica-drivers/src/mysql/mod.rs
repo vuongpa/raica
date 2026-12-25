@@ -38,11 +38,11 @@ const READ_ONLY_VIOLATION: u16 = 1792;
 const PARSE_ERROR: u16 = 1064;
 const UNKNOWN_VARIABLE: u16 = 1193;
 const SERVER_SETTINGS_NEED_GLOBAL: &str = "SET SESSION tidb_enable_legacy_instance_scope = OFF";
-const NO_IGNORED_CLAUSES: &str = "SET SESSION tidb_enable_noop_functions = OFF";
 const SYNTAX_ERROR: u16 = 1149;
 const NAME_THAT_TRIPS_THE_SKIP: &str = "NotValidForName";
 const CHANGES_NOT_UNDONE: u16 = 1196;
 const UNKNOWN_THREAD: u16 = 1094;
+const PESSIMISTIC_LOCKS: &str = "SET SESSION tidb_txn_mode = 'pessimistic'";
 const NO_SUCH_SAVEPOINT: u16 = 1305;
 const ORACLE_MODE_OFF: &str = "SET SESSION sql_mode = REPLACE(@@SESSION.sql_mode, 'ORACLE', '')";
 const MARK_TRANSACTION: &str = "SAVEPOINT raica_open";
@@ -101,12 +101,16 @@ impl Server {
         }
     }
 
-    fn named(self, chosen: Engine) -> Engine {
+    fn engine(self) -> Engine {
         match self {
             Server::Mysql => Engine::Mysql,
             Server::Mariadb => Engine::Mariadb,
-            Server::Tidb => chosen,
+            Server::Tidb => Engine::Tidb,
         }
+    }
+
+    fn answers_to(self, chosen: Engine) -> bool {
+        (self == Server::Tidb) == (chosen == Engine::Tidb)
     }
 }
 
@@ -264,10 +268,13 @@ impl MysqlConnector {
         match server {
             Server::Mysql => {}
             Server::Mariadb => connection.query_drop(ORACLE_MODE_OFF).await?,
-            Server::Tidb => match connection.query_drop(SERVER_SETTINGS_NEED_GLOBAL).await {
-                Err(MysqlError::Server(server)) if server.code == UNKNOWN_VARIABLE => {}
-                applied => applied?,
-            },
+            Server::Tidb => {
+                connection.query_drop(PESSIMISTIC_LOCKS).await?;
+                match connection.query_drop(SERVER_SETTINGS_NEED_GLOBAL).await {
+                    Err(MysqlError::Server(server)) if server.code == UNKNOWN_VARIABLE => {}
+                    applied => applied?,
+                }
+            }
         }
         Ok(server)
     }
@@ -298,11 +305,16 @@ impl Connector for MysqlConnector {
         };
         let (mut connection, options) = self.dial(options, tls).await.map_err(failed)?;
         let server = self.configure(&mut connection).await.map_err(failed)?;
+        if !server.answers_to(self.engine) {
+            return Err(Error::Refused(Refusal::WrongServer(server.engine())));
+        }
+        let thread = connection
+            .query_first("SELECT CONNECTION_ID()")
+            .await
+            .map_err(failed)?
+            .unwrap_or_else(|| u64::from(connection.id()));
         let transport = Some(self.transport(&options));
-        let interrupter = Arc::new(MysqlInterrupter {
-            options,
-            thread: connection.id(),
-        });
+        let interrupter = Arc::new(MysqlInterrupter { options, thread });
         let link = Box::new(MysqlLink {
             connection,
             server,
@@ -314,7 +326,7 @@ impl Connector for MysqlConnector {
             heard: ServerMessages::default(),
         });
         Ok(Opened {
-            server: server.named(self.engine),
+            server: server.engine(),
             link,
             interrupter,
             transport,
@@ -324,7 +336,7 @@ impl Connector for MysqlConnector {
 
 struct MysqlInterrupter {
     options: Opts,
-    thread: u32,
+    thread: u64,
 }
 
 #[async_trait]
@@ -704,7 +716,11 @@ impl Link for MysqlLink {
         sink: &mut dyn RowSink,
     ) -> Result<()> {
         if own_transaction {
-            self.command("START TRANSACTION READ ONLY").await?;
+            let start = match self.server {
+                Server::Tidb => "START TRANSACTION",
+                Server::Mysql | Server::Mariadb => "START TRANSACTION READ ONLY",
+            };
+            self.command(start).await?;
         }
         let poured = rows::pour(&mut self.connection, statement, statement, sink)
             .await
@@ -991,8 +1007,9 @@ impl Link for MysqlLink {
     }
 
     async fn set_read_only(&mut self, read_only: bool) -> Result<()> {
-        if self.server == Server::Tidb && read_only {
-            self.command(NO_IGNORED_CLAUSES).await?;
+        if self.server == Server::Tidb {
+            self.read_only = read_only;
+            return Ok(());
         }
         let access = if read_only { "ONLY" } else { "WRITE" };
         self.command(&format!("SET SESSION TRANSACTION READ {access}"))
