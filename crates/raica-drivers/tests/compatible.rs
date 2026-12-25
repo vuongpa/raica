@@ -551,11 +551,52 @@ fn tidb_a_write_inside_a_tidb_comment_is_not_a_read() {
         "/*T! delete from {t} */",
         "delete from {t} /*T![no_such_feature] where id = 1 */",
         "/*T! explain analyze */ /*M! select */ delete from {t}",
+        "show tables /*T![nope] ' */ /*T![auto_rand] ; delete from {t} */ -- '",
+        "desc /*T![nope] {t} */ /*T![auto_rand] analyze */ delete from {t}",
+        "desc /*T![a$] {t} */ analyze delete from {t}",
+        "select /*T![auto_rand] ' */ '/*T![clustered_index] ; delete from {t} */ -- '",
     ] {
         bench.asks_before_emptying_or_rewriting(write);
     }
     bench.reads_freely(&bench.prod, "select /*T! sql_no_cache */ * from {t}");
     bench.reads_freely(&bench.prod, "select 1 /*T![clustered_index] + 1 */");
+}
+
+fn a_write_exposed_by_a_comment_is_not_a_read(server: Server) {
+    let bench = Bench::new(server);
+    for write in [
+        "/*!99999 ' */ delete from {t}",
+        "select 1 --/*!00000 1*/; delete from {t}",
+    ] {
+        bench.asks_before_emptying_or_rewriting(write);
+    }
+}
+
+#[test]
+fn mysql_a_write_exposed_by_an_executable_comment_is_not_a_read() {
+    a_write_exposed_by_a_comment_is_not_a_read(Server::Mysql);
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn mariadb_a_write_exposed_by_an_executable_comment_is_not_a_read() {
+    a_write_exposed_by_a_comment_is_not_a_read(Server::Mariadb);
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn mariadb_a_read_only_session_cannot_change_a_global() {
+    let bench = Bench::new(Server::Mariadb);
+    let limit = "select @@global.max_connections";
+    let before = bench.single(limit, 0);
+    let attempt = "/*!80000 select ' */ /*!100000 set @@global.max_connections = 77 */ -- '";
+    let refused = block_on(bench.read_only().execute(None, attempt, 10)).map(drop);
+    let after = bench.single(limit, 0);
+    exec(
+        &bench.plain,
+        &format!("set global max_connections = {before}"),
+    );
+    assert_eq!((after, refused), (before, Err(Error::ReadOnly)));
 }
 
 #[test]

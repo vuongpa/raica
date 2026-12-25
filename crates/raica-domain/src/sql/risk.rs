@@ -584,6 +584,50 @@ mod tests {
     }
 
     #[test]
+    fn a_write_is_seen_whichever_tidb_features_a_server_knows() {
+        check(
+            Risk::Destructive,
+            Dialect::Mysql,
+            &[
+                "show tables /*T![nope] ' */ /*T![auto_rand] ; delete from t */ -- '",
+                "desc /*T![nope] t */ /*T![auto_rand] analyze */ delete from t",
+                "desc /*T![a$] t */ analyze delete from t",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_write_exposed_by_an_executable_comment_is_seen() {
+        check(
+            Risk::Destructive,
+            Dialect::Mysql,
+            &[
+                "/*!99999 ' */ delete from t",
+                "/*M!100000 ' */ delete from t",
+                "/*T![nope] ' */ delete from t",
+                "select /*!80000 ' */ '/*!50000 ; delete from t */ -- '",
+                "select /*T![auto_rand] ' */ '/*T![clustered_index] ; delete from t */ -- '",
+                "select 1 --/*!00000 1*/; delete from t",
+                "select 1 --/*M!100000 1*/; delete from t",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_version_comment_mariadb_ignores_is_read_as_mariadb_reads_it() {
+        check(
+            Risk::Write,
+            Dialect::Mysql,
+            &["/*!80000 select ' */ /*!100000 set @@global.max_connections = 151 */ -- '"],
+        );
+        check(
+            Risk::Destructive,
+            Dialect::Mysql,
+            &["/*!80000 select ' */ /*!100000 delete from t */ -- '"],
+        );
+    }
+
+    #[test]
     fn a_write_is_seen_under_every_quoting_rule_a_session_may_use() {
         check(
             Risk::Destructive,
