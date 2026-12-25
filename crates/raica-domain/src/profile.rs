@@ -3,7 +3,7 @@ use std::{fmt, net::IpAddr};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::sql::{Dialect, assistant_gate};
+use crate::sql::{Dialect, assistant_gate, switches_database};
 
 macro_rules! engines {
     ($($(#[$attribute:meta])* $engine:ident),+ $(,)?) => {
@@ -245,7 +245,10 @@ impl Capabilities {
     pub fn passes_text_check(&self, statement: &str) -> bool {
         match self.read_only {
             ReadOnly::ByServer { .. } => true,
-            ReadOnly::ByTextCheck => assistant_gate(statement, self.dialect).is_ok(),
+            ReadOnly::ByTextCheck => {
+                assistant_gate(statement, self.dialect).is_ok()
+                    || switches_database(statement, self.dialect)
+            }
         }
     }
 

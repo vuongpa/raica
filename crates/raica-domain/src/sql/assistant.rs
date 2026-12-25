@@ -55,6 +55,20 @@ fn has_executable_comment(statement: &str) -> bool {
         .any(|opener| statement.contains(opener))
 }
 
+pub fn switches_database(statement: &str, dialect: Dialect) -> bool {
+    if has_executable_comment(statement) {
+        return false;
+    }
+    let found = tokens(statement, dialect);
+    let [first, name, rest @ ..] = found.as_slice() else {
+        return false;
+    };
+    let named = name.kind == Kind::Word || statement[name.range.clone()].starts_with('`');
+    statement[first.range.clone()].eq_ignore_ascii_case("use")
+        && named
+        && rest.iter().all(|token| token.kind == Kind::Semicolon)
+}
+
 pub fn one_statement(statement: &str, dialect: Dialect) -> bool {
     !tokens(statement, dialect).is_empty()
         && readings(statement, dialect).iter().all(|reading| {
