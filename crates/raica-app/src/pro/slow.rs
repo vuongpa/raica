@@ -1,5 +1,5 @@
 use raica_domain::{
-    Dialect, Error, Result, Session,
+    Dialect, Engine, Error, Result, Session,
     sql::{quote_identifier, text_literal},
 };
 
@@ -40,6 +40,7 @@ pub struct Statement {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Blocked {
     NoStatistics,
+    Unsupported(Engine),
     ExtensionMissing,
     NotPreloaded,
     SchemaOff,
@@ -59,7 +60,11 @@ pub enum Report {
 pub async fn read(session: &dyn Session, measure: Measure) -> Result<Report> {
     let capabilities = session.engine().capabilities();
     if !capabilities.slow_queries {
-        return Ok(Report::Blocked(Blocked::NoStatistics));
+        let why = match capabilities.dialect {
+            Dialect::Sqlite => Blocked::NoStatistics,
+            Dialect::Postgres | Dialect::Mysql => Blocked::Unsupported(session.engine()),
+        };
+        return Ok(Report::Blocked(why));
     }
     let outcome = match capabilities.dialect {
         Dialect::Postgres => postgres(session, measure).await,

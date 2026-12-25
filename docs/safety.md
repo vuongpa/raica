@@ -136,7 +136,7 @@ Imported rows cannot be undone, and the safe run says so before Commit.
 
 ## Compatible servers
 
-MariaDB and TiDB are reached through the MySQL choice, CockroachDB through the PostgreSQL choice.
+MariaDB has its own choice and can also be reached through the MySQL choice. TiDB is reached through the MySQL choice, CockroachDB through the PostgreSQL choice.
 
 | Promise | Proof |
 |---|---|
@@ -153,6 +153,13 @@ MariaDB and TiDB are reached through the MySQL choice, CockroachDB through the P
 | A TiDB server set to ignore `READ ONLY` refuses a read-only connection instead | `tidb_read_only_is_never_accepted_and_ignored` |
 | Locking reads and export keep working on a TiDB server that ignores such clauses | `tidb_reads_still_work_where_the_server_ignores_clauses` |
 | A commit the server cannot confirm is reported as unknown | `a_commit_the_server_cannot_confirm_is_reported_as_unknown` |
+| A MariaDB server opened through the MySQL choice is recognised as MariaDB | `a_mariadb_server_opens_under_a_mysql_connection` |
+| `sql_mode=ORACLE`, under which Raica would misread statements, stays off on MariaDB | `mariadb_oracle_mode_stays_off` |
+| `CREATE OR REPLACE` of a table, database, schema, or sequence asks first and never runs in a Safe run | `mariadb_replacing_a_table_needs_confirming`, `replacing_what_already_holds_rows_is_destructive` |
+| Rows a plan reports are not counted as rows changed, on MySQL | `mysql_rows_run_through_explain_analyze_are_not_counted_from_the_plan` |
+| Undo on MariaDB works again after a try that was rolled back | `mariadb_undo_puts_rows_back_after_a_try_that_was_rolled_back` |
+| A system-versioned MariaDB table has no undo | `mariadb_a_system_versioned_table_is_not_undone` |
+| Sessions waiting for a row lock on MariaDB are named, and what cannot be seen is said | `mariadb_names_who_blocks_whom` |
 
 ## Choosing the connection type
 

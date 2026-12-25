@@ -4,9 +4,12 @@ use std::{collections::HashMap, fs, path::PathBuf, sync::Arc};
 
 use raica_domain::{
     ConnectionId, ConnectionProfile, Engine, Outcome, Session,
+    sql::Dialect,
     sql::{ParameterValue, Risk, bind, risk_of},
 };
 use support::*;
+
+const ENGINES: [Engine; 3] = [Engine::Postgres, Engine::Mysql, Engine::Sqlite];
 
 const PASSWORD: Option<&str> = Some("raica");
 
@@ -80,8 +83,8 @@ struct Server {
 impl Server {
     fn new(engine: Engine) -> Self {
         let mut file = None;
-        let profile = match engine {
-            Engine::Sqlite => {
+        let profile = match engine.dialect() {
+            Dialect::Sqlite => {
                 let path = std::env::temp_dir().join(format!("raica-{}.db", ConnectionId::new().0));
                 fs::File::create(&path).unwrap();
                 file = Some(path.clone());
@@ -148,10 +151,10 @@ impl Server {
     }
 
     fn comes_back_as_bytes(&self, value: &str) {
-        let function = match self.engine {
-            Engine::Postgres => "encode(convert_to(:v, 'UTF8'), 'hex')",
-            Engine::Mysql => "lower(hex(:v))",
-            Engine::Sqlite => "lower(hex(:v))",
+        let function = match self.engine.dialect() {
+            Dialect::Postgres => "encode(convert_to(:v, 'UTF8'), 'hex')",
+            Dialect::Mysql => "lower(hex(:v))",
+            Dialect::Sqlite => "lower(hex(:v))",
         };
         let statement = self.bound(&format!("select {function}"), value);
         let hex: String = value.bytes().map(|byte| format!("{byte:02x}")).collect();
@@ -250,9 +253,9 @@ fn a_session_that_reads_quotes_differently_changes_nothing() {
             }
             let survives_conversion =
                 !converts || value.is_ascii() || value.contains(['\\', '\0', '\u{1a}']);
-            match engine {
-                Engine::Mysql if survives_conversion => server.comes_back_as_bytes(value),
-                Engine::Postgres if !converts => server.comes_back(value),
+            match engine.dialect() {
+                Dialect::Mysql if survives_conversion => server.comes_back_as_bytes(value),
+                Dialect::Postgres if !converts => server.comes_back(value),
                 _ => {
                     let statement = server.bound("select :v as v, 7 as tail", value);
                     match block_on(server.session.execute(None, &statement, 10)) {
@@ -279,7 +282,7 @@ fn a_session_that_reads_quotes_differently_changes_nothing() {
 
 #[test]
 fn a_hostile_value_selects_only_its_own_row() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let server = Server::new(engine);
         let table = format!("it_{}", ConnectionId::new().0.simple());
         exec(

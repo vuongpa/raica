@@ -41,7 +41,7 @@ Choose a connection. The list shows calls, total time, average time, and rows fo
 | Server | Source | What it needs |
 |---|---|---|
 | PostgreSQL | `pg_stat_statements` | `shared_preload_libraries` and `CREATE EXTENSION` in the database. To see other users' statements, `pg_read_all_stats`. |
-| MySQL, MariaDB | `performance_schema` | `performance_schema = ON` and `SELECT` on `performance_schema`. |
+| MySQL | `performance_schema` | `performance_schema = ON` and `SELECT` on `performance_schema`. |
 | SQLite | none | SQLite keeps no statistics. |
 
 When something is missing, the tab says what and shows the command. Raica does not run it and has no button to reset the statistics.

@@ -5,9 +5,11 @@ use std::{fs, path::PathBuf, sync::Arc, thread, time::Duration};
 use raica_domain::{
     Capture, Cell, CommitMode, ConnectionId, ConnectionProfile, Engine, Environment, Error, NoUndo,
     Outcome, PageRequest, Refusal, Reversibility, RowChange, SafeRun, Session, Skip, Skipped,
-    TableRef, Verdict, Work,
+    TableRef, Verdict, Work, sql::Dialect,
 };
 use support::*;
+
+const ENGINES: [Engine; 3] = [Engine::Postgres, Engine::Mysql, Engine::Sqlite];
 
 const HOLD: Duration = Duration::from_secs(20);
 
@@ -22,8 +24,8 @@ struct Bench {
 }
 
 fn server(engine: Engine, database: &str) -> ConnectionProfile {
-    let (port, user) = match engine {
-        Engine::Postgres => (55433, "postgres"),
+    let (port, user) = match engine.dialect() {
+        Dialect::Postgres => (55433, "postgres"),
         _ => (53306, "root"),
     };
     ConnectionProfile {
@@ -47,11 +49,11 @@ impl Bench {
     fn new(engine: Engine) -> Self {
         let id = ConnectionId::new().0.simple().to_string();
         let schema = format!("undo_{id}");
-        let (profile, password, schema, file) = match engine {
-            Engine::Postgres | Engine::Mysql => {
+        let (profile, password, schema, file) = match engine.dialect() {
+            Dialect::Postgres | Dialect::Mysql => {
                 (server(engine, "raica"), Some("raica"), schema, None)
             }
-            Engine::Sqlite => {
+            Dialect::Sqlite => {
                 let path = std::env::temp_dir().join(format!("raica-{id}.db"));
                 fs::File::create(&path).unwrap();
                 let profile = ConnectionProfile {
@@ -63,14 +65,14 @@ impl Bench {
             }
         };
         let plain = connect(&profile, password).unwrap();
-        match engine {
-            Engine::Postgres => {
+        match engine.dialect() {
+            Dialect::Postgres => {
                 exec(&plain, &format!("create schema {schema}"));
             }
-            Engine::Mysql => {
+            Dialect::Mysql => {
                 exec(&plain, &format!("create database {schema}"));
             }
-            Engine::Sqlite => {}
+            Dialect::Sqlite => {}
         }
         let prod = connect(&as_prod(&profile), password).unwrap();
         Self {
@@ -220,10 +222,10 @@ impl Bench {
 impl Drop for Bench {
     fn drop(&mut self) {
         let _ = block_on(self.prod.rollback());
-        let drop = match self.engine {
-            Engine::Postgres => Some(format!("drop schema {} cascade", self.schema)),
-            Engine::Mysql => Some(format!("drop database {}", self.schema)),
-            Engine::Sqlite => None,
+        let drop = match self.engine.dialect() {
+            Dialect::Postgres => Some(format!("drop schema {} cascade", self.schema)),
+            Dialect::Mysql => Some(format!("drop database {}", self.schema)),
+            Dialect::Sqlite => None,
         };
         if let Some(statement) = drop {
             let cleaner = connect(&self.profile, self.password).unwrap();
@@ -509,11 +511,11 @@ fn listing(bench: &Bench) -> Vec<String> {
 
 #[test]
 fn a_row_someone_else_changed_is_listed_and_not_overwritten() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let bench = Bench::new(engine);
         people(&bench);
-        let label = |id: u32| match engine {
-            Engine::Sqlite => format!("id={id}"),
+        let label = |id: u32| match engine.dialect() {
+            Dialect::Sqlite => format!("id={id}"),
             _ => format!("id='{id}'"),
         };
         let capture = bench.commit("update {s}.people set name = 'x'");
@@ -545,7 +547,7 @@ fn a_row_someone_else_changed_is_listed_and_not_overwritten() {
 
 #[test]
 fn rows_the_statement_left_as_they_were_are_not_part_of_the_undo() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let bench = Bench::new(engine);
         people(&bench);
         bench.setup(&["update {s}.people set name = 'same' where id = 2"]);
@@ -589,7 +591,7 @@ fn a_change_of_case_counts_as_someone_elses_change() {
 
 #[test]
 fn a_thousand_rows_can_be_undone_and_one_more_cannot() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let bench = Bench::new(engine);
         bench.setup(&["create table {s}.n (a int, b int, v int, primary key (a, b))"]);
         let values: Vec<String> = (0..1001).map(|n| format!("(1, {n}, {n})")).collect();
@@ -607,12 +609,12 @@ fn a_thousand_rows_can_be_undone_and_one_more_cannot() {
 
 #[test]
 fn old_values_too_large_to_keep_are_refused() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let bench = Bench::new(engine);
-        let (kind, filler) = match engine {
-            Engine::Postgres => ("text", "repeat('x', 1048576)"),
-            Engine::Mysql => ("mediumtext", "repeat('x', 1048576)"),
-            Engine::Sqlite => ("text", "printf('%.*c', 1048576, 'x')"),
+        let (kind, filler) = match engine.dialect() {
+            Dialect::Postgres => ("text", "repeat('x', 1048576)"),
+            Dialect::Mysql => ("mediumtext", "repeat('x', 1048576)"),
+            Dialect::Sqlite => ("text", "printf('%.*c', 1048576, 'x')"),
         };
         bench.setup(&[&format!(
             "create table {{s}}.big (id int primary key, body {kind})"
@@ -807,7 +809,7 @@ fn mysql_refuses_json_that_would_come_back_as_a_string() {
 
 #[test]
 fn undo_leaves_columns_the_statement_did_not_change() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let bench = Bench::new(engine);
         people(&bench);
         let run = bench.run("update {s}.people set name = 'x' where id = 1");
@@ -890,12 +892,12 @@ fn sqlite_refuses_what_it_cannot_undo_and_says_why() {
 
 #[test]
 fn undo_is_refused_once_the_table_is_not_the_same() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let bench = Bench::new(engine);
         people(&bench);
         let capture = bench.commit("update {s}.people set name = 'x'");
-        let trigger = match engine {
-            Engine::Postgres => {
+        let trigger = match engine.dialect() {
+            Dialect::Postgres => {
                 bench.setup(&[
                     "create function {s}.noop() returns trigger language plpgsql \
                      as 'begin return new; end'",
@@ -903,18 +905,18 @@ fn undo_is_refused_once_the_table_is_not_the_same() {
                 "create trigger late before update on {s}.people for each row \
                  execute function {s}.noop()"
             }
-            Engine::Mysql => {
+            Dialect::Mysql => {
                 "create trigger {s}.late before update on {s}.people for each row \
                  set new.note = 'fired'"
             }
-            Engine::Sqlite => "create trigger late after update on people begin select 1; end",
+            Dialect::Sqlite => "create trigger late after update on people begin select 1; end",
         };
         bench.setup(&[trigger]);
         assert_eq!(bench.undo_refused(&capture), NoUndo::Trigger("late".into()));
-        let drop = match engine {
-            Engine::Postgres => "drop trigger late on {s}.people",
-            Engine::Mysql => "drop trigger {s}.late",
-            Engine::Sqlite => "drop trigger late",
+        let drop = match engine.dialect() {
+            Dialect::Postgres => "drop trigger late on {s}.people",
+            Dialect::Mysql => "drop trigger {s}.late",
+            Dialect::Sqlite => "drop trigger late",
         };
         bench.setup(&[drop, "alter table {s}.people add column extra int"]);
         assert_eq!(bench.undo_refused(&capture), NoUndo::TableChanged);
@@ -1116,7 +1118,7 @@ const PEOPLE: &str = "select id, name, note from {s}.people order by id";
 
 #[test]
 fn grid_undo_reverses_updates_deletes_and_new_rows() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let bench = Bench::new(engine);
         people(&bench);
         bench.save_round_trip("people", &[update("1", &[("name", Some("x"))])], PEOPLE);
@@ -1152,12 +1154,12 @@ fn grid_undo_reverses_updates_deletes_and_new_rows() {
 
 #[test]
 fn grid_undo_removes_exactly_the_row_the_server_numbered() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let bench = Bench::new(engine);
-        let id = match engine {
-            Engine::Postgres => "serial primary key",
-            Engine::Mysql => "int auto_increment primary key",
-            Engine::Sqlite => "integer primary key",
+        let id = match engine.dialect() {
+            Dialect::Postgres => "serial primary key",
+            Dialect::Mysql => "int auto_increment primary key",
+            Dialect::Sqlite => "integer primary key",
         };
         bench.setup(&[
             &format!("create table {{s}}.t (id {id}, name varchar(20) default 'anon')"),
@@ -1200,11 +1202,11 @@ fn mysql_grid_undo_follows_a_number_typed_as_zero() {
 
 #[test]
 fn grid_undo_leaves_rows_someone_else_touched() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let bench = Bench::new(engine);
         people(&bench);
-        let label = |id: u32| match engine {
-            Engine::Sqlite => format!("id={id}"),
+        let label = |id: u32| match engine.dialect() {
+            Dialect::Sqlite => format!("id={id}"),
             _ => format!("id='{id}'"),
         };
         let capture = bench.commit_save(
@@ -1247,12 +1249,12 @@ fn grid_undo_leaves_rows_someone_else_touched() {
 
 #[test]
 fn grid_undo_writes_back_in_the_reverse_order() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let bench = Bench::new(engine);
-        let parent = match engine {
-            Engine::Mysql => "parent int, foreign key (parent) references {s}.tree (id)",
-            Engine::Postgres => "parent int references {s}.tree (id)",
-            Engine::Sqlite => "parent int references tree (id)",
+        let parent = match engine.dialect() {
+            Dialect::Mysql => "parent int, foreign key (parent) references {s}.tree (id)",
+            Dialect::Postgres => "parent int references {s}.tree (id)",
+            Dialect::Sqlite => "parent int references tree (id)",
         };
         bench.setup(&[
             &format!(
@@ -1313,7 +1315,7 @@ fn postgres_grid_undo_reads_keys_under_session_settings() {
 
 #[test]
 fn grid_saves_that_cannot_be_undone_say_why() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let bench = Bench::new(engine);
         people(&bench);
         assert_eq!(
@@ -1334,21 +1336,21 @@ fn grid_saves_that_cannot_be_undone_say_why() {
             NoUndo::TooManyRows(1000),
             "{engine:?}"
         );
-        let trigger = match engine {
-            Engine::Postgres => {
+        let trigger = match engine.dialect() {
+            Dialect::Postgres => {
                 bench.setup(&[
                     "create function {s}.noop() returns trigger language plpgsql as 'begin return new; end'",
                     "create trigger late before insert on {s}.people for each row execute function {s}.noop()",
                 ]);
                 "late"
             }
-            Engine::Mysql => {
+            Dialect::Mysql => {
                 bench.setup(&[
                     "create trigger {s}.late before insert on {s}.people for each row set @x = 1",
                 ]);
                 "late"
             }
-            Engine::Sqlite => {
+            Dialect::Sqlite => {
                 bench.setup(&["create trigger late before insert on people begin select 1; end"]);
                 "late"
             }

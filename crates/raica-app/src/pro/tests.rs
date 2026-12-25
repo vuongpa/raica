@@ -8,6 +8,7 @@ use futures::executor::block_on;
 use raica_domain::{
     CommitMode, ConnectionId, ConnectionProfile, Engine, Environment, Error, Outcome, Refusal,
     SAFE_RUN_HOLD, Session, TableRef, Work,
+    sql::Dialect,
     sql::{left_changed, script_statements},
 };
 use raica_drivers::registry;
@@ -1012,13 +1013,13 @@ fn postgres_data_script_changes_the_rows_it_names_whatever_the_session_settings(
 }
 
 fn session_settings(session: &Db) -> String {
-    let query = match session.engine() {
-        Engine::Postgres => "SHOW client_encoding",
-        Engine::Mysql => {
+    let query = match session.engine().dialect() {
+        Dialect::Postgres => "SHOW client_encoding",
+        Dialect::Mysql => {
             "SELECT CONCAT_WS(' ', @@time_zone, @@sql_mode, @@character_set_client, \
              @@character_set_results, @@collation_connection)"
         }
-        Engine::Sqlite => unreachable!(),
+        Dialect::Sqlite => unreachable!(),
     };
     let Outcome::Rows(rows) = run(session, query) else {
         panic!("no rows");

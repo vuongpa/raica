@@ -135,6 +135,7 @@ pub(crate) async fn one_row_each(
 }
 
 pub(crate) struct Opened {
+    pub server: Engine,
     pub link: Box<dyn Link>,
     pub interrupter: Arc<dyn Interrupter>,
     pub transport: Option<Transport>,

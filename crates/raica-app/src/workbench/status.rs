@@ -45,7 +45,8 @@ pub fn status_bar(
         Layout::Databases => endpoint(&profile.for_database(&database)),
         Layout::Files => endpoint(profile),
     };
-    bar = bar.child(div().child(format!("{} · {place}", profile.engine.label())));
+    let server = state.server(&key).unwrap_or(profile.engine);
+    bar = bar.child(div().child(format!("{} · {place}", server.label())));
     if let Some(transport) = state.transport(&key) {
         let watched = matches!(
             profile.environment,

@@ -33,4 +33,4 @@ pub use risk::*;
 pub use route::*;
 pub use split::*;
 pub use template::*;
-pub use wrapped::without_set_statement;
+pub use wrapped::{returns_a_plan, without_set_statement};

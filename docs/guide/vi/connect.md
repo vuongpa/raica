@@ -9,7 +9,8 @@ Chọn **Dán URL** rồi dán vào, Raica tự điền biểu mẫu. Bạn cũn
 | Đầu URL | Database |
 |---|---|
 | `postgres://`, `postgresql://` | PostgreSQL |
-| `mysql://`, `mariadb://` | MySQL, MariaDB |
+| `mysql://` | MySQL |
+| `mariadb://` | MariaDB |
 | `sqlite:` kèm đường dẫn file | SQLite |
 
 Raica đọc user, mật khẩu, host, port, database và các tham số `sslmode`, `ssl`, `sslrootcert`, `ssl-ca`. Tham số nào không dùng tới thì nó liệt kê ra. Raica không bao giờ hạ mức TLS mà URL yêu cầu, và từ chối giá trị nó không đáp ứng được, ví dụ `sslmode=allow`.
@@ -18,7 +19,7 @@ Mật khẩu có ký tự `#`, `?` hoặc `/` thì phải mã hoá kiểu percen
 
 ## Điền biểu mẫu
 
-1. Chọn **Loại database**: PostgreSQL, MySQL hoặc SQLite. MariaDB thì chọn MySQL.
+1. Chọn **Loại database**: PostgreSQL, MySQL, MariaDB hoặc SQLite.
 2. Với database chạy trên server, điền **Host**, **Port**, **Database**, **Username** và mật khẩu. Để trống host nghĩa là `localhost`, để trống port nghĩa là port mặc định. Với SQLite, chọn **File database**.
 3. Điền **Tên kết nối**, hoặc để trống để lấy host và tên database.
 4. Chọn **Loại kết nối**. Chưa chọn thì không lưu được.
@@ -26,13 +27,25 @@ Mật khẩu có ký tự `#`, `?` hoặc `/` thì phải mã hoá kiểu percen
 
 ## MariaDB, CockroachDB và TiDB
 
-Chọn **MySQL** cho MariaDB và TiDB, chọn **PostgreSQL** cho CockroachDB. Các server này có câu lệnh ghi riêng, và Raica giữ chúng lại trên Production như mọi câu ghi khác.
+Chọn **MariaDB** cho MariaDB, **MySQL** cho TiDB, **PostgreSQL** cho CockroachDB. Các server này có câu lệnh ghi riêng, và Raica giữ chúng lại trên Production như mọi câu ghi khác.
 
 | Server | Cần biết |
 |---|---|
 | MariaDB | `SET STATEMENT … FOR` và `ANALYZE` được xét theo câu lệnh chúng chạy. Khi còn thay đổi đang chờ, `BACKUP` và `EXECUTE` bị từ chối vì chúng có thể commit các thay đổi đó |
 | CockroachDB | Safe run chưa chạy được, nên kết nối Production chưa ghi được dòng nào. Cây có thể không liệt kê được bảng. Raica luôn tắt `autocommit_before_ddl` và `force_savepoint_restart`, nên câu đổi cấu trúc hay việc release một savepoint không commit các thay đổi đang chờ. `SHOW COMMIT TIMESTAMP` và `RELEASE SAVEPOINT cockroach_restart` có commit, khi đó Raica hiện là không còn gì để rollback |
 | TiDB | Kết nối chỉ đọc bị từ chối, vì TiDB không ép được. Câu `SET` thường không đổi được thiết lập của cả server. SQL nằm trong `/*T! … */` vẫn được tính vì TiDB chạy nó. Khi còn thay đổi đang chờ, các câu như `FLASHBACK` và `EXECUTE` bị từ chối vì chúng có thể commit các thay đổi đó |
+
+## MariaDB khác gì
+
+Chọn **MariaDB** thì xem cây, chạy câu lệnh, Safe run và hoàn tác, sửa dòng, nhập CSV, xem phiên, so sánh cấu trúc và dữ liệu, mở cho công cụ AI. Kế hoạch thực thi (explain) và query chậm chưa có cho MariaDB.
+
+Kết nối đã lưu là **MySQL** mà trỏ vào server MariaDB vẫn chạy bình thường, thanh trạng thái ghi MariaDB.
+
+- Raica luôn tắt `sql_mode=ORACLE` và từ chối câu `SET` bật nó lên, vì không đọc được câu lệnh viết theo chế độ đó.
+- `CREATE OR REPLACE` bảng, database, schema hay sequence phải xác nhận, giống `DROP`.
+- Sequence được liệt kê riêng, không lẫn với bảng.
+- Bảng có system versioning thì không hoàn tác được.
+- **Phiên** cho biết ai đang chờ khoá dòng. Khi `performance_schema` tắt thì không biết ai đang chờ đổi cấu trúc bảng, và tab nói rõ điều đó.
 
 ## Chọn loại kết nối
 

@@ -67,7 +67,8 @@ impl ConnectionUrl {
         let engine = match scheme.to_ascii_lowercase().as_str() {
             "sqlite" => return Self::file(rest),
             "postgres" | "postgresql" => Engine::Postgres,
-            "mysql" | "mariadb" => Engine::Mysql,
+            "mysql" => Engine::Mysql,
+            "mariadb" => Engine::Mariadb,
             _ if rest.starts_with("//") => return Err(UrlFault::Scheme(scheme.into())),
             _ => return Err(UrlFault::Unreadable),
         };
@@ -210,7 +211,7 @@ mod tests {
     fn every_listed_scheme_is_understood() {
         assert_eq!(parse("postgresql://h/d").engine, Engine::Postgres);
         assert_eq!(parse("mysql://h/d").engine, Engine::Mysql);
-        assert_eq!(parse("MariaDB://h/d").engine, Engine::Mysql);
+        assert_eq!(parse("MariaDB://h/d").engine, Engine::Mariadb);
         assert_eq!(parse("sqlite:///tmp/a%20b.db").database, "/tmp/a b.db");
         assert_eq!(parse("sqlite:data/app.db").database, "data/app.db");
         assert_eq!(parse("sqlite:/srv/app.db").database, "/srv/app.db");

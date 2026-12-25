@@ -211,6 +211,7 @@ impl Connector for PostgresConnector {
             heard,
         });
         Ok(Opened {
+            server: Engine::Postgres,
             link,
             interrupter,
             transport: self.transport(handshake.load(Ordering::SeqCst)),

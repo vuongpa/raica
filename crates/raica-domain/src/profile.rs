@@ -23,6 +23,7 @@ engines! {
     #[default]
     Postgres,
     Mysql,
+    Mariadb,
     Sqlite,
 }
 
@@ -138,6 +139,28 @@ const MYSQL: Capabilities = Capabilities {
     slow_queries: true,
 };
 
+const MARIADB: Capabilities = Capabilities {
+    name: "MariaDB",
+    dialect: Dialect::Mysql,
+    address: Address::Server {
+        port: 3306,
+        user: "root",
+    },
+    layout: Layout::Databases,
+    read_only: ReadOnly::ByServer { ai_tools: true },
+    writes: Some(Writes {
+        rollback: Rollback::RowWritesOnly,
+        editing: true,
+        undo: true,
+        import: true,
+    }),
+    sessions: true,
+    explain: false,
+    schema_compare: true,
+    data_compare: true,
+    slow_queries: false,
+};
+
 const SQLITE: Capabilities = Capabilities {
     name: "SQLite",
     dialect: Dialect::Sqlite,
@@ -210,6 +233,7 @@ impl Engine {
         match self {
             Engine::Postgres => &POSTGRES,
             Engine::Mysql => &MYSQL,
+            Engine::Mariadb => &MARIADB,
             Engine::Sqlite => &SQLITE,
         }
     }
@@ -415,7 +439,7 @@ impl ConnectionProfile {
     pub fn already_covered_by(&self, saved: &ConnectionProfile) -> bool {
         let port = |profile: &ConnectionProfile| profile.port.or(profile.engine.default_port());
         let tunnel = |profile: &ConnectionProfile| profile.ssh.as_ref().map(|ssh| ssh.host.clone());
-        self.engine == saved.engine
+        self.engine.dialect() == saved.engine.dialect()
             && self.host.eq_ignore_ascii_case(&saved.host)
             && port(self) == port(saved)
             && self.database == saved.database

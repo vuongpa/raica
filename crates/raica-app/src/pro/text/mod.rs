@@ -110,7 +110,7 @@ pub fn command(blocked: &Blocked, engine: Engine) -> Option<&'static str> {
             Some("GRANT SELECT ON performance_schema.* TO 'user'@'host';")
         }
         (Blocked::NoAccess(_), Dialect::Postgres) => Some("GRANT pg_read_all_stats TO \"user\";"),
-        (Blocked::NoAccess(_) | Blocked::NoStatistics, _) => None,
+        (Blocked::NoAccess(_) | Blocked::NoStatistics | Blocked::Unsupported(_), _) => None,
     }
 }
 

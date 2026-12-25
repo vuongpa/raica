@@ -18,7 +18,7 @@ mod undo;
 
 use std::{path::PathBuf, sync::Arc};
 
-use raica_domain::DriverRegistry;
+use raica_domain::{DriverRegistry, Engine, sql::Dialect};
 
 pub use tunnel::{close_own_tunnels, sweep_orphaned_tunnels};
 
@@ -28,8 +28,14 @@ pub fn registry() -> DriverRegistry {
 
 pub fn registry_with_ssh(ssh: impl Into<PathBuf>) -> DriverRegistry {
     let ssh = ssh.into();
-    DriverRegistry::default()
-        .with(Arc::new(postgres::PostgresDriver { ssh: ssh.clone() }))
-        .with(Arc::new(mysql::MysqlDriver { ssh }))
-        .with(Arc::new(sqlite::SqliteDriver))
+    Engine::ALL
+        .into_iter()
+        .fold(DriverRegistry::default(), |registry, engine| {
+            let ssh = ssh.clone();
+            registry.with(match engine.dialect() {
+                Dialect::Postgres => Arc::new(postgres::PostgresDriver { ssh }),
+                Dialect::Mysql => Arc::new(mysql::MysqlDriver { ssh, engine }),
+                Dialect::Sqlite => Arc::new(sqlite::SqliteDriver),
+            })
+        })
 }

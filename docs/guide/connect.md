@@ -9,7 +9,8 @@ Choose **Paste URL** and paste the URL. Raica fills in the form. You can also pa
 | Scheme | Database |
 |---|---|
 | `postgres://`, `postgresql://` | PostgreSQL |
-| `mysql://`, `mariadb://` | MySQL, MariaDB |
+| `mysql://` | MySQL |
+| `mariadb://` | MariaDB |
 | `sqlite:` followed by a file path | SQLite |
 
 Raica reads the user, password, host, port, database, and the parameters `sslmode`, `ssl`, `sslrootcert`, and `ssl-ca`. It names the parameters it did not apply. It never lowers the TLS level a URL asks for, and it refuses a value it cannot honour, such as `sslmode=allow`.
@@ -18,7 +19,7 @@ If the password contains `#`, `?`, or `/`, write it percent-encoded, for example
 
 ## Fill in the form
 
-1. Choose the **Database type**: PostgreSQL, MySQL, or SQLite. Use MySQL for MariaDB.
+1. Choose the **Database type**: PostgreSQL, MySQL, MariaDB, or SQLite.
 2. For a server, enter **Host**, **Port**, **Database**, **Username**, and **Password**. An empty host means `localhost`, and an empty port means the default port. For SQLite, choose the database file.
 3. Enter a **Connection name**, or leave it empty to use the host and database.
 4. Choose the **Connection type**. You cannot save a connection without it.
@@ -26,13 +27,25 @@ If the password contains `#`, `?`, or `/`, write it percent-encoded, for example
 
 ## MariaDB, CockroachDB, and TiDB
 
-Choose **MySQL** for MariaDB and TiDB, and **PostgreSQL** for CockroachDB. These servers have statements of their own that write, and Raica holds them back on Production like any other write.
+Choose **MariaDB** for MariaDB, **MySQL** for TiDB, and **PostgreSQL** for CockroachDB. These servers have statements of their own that write, and Raica holds them back on Production like any other write.
 
 | Server | What to expect |
 |---|---|
 | MariaDB | `SET STATEMENT … FOR` and `ANALYZE` are judged by the statement they run. With changes waiting, `BACKUP` and `EXECUTE` are refused, because they can commit them |
 | CockroachDB | Safe run does not work yet, so a Production connection cannot write rows. The tree may not list tables. Raica keeps `autocommit_before_ddl` and `force_savepoint_restart` off, so a schema change or a released savepoint does not commit your pending changes. `SHOW COMMIT TIMESTAMP` and `RELEASE SAVEPOINT cockroach_restart` commit, and Raica then shows nothing left to roll back |
 | TiDB | A read-only connection is refused, because TiDB cannot enforce it. A plain `SET` cannot change a setting of the whole server. SQL inside `/*T! … */` counts, because TiDB runs it. With changes waiting, statements such as `FLASHBACK` and `EXECUTE` are refused, because they can commit them |
+
+## What MariaDB does differently
+
+Choose **MariaDB** to browse, run, use Safe run and undo, edit rows, import CSV, watch sessions, compare schemas and data, and open the connection to AI tools. Explain plans and slow queries are not available for MariaDB yet.
+
+A connection saved as **MySQL** that reaches a MariaDB server keeps working, and the status bar says MariaDB.
+
+- Raica keeps `sql_mode=ORACLE` off and refuses a `SET` that turns it on, because it cannot read statements written in that mode.
+- `CREATE OR REPLACE` of a table, database, schema, or sequence asks first, like `DROP`.
+- Sequences are listed apart from tables.
+- A system-versioned table has no undo.
+- **Sessions** names who waits for a row lock. Who waits for a change of a table is not shown while `performance_schema` is off, and the tab says so.
 
 ## Choose the connection type
 

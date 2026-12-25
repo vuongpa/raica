@@ -11,8 +11,8 @@ use gpui::{
 };
 use raica_domain::{
     Capture, ConnectionId, Engine, Error, Outcome, Refusal, Result, Reversibility, RowEffect,
-    RunReport, SafeRun, ServerMessages, Skipped, UNDO_DAYS, UndoId, UndoRecord, UndoStore, Verdict,
-    sql::hazards,
+    RunReport, SafeRun, ServerMessages, Skipped, UNDO_DAYS, Uncounted, UndoId, UndoRecord,
+    UndoStore, Verdict, sql::hazards,
 };
 use raica_ui::{
     Button, Dialog, Toast, WindowExt as _,
@@ -82,7 +82,7 @@ fn counts(report: &RunReport, strings: &dyn Strings) -> Vec<String> {
             .iter()
             .map(|impact| strings.rows_changed(&impact.table, impact.effect, impact.rows))
             .collect()
-    } else if affected(report) == 0 {
+    } else if affected(report) == 0 && !report.uncounted.contains(&Uncounted::PlanRun) {
         vec![strings.no_rows_changed().to_string()]
     } else {
         vec![strings.counts_not_reported().to_string()]

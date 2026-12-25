@@ -1485,6 +1485,11 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
             Uncounted::Trigger { name, table } => {
                 format!("Not counted: trigger {name} on {table} may write more rows")
             }
+            Uncounted::PlanRun => {
+                "Rows changed by a statement run through EXPLAIN ANALYZE, ANALYZE or TRACE \
+                 are not counted"
+                    .into()
+            }
             Uncounted::StatisticsOff => {
                 "track_counts is off on the server, rows per table cannot be counted".into()
             }

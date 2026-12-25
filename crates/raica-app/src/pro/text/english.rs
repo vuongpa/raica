@@ -334,6 +334,9 @@ impl ProStrings for English {
     fn blocked(&self, blocked: &Blocked) -> String {
         match blocked {
             Blocked::NoStatistics => "SQLite keeps no query statistics.".into(),
+            Blocked::Unsupported(engine) => {
+                format!("Slow queries are not available for {} yet.", engine.label())
+            }
             Blocked::ExtensionMissing => {
                 "The pg_stat_statements extension is not enabled in this database. An \
                  administrator can enable it with the command below. The server also needs \

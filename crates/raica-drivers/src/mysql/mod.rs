@@ -17,7 +17,7 @@ use raica_domain::{
     SchemaObject, ServerMessage, ServerMessages, ServerSession, ServerSessions, Session,
     SessionAction, Severity, SslMode, TableRef, TableStructure, TableSummary, Transport,
     UndoColumn, UndoTable,
-    sql::{Risk, WriteTarget, quote_identifier, risk_of, statements, text_literal},
+    sql::{Risk, WriteTarget, first_word, quote_identifier, risk_of, statements, text_literal},
 };
 
 use crate::{
@@ -44,6 +44,7 @@ const NAME_THAT_TRIPS_THE_SKIP: &str = "NotValidForName";
 const CHANGES_NOT_UNDONE: u16 = 1196;
 const UNKNOWN_THREAD: u16 = 1094;
 const NO_SUCH_SAVEPOINT: u16 = 1305;
+const ORACLE_MODE_OFF: &str = "SET SESSION sql_mode = REPLACE(@@SESSION.sql_mode, 'ORACLE', '')";
 const MARK_TRANSACTION: &str = "SAVEPOINT raica_open";
 const CHECK_TRANSACTION: &str = "RELEASE SAVEPOINT raica_open";
 const SAFE_RUN_LIMITS: &str = "SET SESSION innodb_lock_wait_timeout = 5, \
@@ -75,15 +76,49 @@ const BLOCKED: &str = "SELECT DISTINCT waiting.trx_mysql_thread_id, \
     JOIN information_schema.innodb_trx blocking \
     ON blocking.trx_id = w.BLOCKING_ENGINE_TRANSACTION_ID \
     WHERE blocking.trx_mysql_thread_id = ?";
+const MARIADB_BLOCKED: &str = "SELECT DISTINCT waiting.trx_mysql_thread_id, \
+    LEFT(COALESCE(waiting.trx_query, ''), 300) \
+    FROM information_schema.INNODB_LOCK_WAITS w \
+    JOIN information_schema.INNODB_TRX waiting ON waiting.trx_id = w.requesting_trx_id \
+    JOIN information_schema.INNODB_TRX blocking ON blocking.trx_id = w.blocking_trx_id \
+    WHERE blocking.trx_mysql_thread_id = ?";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Server {
+    Mysql,
+    Mariadb,
+    Tidb,
+}
+
+impl Server {
+    fn of(version: &str) -> Self {
+        if version.contains("TiDB") {
+            Server::Tidb
+        } else if version.contains("MariaDB") {
+            Server::Mariadb
+        } else {
+            Server::Mysql
+        }
+    }
+
+    fn named(self, chosen: Engine) -> Engine {
+        match self {
+            Server::Mysql => Engine::Mysql,
+            Server::Mariadb => Engine::Mariadb,
+            Server::Tidb => chosen,
+        }
+    }
+}
 
 pub(crate) struct MysqlDriver {
     pub(crate) ssh: PathBuf,
+    pub(crate) engine: Engine,
 }
 
 #[async_trait]
 impl Driver for MysqlDriver {
     fn engine(&self) -> Engine {
-        Engine::Mysql
+        self.engine
     }
 
     async fn connect(
@@ -92,7 +127,7 @@ impl Driver for MysqlDriver {
         password: Option<&str>,
     ) -> Result<Arc<dyn Session>> {
         let forward = Forward::of(&self.ssh, profile)?;
-        ManagedSession::connect(connector(profile, password), forward, profile).await
+        ManagedSession::connect(connector(self.engine, profile, password), forward, profile).await
     }
 
     async fn read_only_query(
@@ -108,7 +143,13 @@ impl Driver for MysqlDriver {
             Feature::AiTools,
         )?;
         let forward = Forward::of(&self.ssh, profile)?;
-        read_only::query(connector(profile, password), forward, statement, limits).await
+        read_only::query(
+            connector(self.engine, profile, password),
+            forward,
+            statement,
+            limits,
+        )
+        .await
     }
 
     async fn test_tunnel(&self, profile: &ConnectionProfile) -> Result<()> {
@@ -116,8 +157,13 @@ impl Driver for MysqlDriver {
     }
 }
 
-fn connector(profile: &ConnectionProfile, password: Option<&str>) -> MysqlConnector {
+fn connector(
+    engine: Engine,
+    profile: &ConnectionProfile,
+    password: Option<&str>,
+) -> MysqlConnector {
     MysqlConnector {
+        engine,
         options: options(profile, password),
         host: profile.host.trim().to_string(),
         ssl: profile.ssl,
@@ -139,6 +185,7 @@ fn options(profile: &ConnectionProfile, password: Option<&str>) -> OptsBuilder {
 }
 
 struct MysqlConnector {
+    engine: Engine,
     options: OptsBuilder,
     host: String,
     ssl: SslMode,
@@ -207,27 +254,29 @@ impl MysqlConnector {
         }
     }
 
-    async fn configure(&self, connection: &mut Conn) -> std::result::Result<bool, MysqlError> {
+    async fn configure(&self, connection: &mut Conn) -> std::result::Result<Server, MysqlError> {
         connection.query_drop("SET NAMES utf8mb4").await?;
         connection
             .query_drop("SET SESSION sql_mode = REPLACE(@@sql_mode, 'NO_BACKSLASH_ESCAPES', '')")
             .await?;
         let version: Option<String> = connection.query_first("SELECT VERSION()").await?;
-        let tidb = version.is_some_and(|version| version.contains("TiDB"));
-        if tidb {
-            match connection.query_drop(SERVER_SETTINGS_NEED_GLOBAL).await {
+        let server = Server::of(&version.unwrap_or_default());
+        match server {
+            Server::Mysql => {}
+            Server::Mariadb => connection.query_drop(ORACLE_MODE_OFF).await?,
+            Server::Tidb => match connection.query_drop(SERVER_SETTINGS_NEED_GLOBAL).await {
                 Err(MysqlError::Server(server)) if server.code == UNKNOWN_VARIABLE => {}
                 applied => applied?,
-            }
+            },
         }
-        Ok(tidb)
+        Ok(server)
     }
 }
 
 #[async_trait]
 impl Connector for MysqlConnector {
     fn engine(&self) -> Engine {
-        Engine::Mysql
+        self.engine
     }
 
     async fn open(&self, forwarded: Option<u16>) -> Result<Opened> {
@@ -248,7 +297,7 @@ impl Connector for MysqlConnector {
             None => self.options.clone(),
         };
         let (mut connection, options) = self.dial(options, tls).await.map_err(failed)?;
-        let tidb = self.configure(&mut connection).await.map_err(failed)?;
+        let server = self.configure(&mut connection).await.map_err(failed)?;
         let transport = Some(self.transport(&options));
         let interrupter = Arc::new(MysqlInterrupter {
             options,
@@ -256,7 +305,7 @@ impl Connector for MysqlConnector {
         });
         let link = Box::new(MysqlLink {
             connection,
-            tidb,
+            server,
             read_only: false,
             broken: false,
             limits_before: None,
@@ -265,6 +314,7 @@ impl Connector for MysqlConnector {
             heard: ServerMessages::default(),
         });
         Ok(Opened {
+            server: server.named(self.engine),
             link,
             interrupter,
             transport,
@@ -311,7 +361,7 @@ type Settings = (String, String, String, Option<String>, String);
 
 struct MysqlLink {
     connection: Conn,
-    tidb: bool,
+    server: Server,
     read_only: bool,
     broken: bool,
     limits_before: Option<(u64, u64, u64)>,
@@ -450,6 +500,22 @@ fn repeats(shown: &str) -> String {
     format!("SELECT COALESCE({}, FALSE)", others.join(" OR "))
 }
 
+fn turns_on_oracle_mode(script: &str) -> bool {
+    statements(script, Dialect::Mysql).into_iter().any(|range| {
+        let single = script[range].to_ascii_lowercase();
+        first_word(&single, Dialect::Mysql).as_deref() == Some("SET")
+            && single.contains("sql_mode")
+            && single.contains("oracle")
+    })
+}
+
+fn may_change_modes(script: &str) -> bool {
+    let script = script.to_ascii_lowercase();
+    ["sql_mode", "execute", "call"]
+        .iter()
+        .any(|word| script.contains(word))
+}
+
 fn selects(statement: &str) -> bool {
     let ranges = statements(statement, Dialect::Mysql);
     let [range] = ranges.as_slice() else {
@@ -513,7 +579,7 @@ impl Link for MysqlLink {
     }
 
     async fn server_sessions(&mut self) -> Result<ServerSessions> {
-        activity::list(&mut self.connection)
+        activity::list(&mut self.connection, self.server)
             .await
             .map_err(|error| self.failure(error))
     }
@@ -531,11 +597,19 @@ impl Link for MysqlLink {
 
     async fn query(&mut self, statement: &str, max_rows: usize) -> Result<Outcome> {
         self.take_messages();
-        if selects(statement) {
+        let guarded = self.server == Server::Mariadb;
+        if guarded && turns_on_oracle_mode(statement) {
+            return Err(Error::Refused(Refusal::OracleMode));
+        }
+        let outcome = if selects(statement) {
             self.bounded(statement, max_rows).await
         } else {
             self.read(statement, max_rows).await
+        };
+        if guarded && may_change_modes(statement) && self.command(ORACLE_MODE_OFF).await.is_err() {
+            self.broken = true;
         }
+        outcome
     }
 
     async fn run(&mut self, statement: &str) -> Result<u64> {
@@ -610,7 +684,10 @@ impl Link for MysqlLink {
         for table in tables {
             let found: Option<String> = self
                 .connection
-                .exec_first(NON_TRANSACTIONAL, (&table.schema, &table.schema, &table.name))
+                .exec_first(
+                    NON_TRANSACTIONAL,
+                    (&table.schema, &table.schema, &table.name),
+                )
                 .await
                 .map_err(|error| self.failure(error))?;
             if found.is_some() {
@@ -880,9 +957,13 @@ impl Link for MysqlLink {
     }
 
     async fn blocked_by(&mut self, backend: u64) -> Result<Vec<String>> {
+        let blocked = match self.server {
+            Server::Mariadb => MARIADB_BLOCKED,
+            Server::Mysql | Server::Tidb => BLOCKED,
+        };
         let waiting: Vec<(u64, String)> = self
             .connection
-            .exec(BLOCKED, (backend,))
+            .exec(blocked, (backend,))
             .await
             .map_err(|error| self.failure(error))?;
         Ok(waiting.into_iter().map(|(_, query)| query).collect())
@@ -910,7 +991,7 @@ impl Link for MysqlLink {
     }
 
     async fn set_read_only(&mut self, read_only: bool) -> Result<()> {
-        if self.tidb && read_only {
+        if self.server == Server::Tidb && read_only {
             self.command(NO_IGNORED_CLAUSES).await?;
         }
         let access = if read_only { "ONLY" } else { "WRITE" };

@@ -152,6 +152,7 @@ impl<'a> Analysis<'a> {
             "PRAGMA" => self.pragma(),
             "DELETE" | "UPDATE" => self.rows_change(head),
             "DROP" | "TRUNCATE" => Risk::Destructive,
+            "CREATE" if self.replaces_data(head) => Risk::Destructive,
             "ALTER" if self.alter_destroys() => Risk::Destructive,
             _ => Risk::Write,
         }
@@ -182,6 +183,20 @@ impl<'a> Analysis<'a> {
             }
             Dialect::Sqlite => false,
         }
+    }
+
+    fn replaces_data(&self, head: usize) -> bool {
+        let is = |offset: usize, word: &str| {
+            self.terms
+                .get(head + offset)
+                .is_some_and(|term| term.is(word))
+        };
+        self.dialect == Dialect::Mysql
+            && is(1, "OR")
+            && is(2, "REPLACE")
+            && ["TABLE", "DATABASE", "SCHEMA", "SEQUENCE"]
+                .iter()
+                .any(|kind| is(3, kind))
     }
 
     fn settles_prepared(&self, head: usize) -> bool {
@@ -475,6 +490,29 @@ mod tests {
         check(Risk::Destructive, Dialect::Postgres, &[statement]);
         check(Risk::Read, Dialect::Mysql, &[statement]);
         check(Risk::Read, Dialect::Sqlite, &[statement]);
+    }
+
+    #[test]
+    fn replacing_what_already_holds_rows_is_destructive() {
+        check(
+            Risk::Destructive,
+            Dialect::Mysql,
+            &[
+                "create or replace table t (id int)",
+                "CREATE OR REPLACE DATABASE shop",
+                "create or replace schema shop",
+                "create or replace sequence numbers",
+                "select 1; create or replace table t like u",
+            ],
+        );
+        check(
+            Risk::Write,
+            Dialect::Mysql,
+            &[
+                "create or replace view v as select 1",
+                "create table t (id int)",
+            ],
+        );
     }
 
     #[test]

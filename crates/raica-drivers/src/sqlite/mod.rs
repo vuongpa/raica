@@ -121,6 +121,7 @@ impl Connector for SqliteConnector {
             read_only: false,
         });
         Ok(Opened {
+            server: Engine::Sqlite,
             link,
             interrupter,
             transport: None,

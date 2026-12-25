@@ -41,6 +41,7 @@ pub(crate) struct Core {
     schema: StateMutex<Option<String>>,
     current: StateMutex<Option<String>>,
     loaded: StateMutex<HashMap<TableRef, Option<String>>>,
+    server: StateMutex<Option<Engine>>,
     transport: StateMutex<Option<Transport>>,
     link: Mutex<Slot>,
     pub(crate) cancellation: Cancellation,
@@ -71,6 +72,7 @@ impl Core {
             schema: StateMutex::new(None),
             current: StateMutex::new(None),
             loaded: StateMutex::default(),
+            server: StateMutex::new(None),
             transport: StateMutex::new(None),
             link: Mutex::new(None),
             cancellation: Cancellation::default(),
@@ -174,11 +176,19 @@ impl Core {
             opened.link.set_read_only(true).await?;
         }
         self.cancellation.arm(opened.interrupter);
+        *self.server.lock().unwrap_or_else(PoisonError::into_inner) = Some(opened.server);
         *self
             .transport
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = opened.transport;
         Ok(opened.link)
+    }
+
+    pub fn server(&self) -> Engine {
+        self.server
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .unwrap_or(self.engine)
     }
 
     pub fn transport(&self) -> Option<Transport> {

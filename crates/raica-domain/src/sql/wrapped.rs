@@ -177,6 +177,13 @@ fn shell_of(statement: &str, tokens: &[Token], dialect: Dialect) -> Option<(Shel
     }
 }
 
+pub fn returns_a_plan(statement: &str, dialect: Dialect) -> bool {
+    unwrap(statement, dialect)
+        .shells
+        .iter()
+        .any(|(shell, _)| matches!(shell, Shell::Explain | Shell::Analyze | Shell::Trace))
+}
+
 pub fn without_set_statement(statement: &str, dialect: Dialect) -> &str {
     let wrapped = unwrap(statement, dialect);
     let skipped = wrapped

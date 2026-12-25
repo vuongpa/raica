@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, fs, path::PathBuf, sync::Arc, time::Duration};
 
 use raica_domain::{
     Cell, ConnectionId, ConnectionProfile, Engine, Environment, Error, PageRequest, Refusal,
-    ResultSet, RowChange, Session, TableRef, Work, to_sql_insert,
+    ResultSet, RowChange, Session, TableRef, Work, sql::Dialect, to_sql_insert,
 };
 use support::*;
 
@@ -17,8 +17,8 @@ struct Scratch {
 }
 
 fn profile(engine: Engine, database: &str) -> ConnectionProfile {
-    let (port, user) = match engine {
-        Engine::Postgres => (55433, "postgres"),
+    let (port, user) = match engine.dialect() {
+        Dialect::Postgres => (55433, "postgres"),
         _ => (53306, "root"),
     };
     ConnectionProfile {
@@ -38,8 +38,8 @@ impl Scratch {
 
     fn configured(engine: Engine, defaults: &[&str]) -> Self {
         let name = format!("rows_{}", ConnectionId::new().0.simple());
-        let (server, file) = match engine {
-            Engine::Sqlite => {
+        let (server, file) = match engine.dialect() {
+            Dialect::Sqlite => {
                 let path = std::env::temp_dir().join(format!("raica-{name}.db"));
                 fs::File::create(&path).unwrap();
                 let server = ConnectionProfile {
@@ -52,8 +52,8 @@ impl Scratch {
             _ => (profile(engine, "raica"), None),
         };
         let admin = connect(&server, Some("raica")).unwrap();
-        let profile = match engine {
-            Engine::Sqlite => server,
+        let profile = match engine.dialect() {
+            Dialect::Sqlite => server,
             _ => {
                 exec(&admin, &format!("create database {name}"));
                 for default in defaults {
@@ -76,10 +76,10 @@ impl Scratch {
     }
 
     fn table(&self, name: &str) -> TableRef {
-        let schema = match self.engine {
-            Engine::Postgres => "public",
-            Engine::Mysql => &self.name,
-            Engine::Sqlite => "main",
+        let schema = match self.engine.dialect() {
+            Dialect::Postgres => "public",
+            Dialect::Mysql => &self.name,
+            Dialect::Sqlite => "main",
         };
         table(schema, name)
     }
@@ -92,8 +92,8 @@ impl Drop for Scratch {
                 let _ = fs::remove_file(path);
             }
             None => {
-                let force = match self.engine {
-                    Engine::Postgres => " with (force)",
+                let force = match self.engine.dialect() {
+                    Dialect::Postgres => " with (force)",
                     _ => "",
                 };
                 let drop = format!("drop database {}{force}", self.name);

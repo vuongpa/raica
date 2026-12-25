@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use mysql_async::{Conn, Error, prelude::Queryable};
 use raica_domain::{
     Dialect, Impact, RowEffect, TableRef, Uncounted,
-    sql::{without_set_statement, write_targets},
+    sql::{returns_a_plan, without_set_statement, write_targets},
 };
 
 use crate::link::{Counted, Ran};
@@ -189,6 +189,7 @@ pub(super) async fn count(connection: &mut Conn, ran: &[Ran]) -> Result<Counted,
     let schema = Schema::read(connection).await?;
     let mut rows: BTreeMap<(String, RowEffect), u64> = BTreeMap::new();
     let mut written = Vec::new();
+    let mut planned = false;
     for ran in ran {
         let (effect, events) = effect(&words(without_set_statement(
             &ran.statement,
@@ -206,7 +207,9 @@ pub(super) async fn count(connection: &mut Conn, ran: &[Ran]) -> Result<Counted,
             .map(|target| schema.label(target))
             .collect::<Vec<_>>()
             .join(", ");
-        if !label.is_empty() || ran.affected > 0 {
+        if returns_a_plan(&ran.statement, Dialect::Mysql) {
+            planned = true;
+        } else if !label.is_empty() || ran.affected > 0 {
             *rows.entry((label, effect)).or_default() += ran.affected;
         }
     }
@@ -219,6 +222,10 @@ pub(super) async fn count(connection: &mut Conn, ran: &[Ran]) -> Result<Counted,
                 rows,
             })
             .collect(),
-        uncounted: schema.reached(written).into_iter().collect(),
+        uncounted: schema
+            .reached(written)
+            .into_iter()
+            .chain(planned.then_some(Uncounted::PlanRun))
+            .collect(),
     })
 }

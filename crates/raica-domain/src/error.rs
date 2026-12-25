@@ -122,6 +122,8 @@ pub enum Refusal {
     ImplicitCommit(u32),
     #[error("{0} stays off: with it on, changes that are waiting can be committed on their own")]
     SettingKeptOff(String),
+    #[error("sql_mode=ORACLE stays off: Raica cannot read statements in that mode")]
+    OracleMode,
     #[error("Column {0} holds binary data and cannot be written as SQL")]
     BinaryExport(String),
     #[error("A script named {0} already exists")]

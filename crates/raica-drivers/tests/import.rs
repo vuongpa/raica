@@ -5,9 +5,11 @@ use std::{fs, path::PathBuf, sync::Arc, sync::mpsc, thread, time::Duration};
 use raica_domain::{
     CommitMode, ConnectionId, ConnectionProfile, CsvFault, CsvFormat, CsvImport, Engine,
     Environment, Error, ImportColumn, NoUndo, Refusal, Reversibility, RowEffect, RowsDone, Session,
-    SslMode, TableRef, Verdict, Work,
+    SslMode, TableRef, Verdict, Work, sql::Dialect,
 };
 use support::*;
+
+const ENGINES: [Engine; 3] = [Engine::Postgres, Engine::Mysql, Engine::Sqlite];
 
 const HOLD: Duration = Duration::from_secs(20);
 
@@ -22,8 +24,8 @@ struct Bench {
 }
 
 fn server(engine: Engine, database: &str) -> ConnectionProfile {
-    let (port, user) = match engine {
-        Engine::Postgres => (55433, "postgres"),
+    let (port, user) = match engine.dialect() {
+        Dialect::Postgres => (55433, "postgres"),
         _ => (53306, "root"),
     };
     ConnectionProfile {
@@ -40,13 +42,13 @@ impl Bench {
     fn new(engine: Engine) -> Self {
         let id = ConnectionId::new().0.simple().to_string();
         let mut files = Vec::new();
-        let (profile, password, schema) = match engine {
-            Engine::Postgres | Engine::Mysql => (
+        let (profile, password, schema) = match engine.dialect() {
+            Dialect::Postgres | Dialect::Mysql => (
                 server(engine, "raica"),
                 Some("raica"),
                 format!("import_{id}"),
             ),
-            Engine::Sqlite => {
+            Dialect::Sqlite => {
                 let path = std::env::temp_dir().join(format!("raica-{id}.db"));
                 fs::File::create(&path).unwrap();
                 let profile = ConnectionProfile {
@@ -59,14 +61,14 @@ impl Bench {
             }
         };
         let plain = connect(&profile, password).unwrap();
-        match engine {
-            Engine::Postgres => {
+        match engine.dialect() {
+            Dialect::Postgres => {
                 exec(&plain, &format!("create schema {schema}"));
             }
-            Engine::Mysql => {
+            Dialect::Mysql => {
                 exec(&plain, &format!("create database {schema}"));
             }
-            Engine::Sqlite => {}
+            Dialect::Sqlite => {}
         }
         let prod = connect(
             &ConnectionProfile {
@@ -193,10 +195,10 @@ impl Bench {
 impl Drop for Bench {
     fn drop(&mut self) {
         let _ = block_on(self.prod.rollback());
-        let drop = match self.engine {
-            Engine::Postgres => Some(format!("drop schema {} cascade", self.schema)),
-            Engine::Mysql => Some(format!("drop database {}", self.schema)),
-            Engine::Sqlite => None,
+        let drop = match self.engine.dialect() {
+            Dialect::Postgres => Some(format!("drop schema {} cascade", self.schema)),
+            Dialect::Mysql => Some(format!("drop database {}", self.schema)),
+            Dialect::Sqlite => None,
         };
         if let Some(statement) = drop {
             let cleaner = connect(&self.profile, self.password).unwrap();
@@ -232,7 +234,7 @@ const TRICKY: &str = "id,skipped,name,note\n\
 
 #[test]
 fn a_file_arrives_exactly_on_every_engine() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let mut bench = Bench::new(engine);
         let import = bench.import("people", &["id", "", "name", "note"], TRICKY);
         assert_eq!(bench.safe_import(&import, false).unwrap(), 3, "{engine:?}");
@@ -254,7 +256,7 @@ fn a_file_arrives_exactly_on_every_engine() {
 
 #[test]
 fn one_bad_row_leaves_nothing_and_names_its_line() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let mut bench = Bench::new(engine);
         let content = format!(
             "id,name,note\n2,\"a\nb\",\n{}1,taken,\n{}",
@@ -293,7 +295,7 @@ fn one_bad_row_leaves_nothing_and_names_its_line() {
 
 #[test]
 fn an_import_runs_on_its_own_or_joins_an_open_transaction() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let mut bench = Bench::new(engine);
         let first = bench.import("people", &["id", "name"], "id,name\n2,bob\n");
         assert_eq!(block_on(bench.plain.import(&first)).unwrap(), 1);
@@ -311,7 +313,7 @@ fn an_import_runs_on_its_own_or_joins_an_open_transaction() {
 
 #[test]
 fn production_and_read_only_connections_hold_an_import_back() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let mut bench = Bench::new(engine);
         let import = bench.import("people", &["id", "name"], "id,name\n2,bob\n");
         assert_eq!(
@@ -590,14 +592,14 @@ fn mysql_gets_its_sql_mode_back_when_the_first_try_fails() {
 
 #[test]
 fn stopping_an_import_keeps_the_edits_already_waiting_for_commit() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let mut bench = Bench::new(engine);
-        match engine {
-            Engine::Postgres => slow_people(&bench),
-            Engine::Mysql => bench.setup(&[
+        match engine.dialect() {
+            Dialect::Postgres => slow_people(&bench),
+            Dialect::Mysql => bench.setup(&[
                 "create trigger {s}.slow before insert on {s}.people for each row do sleep(0.002)",
             ]),
-            Engine::Sqlite => {
+            Dialect::Sqlite => {
                 bench.setup(&["create trigger {s}.slow before insert on people begin \
                  select count(*) from (with recursive n(i) as \
                  (select 1 union all select i + 1 from n where i < 1000) select i from n); end"])
@@ -636,17 +638,17 @@ fn stopping_an_import_keeps_the_edits_already_waiting_for_commit() {
 
 #[test]
 fn stop_is_obeyed_while_the_last_rows_are_going_in() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let mut bench = Bench::new(engine);
-        bench.setup(&[match engine {
-            Engine::Postgres => {
+        bench.setup(&[match engine.dialect() {
+            Dialect::Postgres => {
                 "create function {s}.slow() returns trigger language plpgsql as \
                  'begin perform pg_sleep(0.01); return new; end'"
             }
-            Engine::Mysql => {
+            Dialect::Mysql => {
                 "create trigger {s}.slow before insert on {s}.people for each row do sleep(0.01)"
             }
-            Engine::Sqlite => {
+            Dialect::Sqlite => {
                 "create trigger {s}.slow before insert on people begin \
                  select count(*) from (with recursive n(i) as \
                  (select 1 union all select i + 1 from n where i < 50000) select i from n); end"

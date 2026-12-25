@@ -4,6 +4,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     ConnectionProfile, ConnectionUrl, Engine, Environment, SshFault, SshTunnel, SslMode, UrlFault,
+    sql::Dialect,
 };
 
 const FALLBACK_HOST: &str = "localhost";
@@ -170,9 +171,12 @@ fn tunnel(handler: &Value, host: &str, notes: &mut Vec<ImportNote>) -> Result<Ss
 fn engine_of(source: &Value) -> Result<Engine, SkipReason> {
     let provider = text(source, "provider");
     let driver = text(source, "driver");
+    let kind = driver.to_ascii_lowercase();
     match provider.as_str() {
         "postgresql" => Ok(Engine::Postgres),
-        "mysql" | "mariadb" => Ok(Engine::Mysql),
+        "mariadb" => Ok(Engine::Mariadb),
+        "mysql" if kind.contains("mariadb") => Ok(Engine::Mariadb),
+        "mysql" => Ok(Engine::Mysql),
         "sqlite" => Ok(Engine::Sqlite),
         "generic" if driver.contains("sqlite") => Ok(Engine::Sqlite),
         _ if driver.is_empty() => Err(SkipReason::Database(provider)),
@@ -249,11 +253,11 @@ fn dbeaver_connection(root: &Value, source: &Value) -> Result<ImportCandidate, S
         if profile.host.is_empty() {
             profile.host = FALLBACK_HOST.into();
         }
-        let ssl = match engine {
-            Engine::Postgres => handlers
+        let ssl = match engine.dialect() {
+            Dialect::Postgres => handlers
                 .get("postgre_ssl")
                 .map(|handler| (handler, postgres_ssl(&handler["properties"], &profile.host))),
-            _ => handlers
+            Dialect::Mysql | Dialect::Sqlite => handlers
                 .get("mysql_ssl")
                 .map(|handler| (handler, mysql_ssl(&handler["properties"], &profile.host))),
         };

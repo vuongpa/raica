@@ -332,6 +332,9 @@ impl ProStrings for Vietnamese {
     fn blocked(&self, blocked: &Blocked) -> String {
         match blocked {
             Blocked::NoStatistics => "SQLite không lưu thống kê query.".into(),
+            Blocked::Unsupported(engine) => {
+                format!("Chưa xem được query chậm trên {}.", engine.label())
+            }
             Blocked::ExtensionMissing => {
                 "Database này chưa bật extension pg_stat_statements. Quản trị viên bật bằng lệnh \
                  bên dưới. Server cũng cần có pg_stat_statements trong shared_preload_libraries, \

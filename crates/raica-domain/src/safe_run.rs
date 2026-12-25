@@ -54,6 +54,7 @@ pub enum Uncounted {
         table: String,
     },
     StatisticsOff,
+    PlanRun,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

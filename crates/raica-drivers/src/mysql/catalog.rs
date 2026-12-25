@@ -12,12 +12,15 @@ ORDER BY NOT (schema_name <=> DATABASE()), schema_name";
 
 const TABLES: &str = "
 SELECT table_name, table_type, table_rows FROM information_schema.tables
-WHERE table_schema = ? ORDER BY table_name";
+WHERE table_schema = ? AND table_type <> 'SEQUENCE' ORDER BY table_name";
 
 const OBJECTS: &str = "
 SELECT routine_type, routine_name, NULL FROM information_schema.routines WHERE routine_schema = ?
 UNION ALL
 SELECT 'TRIGGER', trigger_name, event_object_table FROM information_schema.triggers WHERE trigger_schema = ?
+UNION ALL
+SELECT 'SEQUENCE', table_name, NULL FROM information_schema.tables
+WHERE table_schema = ? AND table_type = 'SEQUENCE'
 ORDER BY 2";
 
 const COLUMNS: &str = "
@@ -126,11 +129,12 @@ pub(super) async fn objects(
     connection
         .exec_map(
             OBJECTS,
-            (schema, schema),
+            (schema, schema, schema),
             |(kind, name, detail): (String, String, Option<String>)| SchemaObject {
                 kind: match kind.as_str() {
                     "PROCEDURE" => ObjectKind::Procedure,
                     "TRIGGER" => ObjectKind::Trigger,
+                    "SEQUENCE" => ObjectKind::Sequence,
                     _ => ObjectKind::Function,
                 },
                 schema: schema.to_string(),
@@ -146,11 +150,12 @@ pub(super) async fn definition(
     connection: &mut Conn,
     object: &SchemaObject,
 ) -> Result<Option<String>, Error> {
-    let keyword = match object.kind {
-        ObjectKind::Function => "FUNCTION",
-        ObjectKind::Procedure => "PROCEDURE",
-        ObjectKind::Trigger => "TRIGGER",
-        ObjectKind::Sequence | ObjectKind::Type => return Ok(None),
+    let (keyword, column) = match object.kind {
+        ObjectKind::Function => ("FUNCTION", 2),
+        ObjectKind::Procedure => ("PROCEDURE", 2),
+        ObjectKind::Trigger => ("TRIGGER", 2),
+        ObjectKind::Sequence => ("SEQUENCE", 1),
+        ObjectKind::Type => return Ok(None),
     };
     let target = TableRef {
         schema: object.schema.clone(),
@@ -162,7 +167,7 @@ pub(super) async fn definition(
             qualified_name(Dialect::Mysql, &target)
         ))
         .await?;
-    Ok(create.and_then(|row| row.get::<Option<String>, _>(2).flatten()))
+    Ok(create.and_then(|row| row.get::<Option<String>, _>(column).flatten()))
 }
 
 pub(super) async fn structure(

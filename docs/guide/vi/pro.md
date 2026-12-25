@@ -41,7 +41,7 @@ Chọn một kết nối. Danh sách cho thấy số lần gọi, tổng thời 
 | Server | Lấy từ | Cần gì |
 |---|---|---|
 | PostgreSQL | `pg_stat_statements` | `shared_preload_libraries` và `CREATE EXTENSION` trong database. Muốn thấy câu lệnh của user khác thì cần `pg_read_all_stats`. |
-| MySQL, MariaDB | `performance_schema` | `performance_schema = ON` và quyền `SELECT` trên `performance_schema`. |
+| MySQL | `performance_schema` | `performance_schema = ON` và quyền `SELECT` trên `performance_schema`. |
 | SQLite | không có | SQLite không lưu thống kê. |
 
 Khi thiếu gì, tab nói rõ thiếu gì và hiện lệnh. Raica không tự chạy lệnh đó và không có nút xoá thống kê.

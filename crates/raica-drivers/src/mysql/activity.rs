@@ -1,6 +1,8 @@
 use mysql_async::{Conn, Error, prelude::Queryable};
 use raica_domain::{Refusal, ServerSession, ServerSessions, SessionAction};
 
+use super::Server;
+
 const SESSIONS: &str = "SELECT ID, COALESCE(USER, ''), COALESCE(DB, ''), COALESCE(HOST, ''), \
     COMMAND, COALESCE(STATE, ''), CAST(GREATEST(TIME, 0) AS UNSIGNED), \
     CAST(UNIX_TIMESTAMP() - TIME AS SIGNED), LEFT(INFO, 10000), ID = CONNECTION_ID() \
@@ -26,6 +28,10 @@ const METADATA_LOCK_WAITS: &str = "SELECT waiting.PROCESSLIST_ID, COALESCE(block
     JOIN performance_schema.threads waiting ON waiting.THREAD_ID = pending.OWNER_THREAD_ID \
     LEFT JOIN performance_schema.threads blocking ON blocking.THREAD_ID = held.OWNER_THREAD_ID \
     WHERE pending.LOCK_STATUS = 'PENDING' AND waiting.PROCESSLIST_ID IS NOT NULL";
+const MARIADB_ROW_LOCK_WAITS: &str = "SELECT waiting.trx_mysql_thread_id, \
+    blocking.trx_mysql_thread_id FROM information_schema.INNODB_LOCK_WAITS w \
+    JOIN information_schema.INNODB_TRX waiting ON waiting.trx_id = w.requesting_trx_id \
+    JOIN information_schema.INNODB_TRX blocking ON blocking.trx_id = w.blocking_trx_id";
 const NEEDS_PROCESS: &str = "SELECT COUNT(*) FROM information_schema.INNODB_TRX";
 
 type Listed = (
@@ -41,10 +47,13 @@ type Listed = (
     bool,
 );
 
-pub(super) async fn list(connection: &mut Conn) -> Result<ServerSessions, Error> {
-    let (waits, blockers_unknown) = match waits(connection).await {
-        Ok(Some(waits)) => (waits, None),
-        Ok(None) => (Vec::new(), Some("performance_schema = OFF".to_string())),
+pub(super) async fn list(connection: &mut Conn, server: Server) -> Result<ServerSessions, Error> {
+    let found = match server {
+        Server::Mariadb => mariadb_waits(connection).await,
+        Server::Mysql | Server::Tidb => waits(connection).await,
+    };
+    let (waits, blockers_unknown) = match found {
+        Ok(found) => found,
         Err(Error::Server(server)) => (Vec::new(), Some(server.message)),
         Err(error) => return Err(error),
     };
@@ -95,12 +104,18 @@ pub(super) async fn list(connection: &mut Conn) -> Result<ServerSessions, Error>
     })
 }
 
-async fn waits(connection: &mut Conn) -> Result<Option<Vec<(u64, u64)>>, Error> {
+type Waits = (Vec<(u64, u64)>, Option<String>);
+
+async fn records_waits(connection: &mut Conn) -> Result<bool, Error> {
     let recorded: Option<u8> = connection
         .query_first("SELECT @@performance_schema")
         .await?;
-    if recorded != Some(1) {
-        return Ok(None);
+    Ok(recorded == Some(1))
+}
+
+async fn waits(connection: &mut Conn) -> Result<Waits, Error> {
+    if !records_waits(connection).await? {
+        return Ok((Vec::new(), Some("performance_schema = OFF".to_string())));
     }
     let mut waits: Vec<(u64, u64)> = connection.query(ROW_LOCK_WAITS).await?;
     waits.extend(
@@ -108,7 +123,21 @@ async fn waits(connection: &mut Conn) -> Result<Option<Vec<(u64, u64)>>, Error> 
             .query::<(u64, u64), _>(METADATA_LOCK_WAITS)
             .await?,
     );
-    Ok(Some(waits))
+    Ok((waits, None))
+}
+
+async fn mariadb_waits(connection: &mut Conn) -> Result<Waits, Error> {
+    let mut waits: Vec<(u64, u64)> = connection.query(MARIADB_ROW_LOCK_WAITS).await?;
+    if !records_waits(connection).await? {
+        let unknown = "metadata_locks: performance_schema = OFF".to_string();
+        return Ok((waits, Some(unknown)));
+    }
+    waits.extend(
+        connection
+            .query::<(u64, u64), _>(METADATA_LOCK_WAITS)
+            .await?,
+    );
+    Ok((waits, None))
 }
 
 pub(super) async fn end(

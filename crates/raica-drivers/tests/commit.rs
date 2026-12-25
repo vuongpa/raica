@@ -10,9 +10,11 @@ use std::{
 
 use raica_domain::{
     CommitMode, ConnectionId, ConnectionProfile, Engine, Error, PageRequest, Refusal, RowChange,
-    Session, SslMode, TransactionState, Verdict, Work,
+    Session, SslMode, TransactionState, Verdict, Work, sql::Dialect,
 };
 use support::*;
+
+const ENGINES: [Engine; 3] = [Engine::Postgres, Engine::Mysql, Engine::Sqlite];
 
 const HOLD: Duration = Duration::from_secs(20);
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -32,8 +34,8 @@ impl Bench {
         let id = ConnectionId::new().0.simple().to_string();
         let mut schema = format!("commit_{id}");
         let mut file = None;
-        let (profile, password) = match engine {
-            Engine::Sqlite => {
+        let (profile, password) = match engine.dialect() {
+            Dialect::Sqlite => {
                 let path = std::env::temp_dir().join(format!("raica-{id}.db"));
                 fs::File::create(&path).unwrap();
                 let profile = ConnectionProfile {
@@ -46,8 +48,8 @@ impl Bench {
                 (profile, None)
             }
             _ => {
-                let (port, user) = match engine {
-                    Engine::Mysql => (53306, "root"),
+                let (port, user) = match engine.dialect() {
+                    Dialect::Mysql => (53306, "root"),
                     _ => (55433, "postgres"),
                 };
                 let profile = ConnectionProfile {
@@ -62,14 +64,14 @@ impl Bench {
             }
         };
         let plain = connect(&profile, password).unwrap();
-        match engine {
-            Engine::Postgres => {
+        match engine.dialect() {
+            Dialect::Postgres => {
                 exec(&plain, &format!("create schema {schema}"));
             }
-            Engine::Mysql => {
+            Dialect::Mysql => {
                 exec(&plain, &format!("create database {schema}"));
             }
-            Engine::Sqlite => {}
+            Dialect::Sqlite => {}
         }
         let bench = Self {
             engine,
@@ -154,10 +156,10 @@ impl Bench {
 
 impl Drop for Bench {
     fn drop(&mut self) {
-        let statement = match self.engine {
-            Engine::Postgres => Some(format!("drop schema {} cascade", self.schema)),
-            Engine::Mysql => Some(format!("drop database {}", self.schema)),
-            Engine::Sqlite => None,
+        let statement = match self.engine.dialect() {
+            Dialect::Postgres => Some(format!("drop schema {} cascade", self.schema)),
+            Dialect::Mysql => Some(format!("drop database {}", self.schema)),
+            Dialect::Sqlite => None,
         };
         if let Some(statement) = statement {
             let _ = block_on(self.plain.execute_irreversible(None, &statement, 1));
@@ -348,7 +350,7 @@ fn commit_is_refused_after_a_mysql_procedure_ended_the_transaction() {
 
 #[test]
 fn commit_after_savepoints_chains_and_typed_transactions_is_not_refused() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let bench = Bench::new(engine);
         let session = bench.manual();
         let say = |statement: &str| bench.done(&session, statement);
@@ -419,8 +421,8 @@ fn a_mysql_transaction_mark_that_fails_once_does_not_cost_the_commit() {
 }
 
 fn guard_of(engine: Engine) -> &'static str {
-    match engine {
-        Engine::Mysql => "RELEASE SAVEPOINT raica_open",
+    match engine.dialect() {
+        Dialect::Mysql => "RELEASE SAVEPOINT raica_open",
         _ => "SAVEPOINT raica_proof",
     }
 }

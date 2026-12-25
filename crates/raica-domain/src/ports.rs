@@ -40,6 +40,7 @@ pub trait RowSink: Send {
 #[async_trait]
 pub trait Session: Catalog + TransactionControl {
     fn engine(&self) -> Engine;
+    fn server(&self) -> Engine;
     fn transport(&self) -> Option<Transport>;
     fn close_tunnel(&self);
     fn current_schema(&self) -> Option<String>;

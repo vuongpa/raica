@@ -180,6 +180,10 @@ impl ConnectionHub {
         })
     }
 
+    pub fn server(&self, key: &SessionKey) -> Option<Engine> {
+        self.opened(key).map(|session| session.server())
+    }
+
     pub fn transport(&self, key: &SessionKey) -> Option<Transport> {
         self.opened(key).and_then(|session| session.transport())
     }

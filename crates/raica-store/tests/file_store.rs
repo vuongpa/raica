@@ -252,7 +252,7 @@ fn backs_up_files_of_an_older_version_before_upgrading_them() {
     store.store(&loaded).unwrap();
     store.save(&profiles[0], &PasswordUpdate::Keep).unwrap();
     store.store(&loaded).unwrap();
-    assert_eq!(json(&connections)["version"], 3);
+    assert_eq!(json(&connections)["version"], 4);
     assert_eq!(json(&workspace)["version"], 2);
     assert_eq!(store.profiles().unwrap(), profiles);
     assert_eq!(store.load().unwrap(), loaded);
@@ -301,7 +301,7 @@ fn a_version_2_file_is_kept_aside_before_a_tunnel_is_written_into_it() {
     });
     store.save(&profile, &PasswordUpdate::Keep).unwrap();
     assert_eq!(store.profiles().unwrap(), [profile]);
-    assert_eq!(json(&connections)["version"], 3);
+    assert_eq!(json(&connections)["version"], 4);
     assert_eq!(
         fs::read_to_string(scratch.0.join("nested/connections.json.v2.bak")).unwrap(),
         old
@@ -314,7 +314,7 @@ fn refuses_to_touch_files_written_by_a_newer_version() {
     let store = scratch.open();
     let connections = scratch.0.join("nested/connections.json");
     let workspace = scratch.0.join("nested/workspace.json");
-    let newer_connections = r#"{"version":4,"connections":[],"folders":["a"]}"#;
+    let newer_connections = r#"{"version":5,"connections":[],"folders":["a"]}"#;
     let newer_workspace = r#"{"version":3,"tabs":[]}"#;
     fs::write(&connections, newer_connections).unwrap();
     fs::write(&workspace, newer_workspace).unwrap();

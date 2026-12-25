@@ -2,13 +2,15 @@ mod support;
 
 use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::Duration,
+    thread,
+    time::{Duration, Instant},
 };
 
 use raica_domain::{
-    CommitMode, ConnectionId, ConnectionProfile, Engine, Environment, Error, Refusal, RowEffect,
-    SafeRun, Session, TransactionState, Work,
-    sql::{Hazard, Risk, hazards, risk_of},
+    Capture, CommitMode, ConnectionId, ConnectionProfile, Engine, Environment, Error, NoUndo,
+    ObjectKind, Refusal, Reversibility, RowEffect, SafeRun, Session, TransactionState, Uncounted,
+    Verdict, Work,
+    sql::{Dialect, Hazard, Risk, hazards, risk_of},
 };
 use support::*;
 
@@ -27,7 +29,8 @@ impl Server {
     fn engine(self) -> Engine {
         match self {
             Server::Postgres | Server::Cockroach => Engine::Postgres,
-            Server::Mysql | Server::Mariadb | Server::Tidb => Engine::Mysql,
+            Server::Mysql | Server::Tidb => Engine::Mysql,
+            Server::Mariadb => Engine::Mariadb,
         }
     }
 
@@ -75,8 +78,8 @@ impl Bench {
         let turn = one_schema_change_at_a_time(server);
         let schema = format!("cp_{}", ConnectionId::new().0.simple());
         let plain = connect(&server.profile(), server.password()).unwrap();
-        let container = match server.engine() {
-            Engine::Postgres => "schema",
+        let container = match server.engine().dialect() {
+            Dialect::Postgres => "schema",
             _ => "database",
         };
         exec(&plain, &format!("create {container} {schema}"));
@@ -177,6 +180,36 @@ impl Bench {
         );
     }
 
+    fn later(&self, statement: &str) -> thread::JoinHandle<Result<(), Error>> {
+        let session = self.connect();
+        let statement = self.sql(statement);
+        thread::spawn(move || block_on(session.execute(None, &statement, 1)).map(drop))
+    }
+
+    fn committed_capture(&self, statement: &str) -> Arc<Capture> {
+        let run = self.safe_run(&[statement]).unwrap();
+        let Reversibility::Ready(capture) = run.report().undo.clone() else {
+            panic!("{statement}: {:?}", run.report().undo);
+        };
+        run.decide(true);
+        assert_eq!(block_on(run.verdict()), Ok(Verdict::Committed));
+        capture
+    }
+
+    fn counts_nothing_from_a_plan(&self, statement: &str) {
+        let run = self.safe_run(&[statement]).unwrap();
+        let report = run.report();
+        assert!(
+            report.impacts.is_empty(),
+            "{statement}: {:?}",
+            report.impacts
+        );
+        assert_eq!(report.uncounted, [Uncounted::PlanRun], "{statement}");
+        run.decide(false);
+        block_on(run.verdict()).unwrap();
+        assert_eq!(self.values(), ["1", "2", "3"], "{statement}");
+    }
+
     fn manual(&self) -> Arc<dyn Session> {
         let session = self.connect();
         block_on(session.set_commit_mode(CommitMode::Manual)).unwrap();
@@ -199,8 +232,8 @@ impl Bench {
 
 impl Drop for Bench {
     fn drop(&mut self) {
-        let statement = match self.server.engine() {
-            Engine::Postgres => format!("drop schema {} cascade", self.schema),
+        let statement = match self.server.engine().dialect() {
+            Dialect::Postgres => format!("drop schema {} cascade", self.schema),
             _ => format!("drop database {}", self.schema),
         };
         let _ = block_on(self.plain.execute_irreversible(None, &statement, 1));
@@ -1004,4 +1037,159 @@ fn postgres_a_manual_commit_session_still_shows_the_statement_it_ran() {
     );
     assert_eq!(shown, statement);
     block_on(session.rollback()).unwrap();
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn a_mariadb_server_opens_under_a_mysql_connection() {
+    let chosen = ConnectionProfile {
+        engine: Engine::Mysql,
+        ..Server::Mariadb.profile()
+    };
+    let session = connect(&chosen, Server::Mariadb.password()).unwrap();
+    assert_eq!(session.engine(), Engine::Mysql);
+    assert_eq!(session.server(), Engine::Mariadb);
+    assert_eq!(texts(&rows(&session, "select 1"), 0), ["1"]);
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn mariadb_names_who_blocks_whom() {
+    let bench = Bench::new(Server::Mariadb);
+    let holder = bench.manual();
+    exec(&holder, &bench.sql("update {t} set v = 9 where id = 1"));
+    let holder_id: u64 = texts(&rows(&holder, "select connection_id()"), 0)[0]
+        .parse()
+        .unwrap();
+    let waiting = bench.later("update {t} set v = 8 where id = 1");
+    let viewer = bench.connect();
+    let started = Instant::now();
+    let blocked = loop {
+        let listed = block_on(viewer.server_sessions()).unwrap();
+        if let Some(blocked) = listed
+            .sessions
+            .iter()
+            .find(|session| !session.blocked_by.is_empty())
+        {
+            assert_eq!(
+                listed.blockers_unknown.as_deref(),
+                Some("metadata_locks: performance_schema = OFF")
+            );
+            break blocked.clone();
+        }
+        assert!(started.elapsed() < HOLD, "nobody is blocked: {listed:?}");
+        thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(blocked.blocked_by, [holder_id]);
+    block_on(holder.rollback()).unwrap();
+    waiting.join().unwrap().unwrap();
+
+    let run = bench
+        .safe_run(&["update {t} set v = 7 where id = 2"])
+        .unwrap();
+    let waiting = bench.later("update {t} set v = 6 where id = 2");
+    let started = Instant::now();
+    while run.waiting().is_empty() {
+        assert!(started.elapsed() < HOLD, "the safe run names nobody");
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        run.waiting()[0].contains("set v = 6"),
+        "{:?}",
+        run.waiting()
+    );
+    run.decide(false);
+    block_on(run.verdict()).unwrap();
+    waiting.join().unwrap().unwrap();
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn mariadb_undo_puts_rows_back_after_a_try_that_was_rolled_back() {
+    let bench = Bench::new(Server::Mariadb);
+    let capture = bench.committed_capture("update {t} set v = 9 where id = 1");
+    assert_eq!(bench.values(), ["9", "2", "3"]);
+    for commit in [false, true] {
+        let work = Work::Undo(capture.clone());
+        let undo = block_on(bench.prod.safe_run(None, work, 100, HOLD)).unwrap();
+        undo.decide(commit);
+        block_on(undo.verdict()).unwrap();
+    }
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+#[test]
+#[ignore = "needs MySQL on 127.0.0.1:53306, see docs/develop.md"]
+fn mysql_rows_run_through_explain_analyze_are_not_counted_from_the_plan() {
+    let bench = Bench::new(Server::Mysql);
+    bench.counts_nothing_from_a_plan(
+        "explain analyze delete a from {t} a join {t} b on a.id = b.id",
+    );
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn mariadb_replacing_a_table_needs_confirming() {
+    let bench = Bench::new(Server::Mariadb);
+    let replace = "create or replace table {t} (id int primary key, v int)";
+    bench.asks_before_emptying_or_rewriting(replace);
+    bench.not_in_a_safe_run(&[replace]);
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn mariadb_oracle_mode_stays_off() {
+    let bench = Bench::new(Server::Mariadb);
+    let session = bench.connect();
+    for statement in [
+        "set sql_mode = 'ORACLE'",
+        "set session sql_mode = 'oracle,STRICT_ALL_TABLES'",
+        "select 1; set sql_mode = 'ORACLE'; select 2",
+        "set statement sql_mode = 'ORACLE' for select 1",
+    ] {
+        let refused = block_on(session.execute(None, statement, 10)).map(drop);
+        assert_eq!(
+            refused,
+            Err(Error::Refused(Refusal::OracleMode)),
+            "{statement}"
+        );
+    }
+    exec(&session, "execute immediate 'set sql_mode = ''ORACLE'''");
+    let kept = texts(&rows(&session, "select @@session.sql_mode"), 0);
+    assert!(!kept[0].split(',').any(|set| set == "ORACLE"), "{kept:?}");
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn mariadb_a_system_versioned_table_is_not_undone() {
+    let bench = Bench::new(Server::Mariadb);
+    exec(
+        &bench.plain,
+        &bench.sql("alter table {t} add system versioning"),
+    );
+    let run = bench
+        .safe_run(&["update {t} set v = 9 where id = 1"])
+        .unwrap();
+    assert_eq!(run.report().undo, Reversibility::Refused(NoUndo::NotATable));
+    run.decide(false);
+    block_on(run.verdict()).unwrap();
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+#[test]
+#[ignore = "needs MariaDB on 127.0.0.1:53310, see docs/develop.md"]
+fn mariadb_lists_sequences_apart_from_tables() {
+    let bench = Bench::new(Server::Mariadb);
+    exec(&bench.plain, &bench.sql("create sequence {s}.numbers"));
+    let tables = block_on(bench.plain.tables(&bench.schema)).unwrap();
+    let names: Vec<&str> = tables
+        .iter()
+        .map(|found| found.table.name.as_str())
+        .collect();
+    assert_eq!(names, ["p"]);
+    let objects = block_on(bench.plain.objects(&bench.schema)).unwrap();
+    assert_eq!(objects.len(), 1, "{objects:?}");
+    assert_eq!(objects[0].kind, ObjectKind::Sequence);
+    let definition = block_on(bench.plain.definition(&objects[0])).unwrap();
+    assert!(definition.unwrap().contains("CREATE SEQUENCE"));
 }

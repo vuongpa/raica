@@ -561,6 +561,10 @@ impl Session for ManagedSession {
         self.core.engine
     }
 
+    fn server(&self) -> Engine {
+        self.core.server()
+    }
+
     fn transport(&self) -> Option<Transport> {
         self.core.transport()
     }

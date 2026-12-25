@@ -9,6 +9,7 @@ use std::{
 use futures::executor::block_on;
 use raica_domain::{
     ConnectionId, ConnectionProfile, Engine, Environment, HistoryEntry, Outcome, Session,
+    sql::Dialect,
 };
 use serde_json::{Value, json};
 
@@ -153,10 +154,10 @@ impl Drop for Server {
 }
 
 fn open_profile(name: &str, engine: Engine, database: &str) -> ConnectionProfile {
-    let (host, port, user) = match engine {
-        Engine::Postgres => ("127.0.0.1", Some(55433), "postgres"),
-        Engine::Mysql => ("127.0.0.1", Some(53306), "root"),
-        Engine::Sqlite => ("", None, ""),
+    let (host, port, user) = match engine.dialect() {
+        Dialect::Postgres => ("127.0.0.1", Some(55433), "postgres"),
+        Dialect::Mysql => ("127.0.0.1", Some(53306), "root"),
+        Dialect::Sqlite => ("", None, ""),
     };
     ConnectionProfile {
         name: name.into(),

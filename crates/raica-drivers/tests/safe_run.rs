@@ -11,8 +11,11 @@ use std::{
 use raica_domain::{
     Cell, CommitMode, ConnectionId, ConnectionProfile, Engine, Environment, Error, Impact, Outcome,
     Refusal, RowChange, RowEffect, SafeRun, Session, TransactionState, Uncounted, Verdict, Work,
+    sql::Dialect,
 };
 use support::*;
+
+const ENGINES: [Engine; 3] = [Engine::Postgres, Engine::Mysql, Engine::Sqlite];
 
 const HOLD: Duration = Duration::from_secs(20);
 
@@ -37,20 +40,20 @@ impl Bench {
             database: "raica".into(),
             ..Default::default()
         };
-        let (profile, password, schema, file) = match engine {
-            Engine::Postgres => (
+        let (profile, password, schema, file) = match engine.dialect() {
+            Dialect::Postgres => (
                 server(55433, "postgres"),
                 Some("raica"),
                 format!("sr_{id}"),
                 None,
             ),
-            Engine::Mysql => (
+            Dialect::Mysql => (
                 server(53306, "root"),
                 Some("raica"),
                 format!("sr_{id}"),
                 None,
             ),
-            Engine::Sqlite => {
+            Dialect::Sqlite => {
                 let path = std::env::temp_dir().join(format!("raica-{id}.db"));
                 fs::File::create(&path).unwrap();
                 let profile = ConnectionProfile {
@@ -62,14 +65,14 @@ impl Bench {
             }
         };
         let plain = connect(&profile, password).unwrap();
-        match engine {
-            Engine::Postgres => {
+        match engine.dialect() {
+            Dialect::Postgres => {
                 exec(&plain, &format!("create schema {schema}"));
             }
-            Engine::Mysql => {
+            Dialect::Mysql => {
                 exec(&plain, &format!("create database {schema}"));
             }
-            Engine::Sqlite => {}
+            Dialect::Sqlite => {}
         }
         let prod = connect(
             &ConnectionProfile {
@@ -100,8 +103,8 @@ impl Bench {
     }
 
     fn sql(&self, template: &str) -> String {
-        let qualified = match self.engine {
-            Engine::Sqlite => String::new(),
+        let qualified = match self.engine.dialect() {
+            Dialect::Sqlite => String::new(),
             _ => format!("{}.", self.schema),
         };
         template
@@ -137,8 +140,8 @@ impl Bench {
     }
 
     fn label(&self, name: &str) -> String {
-        match self.engine {
-            Engine::Sqlite => name.to_string(),
+        match self.engine.dialect() {
+            Dialect::Sqlite => name.to_string(),
             _ => format!("{}.{name}", self.schema),
         }
     }
@@ -147,17 +150,17 @@ impl Bench {
 impl Drop for Bench {
     fn drop(&mut self) {
         let _ = block_on(self.prod.rollback());
-        match self.engine {
-            Engine::Postgres => {
+        match self.engine.dialect() {
+            Dialect::Postgres => {
                 exec(
                     &self.connect(),
                     &format!("drop schema {} cascade", self.schema),
                 );
             }
-            Engine::Mysql => {
+            Dialect::Mysql => {
                 exec(&self.connect(), &format!("drop database {}", self.schema));
             }
-            Engine::Sqlite => {}
+            Dialect::Sqlite => {}
         }
         if let Some(path) = &self.file {
             let _ = fs::remove_file(path);
@@ -734,7 +737,7 @@ fn sqlite_tries_writes_before_committing_them() {
 
 #[test]
 fn cascaded_rows_are_counted_or_listed_on_every_engine() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let bench = Bench::new(engine);
         let run = bench
             .start(&["delete from {s}.parent where id = 1"])
@@ -768,21 +771,21 @@ fn cascaded_rows_are_counted_or_listed_on_every_engine() {
 
 #[test]
 fn trigger_writes_are_counted_or_listed_on_every_engine() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         let bench = Bench::new(engine);
         exec(
             &bench.plain,
             &bench.sql("create table {s}.audit (note varchar(20))"),
         );
-        let create: &[&str] = match engine {
-            Engine::Postgres => &[
+        let create: &[&str] = match engine.dialect() {
+            Dialect::Postgres => &[
                 "create function {s}.noted() returns trigger language plpgsql as $$ begin insert into {s}.audit values ('x'); return new; end $$",
                 "create trigger noting after update on {s}.parent for each row execute function {s}.noted()",
             ],
-            Engine::Mysql => &[
+            Dialect::Mysql => &[
                 "create trigger {s}.noting after update on {s}.parent for each row insert into {s}.audit values ('x')",
             ],
-            Engine::Sqlite => &[
+            Dialect::Sqlite => &[
                 "create trigger noting after update on parent begin insert into audit values ('x'); end",
             ],
         };
@@ -817,7 +820,7 @@ fn blocked_sessions_are_listed_while_a_safe_run_waits() {
 
 #[test]
 fn a_lock_held_by_someone_else_gives_up_after_five_seconds() {
-    for engine in Engine::ALL {
+    for engine in ENGINES {
         lock_timeout(&Bench::new(engine));
     }
 }

@@ -71,7 +71,7 @@ Select the image to watch an `UPDATE` being committed and undone. The data in th
 - macOS. The code has only been type-checked for Apple Silicon from Linux, including the Keychain code. It has never been built or run on a Mac.
 - Fedora, Arch, and Debian. The packages were tried in Ubuntu 22.04 and 24.04 containers.
 - Wayland. The checks ran under X11.
-- MariaDB. The automated tests use PostgreSQL 17, MySQL 8.4, and SQLite.
+- MariaDB beyond its own tests. The main test suite uses PostgreSQL 17, MySQL 8.4, and SQLite; the MariaDB 11.8 tests run [separately](docs/develop.md#test-compatible-servers).
 
 There is no Windows version.
 
