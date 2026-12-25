@@ -678,6 +678,9 @@ impl Session for ManagedSession {
     async fn count_rows(&self, request: &PageRequest) -> Result<u64> {
         let (core, ticket) = self.begin();
         let statement = single_read(core.dialect, count_query(core.dialect, request))?;
+        if core.ledger.state().read_only && !core.capabilities.passes_text_check(&statement) {
+            return Err(Error::ReadOnly);
+        }
         let database = home_of(core.capabilities, request);
         on_runtime(async move {
             let mut lease = core.lease(ticket).await?;
