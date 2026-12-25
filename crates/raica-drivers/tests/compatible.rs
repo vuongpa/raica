@@ -1741,8 +1741,12 @@ fn tidb_read_only_refuses_a_filter_that_reaches_outside_when_counting() {
 fn tidb_a_read_only_connection_can_change_database() {
     let bench = Bench::new(Server::Tidb);
     let session = bench.read_only();
-    exec(&session, &bench.sql("use {s}"));
-    assert_eq!(rows(&session, "select v from p").rows.len(), 3);
+    let used = block_on(session.execute(None, &bench.sql("use {s}"), 10)).unwrap();
+    assert_eq!(used.switched.as_ref(), Some(&bench.schema));
+    let read = block_on(session.execute(used.switched.as_deref(), "select v from p", 10));
+    assert!(
+        matches!(read.map(|done| done.outcome), Ok(Outcome::Rows(found)) if found.rows.len() == 3)
+    );
 }
 
 #[test]
