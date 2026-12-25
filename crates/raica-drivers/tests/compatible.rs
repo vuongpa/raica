@@ -1411,6 +1411,35 @@ fn cockroach_browses_the_tree() {
 
 #[test]
 #[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_an_export_leaves_pending_writes_usable() {
+    let bench = Bench::new(Server::Cockroach);
+    let session = bench.manual();
+    exec(&session, &bench.sql("update {t} set v = 10 where id = 1"));
+    let poured = stream(&session, "select g from generate_series(1, 2500) as g").unwrap();
+    assert_eq!(poured.rows.len(), 2500);
+    exec(&session, &bench.sql("update {t} set v = 20 where id = 2"));
+    let failed = stream(&session, "select 1 / (g - 1500) from generate_series(1, 2500) as g");
+    assert!(failed.is_err());
+    exec(&session, &bench.sql("update {t} set v = 30 where id = 3"));
+    block_on(session.commit()).unwrap();
+    assert_eq!(bench.values(), ["10", "20", "30"]);
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
+fn cockroach_an_export_keeps_a_read_only_transaction_read_only() {
+    let bench = Bench::new(Server::Cockroach);
+    let session = bench.manual();
+    exec(&session, "set transaction read only");
+    stream(&session, &bench.sql("select v from {t}")).unwrap();
+    let written = block_on(session.execute(None, &bench.sql("update {t} set v = 9"), 10));
+    assert!(written.is_err(), "{written:?}");
+    block_on(session.rollback()).unwrap();
+    assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+#[test]
+#[ignore = "needs CockroachDB on 127.0.0.1:53311, see docs/develop.md"]
 fn cockroach_saves_grid_edits_imports_and_exports() {
     let bench = Bench::new(Server::Cockroach);
     let target = table(&bench.schema, "p");
