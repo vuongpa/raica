@@ -52,6 +52,8 @@ const KEY_SETTINGS: &str =
     "SELECT current_setting('client_encoding') || ' ' || current_setting('lc_monetary')";
 const READ_ONLY_DEFAULT: &str = "SET default_transaction_read_only = on";
 const CHECK_TRANSACTION: &str = "SAVEPOINT raica_proof; RELEASE SAVEPOINT raica_proof";
+const READ_ONLY_NOW: &str = "SHOW transaction_read_only";
+const WRITABLE_AGAIN: &str = "SET LOCAL transaction_read_only = off";
 const KEPT_OFF: [&str; 2] = ["autocommit_before_ddl", "force_savepoint_restart"];
 const KEEP_ROLLBACK_POSSIBLE: &str =
     "SET autocommit_before_ddl = off; SET force_savepoint_restart = off";
@@ -248,6 +250,7 @@ impl Connector for PostgresConnector {
             client,
             server,
             read_only: false,
+            restore_writable: false,
             show_all_databases: self.show_all_databases,
             counted_before: HashMap::new(),
             heard,
@@ -313,6 +316,7 @@ struct PostgresLink {
     client: Client,
     server: Server,
     read_only: bool,
+    restore_writable: bool,
     show_all_databases: bool,
     counted_before: HashMap<i64, [i64; 3]>,
     heard: Arc<Mutex<ServerMessages>>,
@@ -387,6 +391,15 @@ impl PostgresLink {
                 (row.get(0), format!("{schema}.{name}"), counts)
             })
             .collect())
+    }
+
+    async fn writable(&mut self) -> Result<bool> {
+        let row = self
+            .client
+            .query_one(READ_ONLY_NOW, &[])
+            .await
+            .map_err(|error| self.failure(error))?;
+        Ok(row.get::<_, &str>(0) == "off")
     }
 
     async fn keep_rollback_possible(&mut self) -> Result<()> {
@@ -724,6 +737,9 @@ impl Link for PostgresLink {
         } else {
             "SET LOCAL transaction_read_only = on"
         };
+        if !own_transaction && self.server == Server::Cockroach {
+            self.restore_writable = self.writable().await?;
+        }
         self.run(&format!("{guard}; {PARSEABLE}")).await?;
         let result = self.pour(&statement[range], sink).await;
         if own_transaction {
@@ -1047,8 +1063,11 @@ impl Link for PostgresLink {
 
     async fn unshield(&mut self) -> Result<()> {
         self.run("ROLLBACK TO SAVEPOINT raica_read; RELEASE SAVEPOINT raica_read")
-            .await
-            .map(drop)
+            .await?;
+        if std::mem::take(&mut self.restore_writable) {
+            self.run(WRITABLE_AGAIN).await?;
+        }
+        Ok(())
     }
 
     async fn mark_transaction(&mut self) -> Result<()> {

@@ -163,6 +163,7 @@ MariaDB has its own choice and can also be reached through the MySQL choice. Coc
 | A PostgreSQL connection refuses a CockroachDB server, and the other way round | `a_postgres_connection_refuses_a_cockroach_server`, `a_cockroach_connection_refuses_a_postgres_server` |
 | Writes on CockroachDB are tried in a Safe run before they are committed | `cockroach_tries_writes_before_committing_them`, `cockroach_saves_grid_edits_imports_and_exports` |
 | A CockroachDB Safe run counts the rows each statement changed, and says when it cannot | `cockroach_counts_the_rows_a_safe_run_changed`, `cockroach_lists_the_cascades_and_triggers_it_cannot_count` |
+| Exporting all rows inside your CockroachDB transaction keeps your pending changes usable, and a read-only transaction stays read-only | `cockroach_an_export_leaves_pending_writes_usable`, `cockroach_an_export_keeps_a_read_only_transaction_read_only` |
 | A CockroachDB table with only a hidden `rowid` cannot be edited | `a_cockroach_hidden_rowid_is_not_editable` |
 | AI tools and read-only connections refuse writes and `crdb_internal` functions on CockroachDB | `cockroach_answers_reads_and_refuses_every_write` |
 | A MySQL or MariaDB connection refuses a TiDB server, and the other way round | `a_mysql_connection_refuses_a_tidb_server`, `a_tidb_connection_refuses_a_mysql_server` |

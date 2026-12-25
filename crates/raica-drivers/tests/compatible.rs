@@ -1418,7 +1418,10 @@ fn cockroach_an_export_leaves_pending_writes_usable() {
     let poured = stream(&session, "select g from generate_series(1, 2500) as g").unwrap();
     assert_eq!(poured.rows.len(), 2500);
     exec(&session, &bench.sql("update {t} set v = 20 where id = 2"));
-    let failed = stream(&session, "select 1 / (g - 1500) from generate_series(1, 2500) as g");
+    let failed = stream(
+        &session,
+        "select 1 / (g - 1500) from generate_series(1, 2500) as g",
+    );
     assert!(failed.is_err());
     exec(&session, &bench.sql("update {t} set v = 30 where id = 3"));
     block_on(session.commit()).unwrap();
