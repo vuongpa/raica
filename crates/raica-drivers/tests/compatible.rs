@@ -836,7 +836,7 @@ fn refused_while_prepared(bench: &Bench) {
     let ran = block_on(session.execute(None, "execute raica_drop", 10));
     assert_eq!(
         ran.map(drop),
-        Err(Error::Refused(Refusal::ImplicitCommit(2)))
+        Err(Error::Refused(Refusal::ImplicitCommit(1)))
     );
     block_on(session.rollback()).unwrap();
     assert_eq!(bench.values(), ["1", "2", "3"]);
@@ -980,4 +980,28 @@ fn postgres_transaction_settings_still_apply_under_manual_commit() {
     );
     block_on(session.rollback()).unwrap();
     assert_eq!(bench.values(), ["1", "2", "3"]);
+}
+
+#[test]
+fn mysql_preparing_a_statement_leaves_nothing_waiting() {
+    let bench = Bench::new(Server::Mysql);
+    let session = bench.manual();
+    exec(&session, "prepare raica_read from 'select 1'");
+    assert_eq!(session.state().transaction.pending_writes(), 0);
+    exec(&session, "execute raica_read");
+    block_on(session.rollback()).unwrap();
+}
+
+#[test]
+fn postgres_a_manual_commit_session_still_shows_the_statement_it_ran() {
+    let bench = Bench::new(Server::Postgres);
+    let session = bench.manual();
+    let statement = bench.sql("update {t} set v = 9 where id = 1");
+    exec(&session, &statement);
+    let shown = bench.single(
+        "select query from pg_stat_activity where state = 'idle in transaction' and pid <> pg_backend_pid() and query like '%{s}%'",
+        0,
+    );
+    assert_eq!(shown, statement);
+    block_on(session.rollback()).unwrap();
 }

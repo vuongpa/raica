@@ -355,6 +355,9 @@ async fn attempt(
 
 async fn still_inside(lease: &mut Lease<'_>) -> Result<()> {
     match lease.observe(LinkTransaction::Active, true).await {
+        Some(LinkTransaction::Active) if lease.core().engine == Engine::Postgres => {
+            lease.link()?.check_transaction().await
+        }
         Some(LinkTransaction::Active) => Ok(()),
         _ => Err(Error::Refused(Refusal::TransactionEnded)),
     }

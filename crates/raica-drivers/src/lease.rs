@@ -706,6 +706,13 @@ impl Part {
     }
 }
 
+fn only_names_a_statement(statement: &str, engine: Engine) -> bool {
+    engine == Engine::Mysql
+        && statement.split_whitespace().next().is_some_and(|word| {
+            word.eq_ignore_ascii_case("prepare") || word.eq_ignore_ascii_case("deallocate")
+        })
+}
+
 pub(crate) fn parts(script: &str, engine: Engine) -> Vec<Part> {
     let ranges = statements(script, engine);
     let whole = ranges.len() == 1;
@@ -714,7 +721,11 @@ pub(crate) fn parts(script: &str, engine: Engine) -> Vec<Part> {
         .map(|range| {
             let single = &script[range];
             Part {
-                effect: effect_of(single, engine),
+                effect: if only_names_a_statement(single, engine) {
+                    Effect::Read
+                } else {
+                    effect_of(single, engine)
+                },
                 may_end: may_end_transaction(single, engine),
                 text: if whole { script } else { single }.to_string(),
             }

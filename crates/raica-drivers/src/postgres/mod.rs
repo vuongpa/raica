@@ -911,7 +911,9 @@ impl Link for PostgresLink {
         expected: LinkTransaction,
         failed: bool,
     ) -> Result<LinkTransaction> {
-        if !failed && expected == LinkTransaction::Idle {
+        let trusted = expected == LinkTransaction::Idle
+            || (!self.cockroach && expected == LinkTransaction::Active);
+        if !failed && trusted {
             return Ok(expected);
         }
         let asked = if failed || self.cockroach {
