@@ -21,6 +21,7 @@ New:
 - **CockroachDB:** browsing, Safe run, grid editing, CSV import, cancel, and AI tools. Undo, sessions, explain plans, compare and slow queries are not available yet, and the Safe run dialog says it cannot list who is waiting on you. `cockroach://`, `cockroachdb://` and DBeaver CockroachDB connections choose it.
 - **TiDB:** browsing, Safe run, grid editing, CSV import and cancel. Undo, sessions, explain plans, compare, slow queries and AI tools are not available, and the Safe run dialog says it cannot list who is waiting on you. TiDB cannot enforce read-only, so Raica checks the text of each statement; use an account without write permission when nothing may be written. `tidb://` URLs and DBeaver TiDB connections choose it.
 - The connection dialog shows a sample URL for the chosen database type.
+- Interface and object tree text is 14 by default. The data grid and the SQL editor stay at 12.
 
 Also fixed:
 

@@ -90,7 +90,7 @@ impl Default for InterfaceSettings {
         Self {
             accent: Accent::default(),
             font: None,
-            font_size: 13,
+            font_size: 14,
             density: Density::default(),
             radius: 2,
         }
@@ -108,7 +108,7 @@ pub struct TreeSettings {
 impl Default for TreeSettings {
     fn default() -> Self {
         Self {
-            font_size: 13,
+            font_size: 14,
             side: TreeSide::default(),
             row_counts: true,
         }
