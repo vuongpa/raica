@@ -31,6 +31,8 @@ pub struct ProfileDraft {
     pub port: String,
     pub user: String,
     pub database: String,
+    pub auth_source: String,
+    pub replica_set: String,
     pub tunnel: bool,
     pub ssh_host: String,
     pub ssh_port: String,
@@ -64,6 +66,8 @@ impl From<&ConnectionProfile> for ProfileDraft {
             port: text(profile.port),
             user: profile.user.clone(),
             database: profile.database.clone(),
+            auth_source: profile.auth_source.clone().unwrap_or_default(),
+            replica_set: profile.replica_set.clone().unwrap_or_default(),
             tunnel: profile.ssh.is_some(),
             ssh_host: tunnel.host,
             ssh_port: text(tunnel.port),
@@ -126,6 +130,9 @@ impl ProfileDraft {
     pub fn build(&self) -> Result<ConnectionProfile, DraftError> {
         let networked = self.engine.capabilities().on_a_server();
         let database = self.database.trim();
+        let mongo = self.engine == Engine::Mongo;
+        let auth_source = if mongo { self.auth_source.trim() } else { "" };
+        let replica_set = if mongo { self.replica_set.trim() } else { "" };
         let host = match self.host.trim() {
             "" => DEFAULT_HOST,
             host => host,
@@ -175,6 +182,8 @@ impl ProfileDraft {
             show_all_databases: self.show_all_databases
                 && self.engine.capabilities().session_per_database(),
             ai_access: self.ai_access && self.engine.capabilities().allows(Feature::AiTools),
+            auth_source: (!auth_source.is_empty()).then(|| auth_source.to_string()),
+            replica_set: (!replica_set.is_empty()).then(|| replica_set.to_string()),
         })
     }
 }
@@ -288,6 +297,35 @@ mod tests {
         draft.engine = Engine::Sqlite;
         draft.database = "/tmp/a.db".into();
         assert_eq!(draft.build().unwrap().ssh, None);
+    }
+
+    #[test]
+    fn mongo_auth_source_and_replica_set_are_saved_only_for_mongo() {
+        let mut draft = ProfileDraft {
+            engine: Engine::Mongo,
+            environment: Some(Environment::Dev),
+            database: "app".into(),
+            auth_source: " audit ".into(),
+            replica_set: " rs0 ".into(),
+            ..Default::default()
+        };
+        let saved = draft.build().unwrap();
+        assert_eq!(saved.auth_source.as_deref(), Some("audit"));
+        assert_eq!(saved.replica_set.as_deref(), Some("rs0"));
+        assert_eq!(ProfileDraft::from(&saved).build(), Ok(saved.clone()));
+
+        draft.auth_source = String::new();
+        draft.replica_set = "   ".into();
+        let saved = draft.build().unwrap();
+        assert_eq!(saved.auth_source, None);
+        assert_eq!(saved.replica_set, None);
+
+        draft.engine = Engine::Postgres;
+        draft.auth_source = "audit".into();
+        draft.replica_set = "rs0".into();
+        let saved = draft.build().unwrap();
+        assert_eq!(saved.auth_source, None);
+        assert_eq!(saved.replica_set, None);
     }
 
     #[test]

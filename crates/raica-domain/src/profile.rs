@@ -566,6 +566,10 @@ pub struct ConnectionProfile {
     pub show_all_databases: bool,
     pub ai_access: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replica_set: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ssh: Option<SshTunnel>,
 }
 

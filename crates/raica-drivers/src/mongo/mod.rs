@@ -35,6 +35,8 @@ struct Target {
     user: String,
     password: String,
     database: String,
+    auth_source: Option<String>,
+    replica_set: Option<String>,
 }
 
 fn refused_driver(message: &str) -> Error {
@@ -83,6 +85,30 @@ fn checked_database(name: &str) -> Result<String> {
     Ok(name.to_string())
 }
 
+fn checked_auth_source(value: Option<&str>) -> Result<Option<String>> {
+    match value.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(name) => Ok(Some(checked_database(name)?)),
+    }
+}
+
+fn checked_replica_set(value: Option<&str>) -> Result<Option<String>> {
+    match value.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(name) => {
+            if name
+                .chars()
+                .any(|c| c.is_whitespace() || matches!(c, '/' | '\\' | '@' | '?' | '#' | ':' | '|'))
+            {
+                return Err(refused_driver(
+                    "MongoDB replica set name contains characters that are not allowed",
+                ));
+            }
+            Ok(Some(name.to_string()))
+        }
+    }
+}
+
 fn target(profile: &ConnectionProfile, password: Option<&str>) -> Result<Target> {
     if !matches!(profile.ssl, SslMode::Disable | SslMode::Prefer) {
         return Err(Error::Refused(Refusal::Driver(format!(
@@ -96,12 +122,16 @@ fn target(profile: &ConnectionProfile, password: Option<&str>) -> Result<Target>
         "" => "admin".to_string(),
         name => checked_database(name)?,
     };
+    let auth_source = checked_auth_source(profile.auth_source.as_deref())?;
+    let replica_set = checked_replica_set(profile.replica_set.as_deref())?;
     Ok(Target {
         host,
         port,
         user: profile.user.trim().to_string(),
         password: password.unwrap_or("").to_string(),
         database,
+        auth_source,
+        replica_set,
     })
 }
 
@@ -125,6 +155,7 @@ fn map_query_error(error: mongodb::error::Error) -> Error {
 }
 
 async fn open_client(target: &Target, host: String, port: u16, direct: bool) -> Result<Client> {
+    let auth_source = target.auth_source.as_deref().unwrap_or("admin");
     let credential = if target.user.is_empty() {
         None
     } else {
@@ -132,7 +163,7 @@ async fn open_client(target: &Target, host: String, port: u16, direct: bool) -> 
             Credential::builder()
                 .username(target.user.clone())
                 .password(target.password.clone())
-                .source("admin".to_string())
+                .source(auth_source.to_string())
                 .build(),
         )
     };
@@ -148,6 +179,7 @@ async fn open_client(target: &Target, host: String, port: u16, direct: bool) -> 
         .server_selection_timeout(CLIENT_TIMEOUT)
         .connect_timeout(CLIENT_TIMEOUT)
         .credential(credential)
+        .repl_set_name(target.replica_set.clone())
         .build();
     let client =
         Client::with_options(options).map_err(|error| Error::Connection(error.to_string()))?;
@@ -591,6 +623,47 @@ mod tests {
         let custom = target(&ported, Some("ignored")).unwrap();
         assert_eq!(custom.port, 27018);
         assert_eq!(custom.user, "");
+    }
+
+    #[test]
+    fn validates_auth_source_and_replica_set() {
+        let mut configured = profile(SslMode::Disable, "127.0.0.1", "app");
+        configured.auth_source = Some(" audit ".to_string());
+        configured.replica_set = Some(" rs0 ".to_string());
+        let resolved = target(&configured, None).unwrap();
+        assert_eq!(resolved.auth_source.as_deref(), Some("audit"));
+        assert_eq!(resolved.replica_set.as_deref(), Some("rs0"));
+
+        let mut blank = profile(SslMode::Disable, "127.0.0.1", "app");
+        blank.auth_source = Some("   ".to_string());
+        blank.replica_set = Some("".to_string());
+        let resolved = target(&blank, None).unwrap();
+        assert_eq!(resolved.auth_source, None);
+        assert_eq!(resolved.replica_set, None);
+
+        let mut bad_source = profile(SslMode::Disable, "127.0.0.1", "app");
+        for auth_source in ["bad source", "a/b", "a.b", "$x", "a:b"] {
+            bad_source.auth_source = Some(auth_source.to_string());
+            assert!(
+                matches!(
+                    target(&bad_source, None),
+                    Err(Error::Refused(Refusal::Driver(_)))
+                ),
+                "{auth_source}"
+            );
+        }
+
+        let mut bad_set = profile(SslMode::Disable, "127.0.0.1", "app");
+        for replica_set in ["bad set", "a/b", "a@b", "a:b", "a|b", "a b"] {
+            bad_set.replica_set = Some(replica_set.to_string());
+            assert!(
+                matches!(
+                    target(&bad_set, None),
+                    Err(Error::Refused(Refusal::Driver(_)))
+                ),
+                "{replica_set}"
+            );
+        }
     }
 
     #[tokio::test]
