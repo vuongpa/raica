@@ -7,7 +7,7 @@ use gpui::{App, Global, Hsla, SharedString};
 use raica_domain::{Accent, GridFont, Settings};
 
 use crate::{
-    fonts::{CODE_FONT, ui_font},
+    fonts::{CODE_FONT, UI_FONT},
     icon::IconName,
 };
 
@@ -86,7 +86,7 @@ impl Theme {
         }
     }
 
-    fn preset(appearance: Appearance, settings: Settings, cx: &App) -> Self {
+    fn preset(appearance: Appearance, settings: Settings) -> Self {
         let accent = settings.interface.accent;
         let palette = match appearance {
             Appearance::Light => light::palette(accent),
@@ -101,15 +101,14 @@ impl Theme {
             palette,
             shape: light::shape(f32::from(settings.interface.radius)),
             shadows: light::shadows(),
-            font: chosen(&settings.interface.font, ui_font(cx)),
+            font: chosen(&settings.interface.font, UI_FONT),
             code_font: chosen(&settings.editor.font, CODE_FONT),
             settings,
         }
     }
 
     pub(crate) fn install(appearance: Appearance, cx: &mut App) {
-        let theme = Theme::preset(appearance, Settings::default(), cx);
-        cx.set_global(theme);
+        cx.set_global(Theme::preset(appearance, Settings::default()));
         sync_behaviour_theme(cx);
         sync_kiki_style(cx);
     }
@@ -127,8 +126,7 @@ pub fn accent_color(accent: Accent, cx: &App) -> Hsla {
 }
 
 pub fn apply(appearance: Appearance, settings: Settings, cx: &mut App) {
-    let theme = Theme::preset(appearance, settings, cx);
-    cx.set_global(theme);
+    cx.set_global(Theme::preset(appearance, settings));
     sync_behaviour_theme(cx);
     sync_kiki_style(cx);
     cx.refresh_windows();
