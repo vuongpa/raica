@@ -3,6 +3,7 @@ use std::{cell::Cell, rc::Rc};
 use gpui::{
     App, Bounds, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
     SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _,
+    solid_background,
 };
 use gpui_base::ElementExt as _;
 use kiki_style::rules;
@@ -119,6 +120,7 @@ impl RenderOnce for Select {
         let empty = chosen.is_none();
         let label = chosen.unwrap_or(self.placeholder);
         let (options, selected, on_select) = (self.options, self.selected, self.on_select);
+        let chrome = self.surface.is_chrome();
         div()
             .id(self.id)
             .relative()
@@ -134,9 +136,15 @@ impl RenderOnce for Select {
             })
             .when(self.fill, |this| this.flex_1())
             .when_some(self.shrink_to, |this, min| this.flex_shrink_1().min_w(min))
-            .bg(surface.field)
-            .border_1()
-            .border_color(surface.field_border)
+            .when(!chrome, |this| {
+                this.bg(surface.field)
+                    .border_1()
+                    .border_color(surface.field_border)
+            })
+            .when(chrome && !disabled, |this| {
+                let hover = solid_background(surface.hover);
+                this.hover(move |style| style.bg(hover))
+            })
             .rounded(theme.shape.radius)
             .text_color(if empty {
                 theme.palette.hint

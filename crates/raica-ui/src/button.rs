@@ -187,10 +187,20 @@ impl Button {
         self.label.is_none() && self.icon.is_some() && self.kind == ButtonKind::Default
     }
 
+    fn on_bar(&self) -> bool {
+        self.surface.is_chrome()
+    }
+
+    fn unfilled(&self) -> bool {
+        self.bare()
+            || matches!(self.kind, ButtonKind::Ghost)
+            || (self.kind == ButtonKind::Default && self.on_bar())
+    }
+
     fn look(&self, cx: &App) -> Look {
         let theme = Theme::of(cx);
         let surface = theme.surface(self.surface);
-        if self.kind == ButtonKind::Ghost || self.bare() {
+        if self.unfilled() {
             let on = surface.selected;
             let hover = if self.selected {
                 on
@@ -234,7 +244,7 @@ impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let disabled = self.disabled || self.loading;
         let look = self.look(cx);
-        let bare = self.bare();
+        let unfilled = self.unfilled();
         let theme = Theme::of(cx);
         let radius = theme.shape.button_radius;
         let monochrome = self.monochrome
@@ -260,7 +270,7 @@ impl RenderOnce for Button {
         } else {
             size::control(cx)
         };
-        let padding = if self.kind == ButtonKind::Ghost || bare {
+        let padding = if unfilled {
             size::GHOST_PADDING
         } else {
             size::PADDING
@@ -281,7 +291,6 @@ impl RenderOnce for Button {
         let leading = self.leading;
         let reachable = window.has_dialog(cx);
         let enter_presses = self.kind != ButtonKind::Danger;
-        let unfilled = self.kind == ButtonKind::Ghost || bare;
 
         gpui_base::Button::new(self.id)
             .disabled(disabled)

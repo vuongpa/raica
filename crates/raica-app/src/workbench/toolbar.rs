@@ -349,12 +349,12 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .gap(size::BAR_GAP)
-                    .children(environment.map(|environment| {
-                        let badge = Badge::new(environment.label().to_uppercase());
-                        match environment_tone(environment) {
-                            Some(tone) => badge.tone(tone).solid(),
-                            None => badge.outline(),
-                        }
+                    .children(environment.and_then(|environment| {
+                        environment_tone(environment).map(|tone| {
+                            Badge::new(environment.label().to_uppercase())
+                                .tone(tone)
+                                .solid()
+                        })
                     }))
                     .children((!tight).then(|| {
                         tool(
