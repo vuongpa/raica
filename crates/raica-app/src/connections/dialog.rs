@@ -65,6 +65,8 @@ struct ConnectionForm {
     user: Entity<InputState>,
     password: Entity<InputState>,
     database: Entity<InputState>,
+    auth_source: Entity<InputState>,
+    replica_set: Entity<InputState>,
     root_cert: Entity<InputState>,
     ssh_host: Entity<InputState>,
     ssh_port: Entity<InputState>,
@@ -264,6 +266,8 @@ impl ConnectionForm {
             port: field(window, cx, &draft.port, strings.default_port_placeholder()),
             user: field(window, cx, &draft.user, default_user(draft.engine)),
             database: field(window, cx, &draft.database, strings.database_placeholder()),
+            auth_source: field(window, cx, &draft.auth_source, ""),
+            replica_set: field(window, cx, &draft.replica_set, ""),
             password,
             hub,
             tab: MAIN_PAGE,
@@ -407,6 +411,8 @@ impl ConnectionForm {
         self.draft.port = read(&self.port, cx);
         self.draft.user = read(&self.user, cx);
         self.draft.database = read(&self.database, cx);
+        self.draft.auth_source = read(&self.auth_source, cx);
+        self.draft.replica_set = read(&self.replica_set, cx);
         self.draft.ssl_root_cert = read(&self.root_cert, cx);
         self.draft.ssh_host = read(&self.ssh_host, cx);
         self.draft.ssh_port = read(&self.ssh_port, cx);
@@ -811,6 +817,11 @@ impl Render for ConnectionForm {
                     strings.password(),
                     PasswordField::new(&self.password).revealable(!self.secret_from_url),
                 );
+            if engine == Engine::Mongo {
+                fields = fields
+                    .row("Auth source", TextField::new(&self.auth_source))
+                    .row("Replica set", TextField::new(&self.replica_set));
+            }
             let note = if self.draft.ask_password {
                 Some((Tone::Neutral, strings.password_not_saved()))
             } else {
