@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 pub const INTERFACE_FONT_SIZES: RangeInclusive<u8> = 11..=18;
 pub const EDITOR_FONT_SIZES: RangeInclusive<u8> = 10..=22;
 pub const GRID_FONT_SIZES: RangeInclusive<u8> = 10..=18;
-pub const CORNER_RADII: [u8; 3] = [0, 2, 4];
+pub const CORNER_RADII: [u8; 5] = [0, 2, 4, 6, 8];
 pub const TAB_WIDTHS: [u8; 3] = [2, 4, 8];
 pub const ROWS_PER_LOAD: [u32; 4] = [100, 200, 500, 1_000];
 pub const NULL_TEXT_LIMIT: usize = 20;
@@ -92,7 +92,7 @@ impl Default for InterfaceSettings {
             font: None,
             font_size: 14,
             density: Density::default(),
-            radius: 2,
+            radius: 6,
         }
     }
 }
@@ -275,7 +275,7 @@ mod tests {
         settings.grid.null_text = "a\nb".repeat(40);
         let settings = settings.sanitized();
         assert_eq!(settings.interface.font_size, 18);
-        assert_eq!(settings.interface.radius, 2);
+        assert_eq!(settings.interface.radius, 6);
         assert_eq!(settings.tree.font_size, 11);
         assert_eq!(settings.editor.font_size, 10);
         assert_eq!(settings.editor.tab_width, 2);

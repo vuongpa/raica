@@ -1,12 +1,12 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
-    App, Background, Bounds, BoxShadow, ClickEvent, ElementId, FontWeight, Hsla,
-    InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, solid_background,
-    transparent_black,
+    App, Background, Bounds, ClickEvent, ElementId, FontWeight, Hsla, InteractiveElement,
+    IntoElement, ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement,
+    Styled, Window, div, prelude::FluentBuilder as _, solid_background, transparent_black,
 };
 use gpui_base::ElementExt as _;
+use kiki_style::rules;
 
 use crate::{
     focus::{pressed_by_enter, ringed},
@@ -32,9 +32,9 @@ type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 struct Look {
     background: Background,
     hover: Background,
+    press: Background,
     text: Hsla,
     border: Hsla,
-    shadow: Vec<BoxShadow>,
 }
 
 #[derive(IntoElement)]
@@ -183,7 +183,7 @@ impl Button {
         self
     }
 
-    fn look(&self, disabled: bool, cx: &App) -> Look {
+    fn look(&self, cx: &App) -> Look {
         let theme = Theme::of(cx);
         let surface = theme.surface(self.surface);
         let kind = match self.kind {
@@ -191,44 +191,36 @@ impl Button {
             ButtonKind::Primary => ControlKind::Primary,
             ButtonKind::Danger => ControlKind::Danger,
             ButtonKind::Ghost => {
-                let held = solid_background(surface.hover);
+                let on = surface.selected;
+                let hover = if self.selected {
+                    on
+                } else {
+                    solid_background(surface.hover)
+                };
                 return Look {
                     background: if self.selected {
-                        held
+                        on
                     } else {
                         solid_background(transparent_black())
                     },
-                    hover: held,
-                    text: if disabled {
-                        theme.palette.disabled_text
+                    hover,
+                    press: hover,
+                    text: if self.selected {
+                        theme.palette.accent
                     } else {
                         surface.text
                     },
-                    border: if self.selected {
-                        surface.field_border
-                    } else {
-                        transparent_black()
-                    },
-                    shadow: Vec::new(),
+                    border: transparent_black(),
                 };
             }
         };
         let control = theme.palette.control(kind);
-        if disabled {
-            return Look {
-                background: solid_background(transparent_black()),
-                hover: control.hover,
-                text: theme.palette.disabled_text,
-                border: theme.palette.disabled_border,
-                shadow: Vec::new(),
-            };
-        }
         Look {
             background: control.background,
             hover: control.hover,
+            press: control.press,
             text: control.text,
             border: control.border,
-            shadow: theme.shadows.control.clone(),
         }
     }
 }
@@ -236,13 +228,17 @@ impl Button {
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let disabled = self.disabled || self.loading;
-        let look = self.look(disabled, cx);
+        let look = self.look(cx);
         let theme = Theme::of(cx);
         let radius = theme.shape.radius;
-        let monochrome = disabled
-            || self.monochrome
+        let monochrome = self.monochrome
             || self.kind == ButtonKind::Primary
             || theme.surface(self.surface).monochrome_icons;
+        let weight = if self.kind == ButtonKind::Ghost && self.selected {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::NORMAL
+        };
         let icon_tone = self.icon_tone;
         let themed = |icon: IconName| {
             let icon = Icon::new(icon);
@@ -303,16 +299,19 @@ impl RenderOnce for Button {
             .when(!square, |this| this.px(padding))
             .when_some(self.width, |this, width| this.w(width))
             .rounded(radius)
-            .shadow(look.shadow)
             .border_1()
             .border_color(look.border)
             .bg(look.background)
             .text_color(look.text)
             .text_size(size::font(cx))
             .line_height(size::line(cx))
-            .font_weight(FontWeight::NORMAL)
+            .font_weight(weight)
             .whitespace_nowrap()
-            .when(!disabled, |this| this.hover(|style| style.bg(look.hover)))
+            .when(!disabled, |this| {
+                this.hover(|style| style.bg(look.hover))
+                    .active(|style| style.bg(look.press))
+            })
+            .when(self.disabled, |this| this.opacity(rules::DISABLED_OPACITY))
             .when_some(self.tooltip.clone(), |this, tooltip| {
                 this.accessibility_label(tooltip.clone())
                     .tooltip(Tooltip::text(tooltip))

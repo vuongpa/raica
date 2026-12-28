@@ -1,8 +1,8 @@
 use gpui::{
-    Background, BoxShadow, Hsla, linear_color_stop, linear_gradient, point, px, rgb, rgba,
-    solid_background,
+    Background, BoxShadow, Hsla, point, px, rgb, rgba, solid_background, transparent_black,
 };
 
+use kiki_style::{Color, rules};
 use raica_domain::Accent;
 
 use super::style::{
@@ -35,11 +35,11 @@ fn tone(solid: u32, soft: u32, soft_text: u32, tint: u32) -> ToneColors {
 pub(super) fn shape(radius: f32) -> Shape {
     Shape {
         radius: px(radius),
-        menu_radius: px(radius),
-        menu_padding: px(3.),
+        menu_radius: px(radius + 2.),
+        menu_padding: px(4.),
         tab_radius: px(radius),
         row_radius: px(radius),
-        row_inset: px(3.),
+        row_inset: px(4.),
         panel_radius: px(0.),
         panel_gap: px(0.),
         panel_border: px(0.),
@@ -48,98 +48,35 @@ pub(super) fn shape(radius: f32) -> Shape {
 
 struct Accented {
     accent: u32,
-    highlight: (u32, u32),
-    highlight_hover: (u32, u32),
-    highlight_border: u32,
-    selected: (u32, u32),
+    selected: u32,
     selected_border: u32,
     soft: u32,
     soft_text: u32,
     tint: u32,
     current_cell: u32,
-    wash: u32,
 }
 
 fn accented(accent: Accent) -> Accented {
-    match accent {
-        Accent::Blue => Accented {
-            accent: 0x2f4cd6,
-            highlight: (0x5b95da, 0x3872bd),
-            highlight_hover: (0x4d87cc, 0x2f66ab),
-            highlight_border: 0x2f64a8,
-            selected: (0xd9e8fb, 0xc3dbf8),
-            selected_border: 0x8fb4e6,
-            soft: 0xdfe4fb,
-            soft_text: 0x1f338f,
-            tint: 0xeef1fd,
-            current_cell: 0xd6e7fc,
-            wash: 0x2f74c8,
-        },
-        Accent::Teal => Accented {
-            accent: 0x0f7173,
-            highlight: (0x2a9193, 0x1a7173),
-            highlight_hover: (0x238486, 0x136163),
-            highlight_border: 0x135c5e,
-            selected: (0xd6f0ee, 0xbfe5e2),
-            selected_border: 0x74bdb9,
-            soft: 0xd3eeec,
-            soft_text: 0x0a4e50,
-            tint: 0xe8f6f5,
-            current_cell: 0xd0eeeb,
-            wash: 0x1d8a8c,
-        },
-        Accent::Green => Accented {
-            accent: 0x1e7a3c,
-            highlight: (0x3f9255, 0x2a7542),
-            highlight_hover: (0x36854b, 0x206638),
-            highlight_border: 0x226036,
-            selected: (0xdcf0e0, 0xc8e6ce),
-            selected_border: 0x85c095,
-            soft: 0xd9efde,
-            soft_text: 0x12522a,
-            tint: 0xebf6ee,
-            current_cell: 0xd6eedb,
-            wash: 0x2f8f4e,
-        },
-        Accent::Violet => Accented {
-            accent: 0x6941c6,
-            highlight: (0x8a6fd6, 0x6a4fbb),
-            highlight_hover: (0x7c61c8, 0x5b41a8),
-            highlight_border: 0x533b9b,
-            selected: (0xe8e1fb, 0xdacff7),
-            selected_border: 0xb3a0e8,
-            soft: 0xe7dffb,
-            soft_text: 0x432a86,
-            tint: 0xf2eefd,
-            current_cell: 0xe6ddfb,
-            wash: 0x7a57d1,
-        },
-        Accent::Graphite => Accented {
-            accent: 0x475467,
-            highlight: (0x727c8c, 0x535d6e),
-            highlight_hover: (0x666f80, 0x454f60),
-            highlight_border: 0x414a59,
-            selected: (0xe3e7ed, 0xd3d9e2),
-            selected_border: 0xa0a9b8,
-            soft: 0xe0e4ea,
-            soft_text: 0x2f3947,
-            tint: 0xeff1f4,
-            current_cell: 0xdbe0e9,
-            wash: 0x667085,
-        },
+    let base = match accent {
+        Accent::Blue => kiki_style::LIGHT.accent,
+        Accent::Green => Color(0x1e7a3c),
+        Accent::Graphite => Color(0x475467),
+        Accent::Teal => Color(0x0f7173),
+        Accent::Violet => Color(0x6941c6),
+    };
+    Accented {
+        accent: base.0,
+        selected: base.mix(Color::WHITE, 0.86).0,
+        selected_border: base.mix(Color::WHITE, 0.35).0,
+        soft: base.mix(Color::WHITE, 0.82).0,
+        soft_text: base.mix(Color::BLACK, 0.45).0,
+        tint: base.mix(Color::WHITE, 0.93).0,
+        current_cell: base.mix(Color::WHITE, 0.84).0,
     }
 }
 
 fn washed(hex: u32, opacity: u32) -> Hsla {
     alpha((hex << 8) | opacity)
-}
-
-fn gradient(top: u32, bottom: u32) -> Background {
-    linear_gradient(
-        180.,
-        linear_color_stop(rgb(top), 0.),
-        linear_color_stop(rgb(bottom), 1.),
-    )
 }
 
 fn shadow(color: u32, offset: f32, blur: f32, inset: bool) -> BoxShadow {
@@ -153,49 +90,50 @@ fn shadow(color: u32, offset: f32, blur: f32, inset: bool) -> BoxShadow {
 }
 
 pub(super) fn shadows() -> Shadows {
+    let floating = shadow(0x1e325026, 4., 12., false);
     Shadows {
-        control: vec![shadow(0x283c5a1a, 1., 1., false)],
-        field: vec![shadow(0x283c5a1f, 1., 2., true)],
-        menu: vec![shadow(0x1e325040, 3., 10., false)],
+        control: Vec::new(),
+        field: Vec::new(),
+        menu: vec![floating.clone()],
         panel: Vec::new(),
-        dialog: vec![shadow(0x1e325040, 3., 10., false)],
+        dialog: vec![floating],
     }
 }
 
 pub(super) fn palette(chosen: Accent) -> Palette {
+    let k = kiki_style::LIGHT;
     let chosen = accented(chosen);
-    let text = color(0x2b3440);
-    let accent = color(chosen.accent);
-    let white = color(0xffffff);
-    let bar_border = color(0xaebbcd);
-    let highlight = gradient(chosen.highlight.0, chosen.highlight.1);
+    let accent = Color(chosen.accent);
+    let text = color(k.ink.0);
+    let on_accent = color(k.on_accent.0);
     let content = SurfaceStyle {
-        background: fill(0xffffff),
+        background: fill(k.surface.0),
         text,
-        secondary: color(0x50575e),
-        border: color(0xc3c4c7),
-        hover: washed(chosen.wash, 0x14),
-        selected: gradient(chosen.selected.0, chosen.selected.1),
+        secondary: color(k.body.0),
+        border: color(k.line.0),
+        hover: color(k.hover.0),
+        selected: fill(chosen.selected),
         selected_text: text,
         selected_border: color(chosen.selected_border),
-        field: white,
-        field_border: color(0xa8b6ca),
+        field: color(k.surface.0),
+        field_border: color(k.boxline.0),
         monochrome_icons: false,
     };
     let frame = SurfaceStyle {
-        background: fill(0xf0f0f1),
+        background: fill(k.frame.0),
         ..content
     };
     let bar = SurfaceStyle {
-        background: gradient(0xf6f9fd, 0xdde5f0),
-        border: bar_border,
+        background: fill(k.frame.0),
+        border: color(k.line.0),
         ..content
     };
     let control = ControlStyle {
-        background: gradient(0xffffff, 0xe6edf6),
-        hover: gradient(0xffffff, 0xd9e6f6),
+        background: fill(k.surface.0),
+        hover: fill(k.hover.0),
+        press: fill(k.selected.0),
         text,
-        border: color(0xa4b3c8),
+        border: color(k.boxline.0),
     };
     Palette {
         canvas: content,
@@ -203,110 +141,122 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         frame,
         toolbar: bar,
         navigator: SurfaceStyle {
-            background: fill(0xf1f5fb),
-            secondary: color(0x787c82),
-            border: bar_border,
-            field_border: bar_border,
+            background: fill(k.frame.0),
+            secondary: color(k.mute.0),
+            border: color(k.line.0),
             ..content
         },
         tab_bar: bar,
         sub_bar: SurfaceStyle {
-            background: fill(0xeef3f9),
-            border: color(0xc3cede),
+            background: fill(k.soft.0),
+            border: color(k.line.0),
             ..content
         },
         footer: bar,
         header: SurfaceStyle {
-            background: gradient(0xf4f7fc, 0xe2e9f3),
-            border: color(0xbcc8d9),
+            background: fill(k.frame.0),
+            border: color(k.line.0),
             ..content
         },
         status_bar: SurfaceStyle {
-            text: color(0x46546a),
+            text: color(k.mute.0),
             ..bar
         },
         menu: SurfaceStyle {
-            background: fill(0xfbfcfe),
-            selected: highlight,
-            selected_text: white,
-            field_border: color(0x8fa2bd),
+            background: fill(k.popup.0),
+            selected: fill(chosen.accent),
+            selected_text: on_accent,
             ..content
         },
         control,
         primary: ControlStyle {
-            background: highlight,
-            hover: gradient(chosen.highlight_hover.0, chosen.highlight_hover.1),
-            text: white,
-            border: color(chosen.highlight_border),
+            background: fill(chosen.accent),
+            hover: fill(rules::accent_hover(accent).0),
+            press: fill(rules::accent_press(accent).0),
+            text: on_accent,
+            border: transparent_black(),
         },
         danger_control: ControlStyle {
-            text: color(0xb32d2e),
-            border: color(0xb32d2e),
-            ..control
+            background: fill(k.del_soft.0),
+            hover: fill(rules::danger_hover(k.del_soft, k.danger).0),
+            press: fill(rules::danger_press(k.del_soft, k.danger).0),
+            text: color(k.danger.0),
+            border: transparent_black(),
         },
         tab: TabStyle {
-            background: gradient(0xe9eef6, 0xdbe3ee),
-            border: color(0xb7c3d4),
-            text: color(0x50575e),
+            background: solid_background(transparent_black()),
+            border: transparent_black(),
+            text: color(k.mute.0),
             line: None,
         },
         tab_active: TabStyle {
-            background: fill(0xffffff),
-            border: color(0xb7c3d4),
+            background: fill(k.surface.0),
+            border: color(k.line.0),
             text,
-            line: Some(color(0xe8912d)),
+            line: Some(color(chosen.accent)),
         },
-        segment: ControlStyle {
-            background: fill(0xffffff),
-            hover: fill(0xeef3f9),
-            text,
-            border: color(0x93a7c4),
-        },
+        segment: control,
         segment_selected: ControlStyle {
-            background: highlight,
-            hover: highlight,
-            text: white,
-            border: color(0x93a7c4),
+            background: fill(chosen.accent),
+            hover: fill(rules::accent_hover(accent).0),
+            press: fill(rules::accent_press(accent).0),
+            text: on_accent,
+            border: transparent_black(),
         },
-        neutral: tone(0x646970, 0xe5e5e5, 0x454545, 0xf6f7f7),
+        neutral: tone(k.slate.0, k.soft.0, k.body.0, k.frame.0),
         accent_tone: tone(chosen.accent, chosen.soft, chosen.soft_text, chosen.tint),
-        success: tone(0x00a32a, 0xc6e1c6, 0x1e4620, 0xeef7ee),
-        warning: tone(0xdba617, 0xfbdf94, 0x6c4400, 0xfcf0d4),
-        danger: tone(0xb32d2e, 0xf6b7b2, 0x761919, 0xf7dede),
-        content_color: white,
-        stripe: color(0xf3f7fd),
-        accent,
-        on_accent: white,
-        text_selection: washed(chosen.wash, 0x4d),
-        cell_range: washed(chosen.wash, 0x2b),
-        row_inserted: alpha(0x00a32a2e),
-        row_deleted: color(0xf7dede),
-        cell_edited: color(0xfcefc0),
-        disabled_text: color(0xa9b2bf),
-        disabled_border: color(0xdcdcde),
-        grid_line: color(0xd8e0ea),
-        null_text: color(0x8a97ab),
-        hint: color(0x646970),
-        deleted_text: color(0x8a2424),
+        success: tone(
+            k.green.0,
+            k.add_soft.0,
+            k.add_ink.0,
+            k.green.mix(Color::WHITE, 0.93).0,
+        ),
+        warning: tone(
+            k.warn.0,
+            k.warn_soft.0,
+            k.warn_ink.0,
+            k.warn.mix(Color::WHITE, 0.93).0,
+        ),
+        danger: tone(
+            k.danger.0,
+            k.del_soft.0,
+            k.banner_ink.0,
+            k.danger.mix(Color::WHITE, 0.92).0,
+        ),
+        content_color: color(k.surface.0),
+        stripe: color(k.code.0),
+        accent: color(chosen.accent),
+        on_accent,
+        text_selection: washed(chosen.accent, 0x4d),
+        cell_range: washed(chosen.accent, 0x2b),
+        row_inserted: washed(k.green.0, 0x2e),
+        row_deleted: color(k.del_soft.0),
+        cell_edited: color(k.warn_soft.0),
+        disabled_text: color(k.mute.mix(Color::WHITE, 0.45).0),
+        disabled_border: color(k.line.0),
+        grid_line: color(k.line.0),
+        null_text: color(k.mute.0),
+        hint: color(k.mute.0),
+        deleted_text: color(k.danger.0),
         current_cell: color(chosen.current_cell),
-        current_border: color(chosen.wash),
+        current_border: color(chosen.accent),
         current_statement: color(chosen.tint),
-        key_icon: color(0x8a6100),
-        strong_border: color(0x8fa2bd),
-        split: fill(0xf0f0f1),
-        tooltip_background: color(0x2b3440),
-        tooltip_text: color(0xf6f9fd),
+        key_icon: color(k.warn_ink.0),
+        strong_border: color(k.check.0),
+        split: fill(k.frame.0),
+        tooltip_background: color(k.toast.0),
+        tooltip_text: color(k.toast_ink.0),
         backdrop: alpha(0x00000059),
-        scrollbar_thumb: alpha(0x8fa2bdb3),
+        scrollbar_thumb: washed(k.boxline.0, 0xb3),
         syntax: SyntaxColors {
-            keyword: accent,
-            string: color(0x1c6b32),
-            number: color(0x8a4b00),
-            comment: color(0x646970),
-            function: color(0x7a2e8e),
+            keyword: color(chosen.accent),
+            string: color(k.add_ink.0),
+            number: color(k.warn_ink.0),
+            comment: color(k.mute.0),
+            function: color(k.purple.0),
             type_name: color(0x00657a),
-            parameter: color(0xb32d2e),
-            operator: color(0x50575e),
+            parameter: color(k.danger.0),
+            operator: color(k.body.0),
             identifier: text,
         },
     }
@@ -314,25 +264,33 @@ pub(super) fn palette(chosen: Accent) -> Palette {
 
 pub(super) fn icon_colors(icon: IconName) -> Option<IconColors> {
     use IconName::*;
+    let k = kiki_style::LIGHT;
+    let blue = k.blue;
+    let amber = k.amber.mix(Color::BLACK, 0.2);
+    let green = k.green.mix(Color::BLACK, 0.15);
+    let purple = k.purple;
+    let orange = k.orange;
+    let red = k.red;
+    let wash = |c: Color| c.mix(Color::WHITE, 0.85);
     let (stroke, filled) = match icon {
-        Database | Server => (0x2563a8, 0xa9d1f7),
-        Folder | FolderOpen => (0xb7791f, 0xfbd786),
-        Table | Columns => (0x2f7d4f, 0x9ddcb4),
-        View => (0x7b51b8, 0xdccbf5),
-        File | FileText | Terminal | Function => (0x2b6cb0, 0xd5e8fb),
-        Save => (0x2b5fa8, 0xb9d4f5),
-        Lock => (0xa0660b, 0xf8d27a),
-        Play | PlayScript | Plug | Plus | Commit => (0x1f8a4c, 0x7fd6a2),
-        Filter => (0x2b6cb0, 0xc4ddf8),
-        Unplug | Remove | Trash => (0xc2413b, 0xf6b7b2),
-        Rollback => (0xc46a12, 0xfbd786),
+        Database | Server => (blue, wash(blue)),
+        Folder | FolderOpen => (amber, amber.mix(Color::WHITE, 0.8)),
+        Table | Columns => (green, wash(green)),
+        View => (purple, wash(purple)),
+        File | FileText | Terminal | Function => (blue, wash(blue)),
+        Save => (blue, wash(blue)),
+        Lock => (amber, amber.mix(Color::WHITE, 0.8)),
+        Play | PlayScript | Plug | Plus | Commit => (green, wash(green)),
+        Filter => (blue, wash(blue)),
+        Unplug | Remove | Trash => (red, k.del_soft),
+        Rollback => (orange, wash(orange)),
         Refresh | ChevronsLeft | ChevronsRight | Download | Upload | Copy | SortAscending
-        | SortDescending => (0x2b6cb0, 0xd5e8fb),
-        Key => (0xc8900a, 0xfbdf94),
+        | SortDescending => (blue, wash(blue)),
+        Key => (amber, amber.mix(Color::WHITE, 0.8)),
         _ => return None,
     };
     Some(IconColors {
-        stroke: color(stroke),
-        fill: Some(color(filled)),
+        stroke: color(stroke.0),
+        fill: Some(color(filled.0)),
     })
 }

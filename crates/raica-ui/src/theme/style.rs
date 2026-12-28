@@ -53,6 +53,7 @@ pub struct SurfaceStyle {
 pub struct ControlStyle {
     pub background: Background,
     pub hover: Background,
+    pub press: Background,
     pub text: Hsla,
     pub border: Hsla,
 }
