@@ -198,10 +198,10 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         },
         segment: control,
         segment_selected: ControlStyle {
-            background: fill(chosen.accent),
-            hover: fill(rules::accent_hover(accent).0),
-            press: fill(rules::accent_press(accent).0),
-            text: on_accent,
+            background: fill(chosen.soft),
+            hover: fill(rules::accent_hover(Color(chosen.soft)).0),
+            press: fill(rules::accent_press(Color(chosen.soft)).0),
+            text: color(chosen.soft_text),
             border: transparent_black(),
         },
         neutral: tone(k.slate.0, k.soft.0, k.body.0, k.frame.0),
@@ -288,28 +288,13 @@ pub(super) fn kiki_style(chosen: Accent) -> kiki_ui::Style {
 pub(super) fn icon_colors(icon: IconName) -> Option<IconColors> {
     use IconName::*;
     let k = kiki_style::LIGHT;
-    let blue = k.blue;
     let amber = k.amber.mix(Color::BLACK, 0.2);
     let green = k.green.mix(Color::BLACK, 0.15);
-    let purple = k.purple;
-    let orange = k.orange;
-    let red = k.red;
-    let wash = |c: Color| c.mix(Color::WHITE, 0.85);
     let (stroke, filled) = match icon {
-        Database | Server => (blue, wash(blue)),
-        Folder | FolderOpen => (amber, amber.mix(Color::WHITE, 0.8)),
-        Table | Columns => (green, wash(green)),
-        View => (purple, wash(purple)),
-        File | FileText | Terminal | Function => (blue, wash(blue)),
-        Save => (blue, wash(blue)),
-        Lock => (amber, amber.mix(Color::WHITE, 0.8)),
-        Play | PlayScript | Plug | Plus | Commit => (green, wash(green)),
-        Filter => (blue, wash(blue)),
-        Unplug | Remove | Trash => (red, k.del_soft),
-        Rollback => (orange, wash(orange)),
-        Refresh | ChevronsLeft | ChevronsRight | Download | Upload | Copy | SortAscending
-        | SortDescending => (blue, wash(blue)),
-        Key => (amber, amber.mix(Color::WHITE, 0.8)),
+        Unplug | Remove | Trash => (k.red, k.del_soft),
+        Play | PlayScript | Plug | Plus | Commit => (green, k.add_soft),
+        Lock | Key => (amber, amber.mix(Color::WHITE, 0.8)),
+        Rollback => (k.orange, k.warn_soft),
         _ => return None,
     };
     Some(IconColors {

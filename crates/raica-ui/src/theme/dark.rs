@@ -167,10 +167,10 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         },
         segment: control,
         segment_selected: ControlStyle {
-            background: fill(chosen.accent),
-            hover: fill(accent_hover.0),
-            press: fill(accent_press.0),
-            text: on_accent,
+            background: fill(chosen.soft),
+            hover: fill(Color(chosen.soft).mix(Color::WHITE, 0.1).0),
+            press: fill(Color(chosen.soft).mix(Color::WHITE, 0.18).0),
+            text: color(chosen.soft_text),
             border: transparent_black(),
         },
         neutral: tone(0x8c8f94, 0x3a3d42, 0xd0d2d4, 0x2c3035),
@@ -242,18 +242,10 @@ pub(super) fn kiki_style(accent: Accent) -> kiki_ui::Style {
 pub(super) fn icon_colors(icon: IconName) -> Option<IconColors> {
     use IconName::*;
     let (stroke, filled) = match icon {
-        Database | Server => (0x7fb4ee, 0x23476e),
-        Folder | FolderOpen => (0xf0c060, 0x5a4416),
-        Table | Columns => (0x6fd097, 0x1f4a32),
-        View => (0xc3a5ee, 0x44306a),
-        File | FileText | Terminal | Function | Save | Filter => (0x86bdf0, 0x22405f),
-        Lock => (0xe8b44a, 0x5a4010),
-        Play | PlayScript | Plug | Plus | Commit => (0x5fd08c, 0x1c4a30),
         Unplug | Remove | Trash => (0xf08a8b, 0x4a2325),
+        Play | PlayScript | Plug | Plus | Commit => (0x5fd08c, 0x1c4a30),
+        Lock | Key => (0xe8b44a, 0x5a4010),
         Rollback => (0xf0a050, 0x523516),
-        Refresh | ChevronsLeft | ChevronsRight | Download | Upload | Copy | SortAscending
-        | SortDescending => (0x86bdf0, 0x22405f),
-        Key => (0xe5b53c, 0x4a3a14),
         _ => return None,
     };
     Some(IconColors {
