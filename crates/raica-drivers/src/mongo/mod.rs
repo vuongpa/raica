@@ -495,8 +495,34 @@ mod tests {
             },
         ]);
         let names: Vec<&str> = sort.keys().map(|key| key.as_str()).collect();
-        assert_eq!(names, ["b", "a"]);
-        assert_eq!(sort, doc! {"b": 1i32, "a": -1i32});
+        assert_eq!(names, ["b", "a", "_id"]);
+        assert_eq!(sort, doc! {"b": 1i32, "a": -1i32, "_id": 1i32});
+    }
+
+    #[test]
+    fn sort_document_leaves_a_user_id_and_blank_sort_alone() {
+        let with_id = sort_document(&[
+            Sort {
+                column: "_id".into(),
+                descending: true,
+            },
+            Sort {
+                column: "a".into(),
+                descending: false,
+            },
+        ]);
+        let names: Vec<&str> = with_id.keys().map(|key| key.as_str()).collect();
+        assert_eq!(names, ["_id", "a"]);
+        assert_eq!(with_id, doc! {"_id": -1i32, "a": 1i32});
+
+        assert!(sort_document(&[]).is_empty());
+        assert!(
+            sort_document(&[Sort {
+                column: "".into(),
+                descending: false,
+            }])
+            .is_empty()
+        );
     }
 
     #[test]

@@ -189,5 +189,8 @@ pub(super) fn sort_document(sort: &[Sort]) -> Document {
             if item.descending { -1i32 } else { 1i32 },
         );
     }
+    if !document.is_empty() && !document.contains_key("_id") {
+        document.insert("_id", 1i32);
+    }
     document
 }
