@@ -219,6 +219,29 @@ pub(super) fn palette(chosen: Accent) -> Palette {
     }
 }
 
+pub(super) fn kiki_style(accent: Accent) -> kiki_ui::Style {
+    let k = kiki_style::dark();
+    let chosen = accented(accent);
+    let accent_color = Color(chosen.accent);
+    kiki_ui::Style {
+        surface: k.surface,
+        soft: k.soft,
+        hover: k.hover,
+        selected: Color(chosen.selected),
+        ink: k.ink,
+        body: k.body,
+        mute: k.mute,
+        line: k.line,
+        boxline: k.boxline,
+        check: k.check,
+        accent: accent_color,
+        accent_hover: rules::accent_hover_dark(accent_color),
+        on_accent: Color(0x10131a),
+        danger: k.danger,
+        del_soft: k.del_soft,
+    }
+}
+
 pub(super) fn icon_colors(icon: IconName) -> Option<IconColors> {
     use IconName::*;
     let (stroke, filled) = match icon {

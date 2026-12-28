@@ -3062,6 +3062,14 @@ name = "kiki-style"
 version = "0.1.0"
 
 [[package]]
+name = "kiki-ui"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "kiki-style",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4664,6 +4672,7 @@ dependencies = [
  "gpui-base",
  "gpui_platform",
  "kiki-style",
+ "kiki-ui",
  "raica-domain",
 ]
 

@@ -10,11 +10,11 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use gpui_base::ElementExt as _;
+use kiki_ui::action_shortcut;
 
 use crate::{
     icon::{Icon, IconName},
     menu::{Menu, MenuEntry, MenuItem},
-    shortcut::action_shortcut,
     theme::{Surface, Theme, Tone, size},
     window_ext::WindowExt as _,
 };

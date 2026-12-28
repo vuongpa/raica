@@ -2,11 +2,11 @@ use std::rc::Rc;
 
 use gpui::{App, Pixels, Point, SharedString, Window};
 use gpui_base::input::{Copy, Cut, InputContextMenuCapabilities, NativeMenu, Paste, SelectAll};
+use kiki_ui::primary_shortcut;
 
 use crate::{
     labels::Labels,
     menu::{Menu, MenuItem},
-    shortcut::primary_shortcut,
     window_ext::WindowExt as _,
 };
 

@@ -9,6 +9,7 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 kiki-style = { path = "../kiki-style" }
+kiki-ui = { path = "../kiki-style/ui" }
 raica-domain = { path = "crates/raica-domain" }
 raica-drivers = { path = "crates/raica-drivers" }
 raica-store = { path = "crates/raica-store" }

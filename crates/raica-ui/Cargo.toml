@@ -8,6 +8,7 @@ license.workspace = true
 gpui = "=0.3.0"
 gpui-base = "1.1"
 kiki-style.workspace = true
+kiki-ui.workspace = true
 raica-domain.workspace = true
 
 [dev-dependencies]

@@ -111,6 +111,7 @@ impl Theme {
         let theme = Theme::preset(appearance, Settings::default(), cx);
         cx.set_global(theme);
         sync_behaviour_theme(cx);
+        sync_kiki_style(cx);
     }
 }
 
@@ -129,6 +130,7 @@ pub fn apply(appearance: Appearance, settings: Settings, cx: &mut App) {
     let theme = Theme::preset(appearance, settings, cx);
     cx.set_global(theme);
     sync_behaviour_theme(cx);
+    sync_kiki_style(cx);
     cx.refresh_windows();
 }
 
@@ -158,4 +160,13 @@ fn sync_behaviour_theme(cx: &mut App) {
     colors.selection = theme.palette.text_selection;
     base.tokens.typography.sans = theme.font;
     base.tokens.typography.mono = theme.code_font;
+}
+
+fn sync_kiki_style(cx: &App) {
+    let theme = Theme::of(cx);
+    let style = match theme.appearance {
+        Appearance::Light => light::kiki_style(theme.settings.interface.accent),
+        Appearance::Dark => dark::kiki_style(theme.settings.interface.accent),
+    };
+    kiki_ui::set_style(style);
 }
