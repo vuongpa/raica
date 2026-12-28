@@ -2442,4 +2442,10 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
     fn no_definition(&self) -> &'static str {
         "Server không trả về định nghĩa của đối tượng này"
     }
+
+    fn deep_skip(&self, skip: u64) -> String {
+        format!(
+            "Skip sâu: server phải đọc và bỏ qua {skip} tài liệu trước dòng đầu tiên, hãy lọc theo một trường đã có index"
+        )
+    }
 }

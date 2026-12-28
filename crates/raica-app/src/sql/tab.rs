@@ -18,8 +18,8 @@ use raica_domain::{
     Refusal, Result, SAFE_RUN_HOLD, ScriptFile, ScriptId, ScriptInfo, ServerMessages, Session,
     Sort, TableSummary, Totals, UndoId, Verdict, Work,
     sql::{
-        Risk, Route, Safety, can_filter, can_rerun, left_changed, narrow_filter, repeated_column,
-        result_query, risk_of, route, safety_of, script_statements, value_filter,
+        Risk, Route, Safety, can_filter, can_rerun, left_changed, mongo_large_skip, narrow_filter,
+        repeated_column, result_query, risk_of, route, safety_of, script_statements, value_filter,
     },
 };
 use raica_ui::{
@@ -1460,6 +1460,24 @@ impl SqlTab {
             .on_pin(move |index, _, cx| pin.update(cx, |tab, cx| tab.toggle_pin(index, cx)))
     }
 
+    fn skip_warning(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        if self.engine(cx).capabilities().language != QueryLanguage::Json {
+            return None;
+        }
+        let text = self.editor.read(cx).state().read(cx).value().to_string();
+        let skip = mongo_large_skip(&text)?;
+        let theme = Theme::of(cx);
+        Some(
+            Toolbar::new(Surface::SubBar).child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(theme.ink(Tone::Warning))
+                    .child(tr(cx).deep_skip(skip)),
+            ),
+        )
+    }
+
     fn filter_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let result = self.results.get(self.shown)?;
         if let Some(name) = &result.repeated {
@@ -1680,11 +1698,16 @@ impl Render for SqlTab {
                     }),
             )
             .child(self.footer(cx));
-        let editor = div()
-            .flex()
-            .size_full()
-            .child(self.rail(cx))
-            .child(div().flex_1().min_w_0().h_full().child(self.editor.clone()));
+        let editor = div().flex().size_full().child(self.rail(cx)).child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .children(self.skip_warning(cx))
+                .child(div().flex_1().min_h_0().child(self.editor.clone())),
+        );
         let answered = !self.results.is_empty() || self.running.is_some() || self.notice.is_some();
         let body = if self.show_results && answered {
             let resized = cx.entity();

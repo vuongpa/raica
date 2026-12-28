@@ -30,7 +30,7 @@ pub use highlight::*;
 pub use kept::*;
 pub use lex::{Kind, Token, tokens};
 pub use mongo::{
-    AGGREGATE_KEYS, FILTER_OPERATORS, FIND_KEYS, READ_STAGES, mongo_filter_reads,
+    AGGREGATE_KEYS, FILTER_OPERATORS, FIND_KEYS, READ_STAGES, mongo_filter_reads, mongo_large_skip,
     mongo_pipeline_reads, mongo_reads,
 };
 pub use parameters::*;

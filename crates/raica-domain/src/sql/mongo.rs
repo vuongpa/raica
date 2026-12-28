@@ -129,6 +129,26 @@ pub fn mongo_pipeline_reads(pipeline: &str) -> bool {
     }
 }
 
+const SKIP_WARN: u64 = 10_000;
+
+pub fn mongo_large_skip(text: &str) -> Option<u64> {
+    let Some(Value::Object(object)) = parse(text) else {
+        return None;
+    };
+    let mut skips = Vec::new();
+    if let Some(value) = object.get("skip").and_then(Value::as_u64) {
+        skips.push(value);
+    }
+    if let Some(Value::Array(stages)) = object.get("pipeline") {
+        for stage in stages.iter().filter_map(Value::as_object) {
+            if let Some(value) = stage.get("$skip").and_then(Value::as_u64) {
+                skips.push(value);
+            }
+        }
+    }
+    skips.into_iter().max().filter(|value| *value > SKIP_WARN)
+}
+
 pub(super) fn mongo_one_statement(text: &str) -> bool {
     matches!(parse(text), Some(Value::Object(_)))
 }
@@ -409,6 +429,30 @@ mod tests {
             r#"[{"$match":{}},{"$project":{"$where":"x"}}]"#,
         ] {
             assert!(!mongo_pipeline_reads(pipeline), "{pipeline}");
+        }
+    }
+
+    #[test]
+    fn a_skip_past_the_warning_threshold_is_reported() {
+        assert_eq!(
+            mongo_large_skip(r#"{"collection":"c","skip":25000}"#),
+            Some(25_000)
+        );
+        assert_eq!(
+            mongo_large_skip(
+                r#"{"collection":"c","pipeline":[{"$sort":{"a":1}},{"$skip":90000},{"$limit":10}]}"#
+            ),
+            Some(90_000)
+        );
+        for quiet in [
+            r#"{"collection":"c","skip":500}"#,
+            r#"{"collection":"c","skip":10000}"#,
+            r#"{"collection":"c","pipeline":[{"$skip":10000}]}"#,
+            r#"{"collection":"c","skip":"25000"}"#,
+            r#"{"collection":"c","filter":{"skip":25000}}"#,
+            "not json",
+        ] {
+            assert_eq!(mongo_large_skip(quiet), None, "{quiet}");
         }
     }
 }
