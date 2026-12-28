@@ -2234,4 +2234,8 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
     fn no_definition(&self) -> &'static str {
         "The server returns no definition for this object"
     }
+
+    fn document(&self) -> &'static str {
+        "Document"
+    }
 }

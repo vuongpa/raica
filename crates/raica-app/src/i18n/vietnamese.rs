@@ -2438,4 +2438,8 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
     fn no_definition(&self) -> &'static str {
         "Server không trả về định nghĩa của đối tượng này"
     }
+
+    fn document(&self) -> &'static str {
+        "Tài liệu"
+    }
 }

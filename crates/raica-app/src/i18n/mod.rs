@@ -563,6 +563,8 @@ pub trait Strings: Sync {
     fn types_folder(&self) -> &'static str;
     fn view_definition(&self) -> &'static str;
     fn no_definition(&self) -> &'static str;
+
+    fn document(&self) -> &'static str;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {
