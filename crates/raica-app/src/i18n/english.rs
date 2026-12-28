@@ -459,6 +459,10 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
         "Export JSON"
     }
 
+    fn export_markdown(&self) -> &'static str {
+        "Export Markdown"
+    }
+
     fn result_file_stem(&self) -> &'static str {
         "results"
     }
@@ -2233,5 +2237,11 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
 
     fn no_definition(&self) -> &'static str {
         "The server returns no definition for this object"
+    }
+
+    fn deep_skip(&self, skip: u64) -> String {
+        format!(
+            "Deep skip: the server reads and throws away {skip} documents before the first row, filter on an indexed field instead"
+        )
     }
 }

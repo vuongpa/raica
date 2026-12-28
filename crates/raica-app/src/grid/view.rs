@@ -1564,6 +1564,7 @@ fn cell_menu(owner: &WeakEntity<DataGrid>, at: CellPosition, menu: Menu, cx: &mu
     let export = [
         (strings.export_csv(), Format::Csv),
         (strings.export_json(), Format::Json),
+        (strings.export_markdown(), Format::Markdown),
     ]
     .into_iter()
     .fold(Menu::new(), |menu, (label, format)| {

@@ -8,27 +8,19 @@ use crate::{
 };
 
 pub fn to_markdown(result: &ResultSet) -> String {
-    let line = |fields: Vec<String>| format!("| {} |\n", fields.join(" | "));
-    let mut output = line(
-        result
-            .columns
-            .iter()
-            .map(|column| markdown_field(&column.name))
-            .collect(),
-    );
-    output.push_str(&line(vec!["---".to_string(); result.columns.len()]));
-    for row in &result.rows {
-        output.push_str(&line(
-            row.iter()
-                .map(|cell| match cell {
-                    Cell::Null => "NULL".to_string(),
-                    Cell::Text(value) => markdown_field(value),
-                    Cell::Binary(length) => markdown_field(&binary_label(*length)),
-                })
-                .collect(),
-        ));
+    rendered(result, TextFormat::Markdown)
+}
+
+fn markdown_row(fields: impl Iterator<Item = String>) -> String {
+    format!("| {} |", fields.collect::<Vec<_>>().join(" | "))
+}
+
+fn markdown_cell(cell: &Cell) -> String {
+    match cell {
+        Cell::Null => "NULL".to_string(),
+        Cell::Text(value) => markdown_field(value),
+        Cell::Binary(length) => markdown_field(&binary_label(*length)),
     }
-    output
 }
 
 fn markdown_field(value: &str) -> String {
@@ -95,6 +87,7 @@ pub enum TextFormat {
     Csv,
     Tsv,
     Json,
+    Markdown,
 }
 
 impl TextFormat {
@@ -102,7 +95,7 @@ impl TextFormat {
         match self {
             TextFormat::Csv => Some(','),
             TextFormat::Tsv => Some('\t'),
-            TextFormat::Json => None,
+            TextFormat::Json | TextFormat::Markdown => None,
         }
     }
 }
@@ -126,8 +119,16 @@ impl<W: Write> TextWriter<W> {
 
     pub fn row(&mut self, columns: &[Column], cells: &[Cell]) -> io::Result<()> {
         self.start(columns)?;
-        match self.format.delimiter() {
-            Some(delimiter) => {
+        match self.format {
+            TextFormat::Markdown => {
+                writeln!(
+                    self.out,
+                    "{}",
+                    markdown_row(cells.iter().map(markdown_cell))
+                )?;
+            }
+            TextFormat::Csv | TextFormat::Tsv => {
+                let delimiter = self.format.delimiter().unwrap_or(',');
                 let fields: Vec<String> = cells
                     .iter()
                     .map(|cell| match cell {
@@ -138,7 +139,7 @@ impl<W: Write> TextWriter<W> {
                     .collect();
                 writeln!(self.out, "{}", fields.join(&delimiter.to_string()))?;
             }
-            None => {
+            TextFormat::Json => {
                 let fields: Vec<String> = self
                     .keys
                     .iter()
@@ -171,12 +172,22 @@ impl<W: Write> TextWriter<W> {
         if self.keys.is_some() {
             return Ok(());
         }
-        if let Some(delimiter) = self.format.delimiter() {
-            let header: Vec<String> = columns
-                .iter()
-                .map(|column| field(&column.name, delimiter))
-                .collect();
-            writeln!(self.out, "{}", header.join(&delimiter.to_string()))?;
+        match self.format {
+            TextFormat::Csv | TextFormat::Tsv => {
+                let delimiter = self.format.delimiter().unwrap_or(',');
+                let header: Vec<String> = columns
+                    .iter()
+                    .map(|column| field(&column.name, delimiter))
+                    .collect();
+                writeln!(self.out, "{}", header.join(&delimiter.to_string()))?;
+            }
+            TextFormat::Markdown => {
+                let header =
+                    markdown_row(columns.iter().map(|column| markdown_field(&column.name)));
+                let separator = markdown_row((0..columns.len()).map(|_| "---".to_string()));
+                writeln!(self.out, "{header}\n{separator}")?;
+            }
+            TextFormat::Json => {}
         }
         self.keys = Some(unique_keys(columns));
         Ok(())
@@ -318,6 +329,20 @@ mod tests {
     }
 
     #[test]
+    fn markdown_escapes_what_would_break_the_table() {
+        let result = ResultSet {
+            columns: vec![Column {
+                name: "a|b".into(),
+                type_name: String::new(),
+                kind: ColumnKind::Text,
+            }],
+            rows: vec![vec![Cell::text("x|y\nz")]],
+            truncated: false,
+        };
+        assert_eq!(to_markdown(&result), "| a\\|b |\n| --- |\n| x\\|y<br>z |\n");
+    }
+
+    #[test]
     fn writes_one_insert_per_row_and_refuses_bytes_it_does_not_hold() {
         let table = TableRef {
             schema: "s".into(),
@@ -354,6 +379,7 @@ mod tests {
         for (format, whole) in [
             (TextFormat::Csv, to_csv(&result)),
             (TextFormat::Json, to_json(&result)),
+            (TextFormat::Markdown, to_markdown(&result)),
         ] {
             let mut writer = TextWriter::new(Vec::new(), format);
             for row in &result.rows {

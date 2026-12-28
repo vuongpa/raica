@@ -18,13 +18,13 @@ use raica_domain::{
     Refusal, Result, SAFE_RUN_HOLD, ScriptFile, ScriptId, ScriptInfo, ServerMessages, Session,
     Sort, TableSummary, Totals, UndoId, Verdict, Work,
     sql::{
-        Risk, Route, Safety, can_filter, can_rerun, left_changed, narrow_filter, repeated_column,
-        result_query, risk_of, route, safety_of, script_statements, value_filter,
+        Risk, Route, Safety, can_filter, can_rerun, left_changed, mongo_large_skip, narrow_filter,
+        repeated_column, result_query, risk_of, route, safety_of, script_statements, value_filter,
     },
 };
 use raica_ui::{
-    Button, CodeEditor, IconName, InputEvent, InputState, LinkClicked, MenuItem, Pane, Rail,
-    Spinner, Split, Tab, TabStrip, TextField, Toolbar,
+    Button, CodeEditor, CompletionSource, IconName, InputEvent, InputState, LinkClicked, MenuItem,
+    Pane, Rail, Spinner, Split, Tab, TabStrip, TextField, Toolbar,
     theme::{Surface, Theme, Tone, size},
 };
 
@@ -48,6 +48,7 @@ use crate::{
     sql::{
         completion::SqlCompletion,
         highlighter,
+        mongo::MongoCompletion,
         object::object_at,
         plan::{RunScope, Segment, plan},
         results::{ResultTab, is_drop_or_alter, replaceable, title_of},
@@ -59,6 +60,10 @@ use crate::{
 const MAX_ROWS: usize = 100_000;
 const SAVE_DELAY: Duration = Duration::from_millis(600);
 const EDITOR_HEIGHT: f32 = 172.;
+
+fn completes(language: QueryLanguage) -> bool {
+    matches!(language, QueryLanguage::Sql | QueryLanguage::Json)
+}
 
 pub enum SqlTabEvent {
     Retargeted,
@@ -272,7 +277,7 @@ impl SqlTab {
     ) -> Self {
         let connection = script.connection;
         let engine = hub.read(cx).engine(connection);
-        let completion = engine.capabilities().language == QueryLanguage::Sql;
+        let completion = completes(engine.capabilities().language);
         let editor = cx.new(|cx| CodeEditor::new(highlighter(engine), window, cx));
         let state = editor.read(cx).state().clone();
         state.update(cx, |state, cx| state.set_value(content, window, cx));
@@ -316,13 +321,18 @@ impl SqlTab {
     }
 
     fn install_completion(&mut self, cx: &mut Context<Self>) {
-        let source = SqlCompletion {
-            hub: self.hub.clone(),
-            key: self.key(cx),
+        let source: Rc<dyn CompletionSource> = match self.engine(cx).capabilities().language {
+            QueryLanguage::Json => Rc::new(MongoCompletion {
+                hub: self.hub.clone(),
+                key: self.key(cx),
+            }),
+            _ => Rc::new(SqlCompletion {
+                hub: self.hub.clone(),
+                key: self.key(cx),
+            }),
         };
-        self.editor.update(cx, |editor, _| {
-            editor.set_completion_source(Rc::new(source))
-        });
+        self.editor
+            .update(cx, |editor, _| editor.set_completion_source(source));
     }
 
     pub fn key(&self, cx: &App) -> SessionKey {
@@ -487,7 +497,7 @@ impl SqlTab {
         self.notice = None;
         self.editor
             .update(cx, |editor, cx| editor.set_error(None, None, cx));
-        if self.engine(cx).capabilities().language == QueryLanguage::Sql {
+        if completes(self.engine(cx).capabilities().language) {
             self.install_completion(cx);
         }
         self.activate(window, cx);
@@ -1450,6 +1460,24 @@ impl SqlTab {
             .on_pin(move |index, _, cx| pin.update(cx, |tab, cx| tab.toggle_pin(index, cx)))
     }
 
+    fn skip_warning(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        if self.engine(cx).capabilities().language != QueryLanguage::Json {
+            return None;
+        }
+        let text = self.editor.read(cx).state().read(cx).value().to_string();
+        let skip = mongo_large_skip(&text)?;
+        let theme = Theme::of(cx);
+        Some(
+            Toolbar::new(Surface::SubBar).child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(theme.ink(Tone::Warning))
+                    .child(tr(cx).deep_skip(skip)),
+            ),
+        )
+    }
+
     fn filter_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let result = self.results.get(self.shown)?;
         if let Some(name) = &result.repeated {
@@ -1608,6 +1636,7 @@ impl SqlTab {
                         [
                             (strings.export_csv(), Format::Csv),
                             (strings.export_json(), Format::Json),
+                            (strings.export_markdown(), Format::Markdown),
                         ]
                         .into_iter()
                         .fold(menu, |menu, (label, format)| {
@@ -1669,11 +1698,16 @@ impl Render for SqlTab {
                     }),
             )
             .child(self.footer(cx));
-        let editor = div()
-            .flex()
-            .size_full()
-            .child(self.rail(cx))
-            .child(div().flex_1().min_w_0().h_full().child(self.editor.clone()));
+        let editor = div().flex().size_full().child(self.rail(cx)).child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .children(self.skip_warning(cx))
+                .child(div().flex_1().min_h_0().child(self.editor.clone())),
+        );
         let answered = !self.results.is_empty() || self.running.is_some() || self.notice.is_some();
         let body = if self.show_results && answered {
             let resized = cx.entity();

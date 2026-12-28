@@ -694,6 +694,10 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
         "Xuất JSON"
     }
 
+    fn export_markdown(&self) -> &'static str {
+        "Xuất Markdown"
+    }
+
     fn result_file_stem(&self) -> &'static str {
         "ket-qua"
     }
@@ -2437,5 +2441,11 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
 
     fn no_definition(&self) -> &'static str {
         "Server không trả về định nghĩa của đối tượng này"
+    }
+
+    fn deep_skip(&self, skip: u64) -> String {
+        format!(
+            "Skip sâu: server phải đọc và bỏ qua {skip} tài liệu trước dòng đầu tiên, hãy lọc theo một trường đã có index"
+        )
     }
 }

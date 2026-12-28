@@ -229,7 +229,11 @@ fn mysql(name: &str, value: &Value, depth: usize, nodes: &mut Vec<Node>) {
             nodes.push(Node {
                 depth,
                 label,
-                rows: number(object.get("rows_examined_per_scan").or_else(|| object.get("rows"))),
+                rows: number(
+                    object
+                        .get("rows_examined_per_scan")
+                        .or_else(|| object.get("rows")),
+                ),
                 cost: number(cost),
                 details: details(object, &MYSQL_NAMED),
             });

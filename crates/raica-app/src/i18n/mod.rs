@@ -150,6 +150,7 @@ pub trait Strings: Sync {
     fn rows(&self, rows: u64) -> String;
     fn export_csv(&self) -> &'static str;
     fn export_json(&self) -> &'static str;
+    fn export_markdown(&self) -> &'static str;
     fn result_file_stem(&self) -> &'static str;
     fn completion_table(&self) -> &'static str;
 
@@ -563,6 +564,8 @@ pub trait Strings: Sync {
     fn types_folder(&self) -> &'static str;
     fn view_definition(&self) -> &'static str;
     fn no_definition(&self) -> &'static str;
+
+    fn deep_skip(&self, skip: u64) -> String;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {

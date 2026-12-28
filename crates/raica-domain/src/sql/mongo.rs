@@ -2,7 +2,7 @@ use std::{ops::Range, str::FromStr};
 
 use serde_json::{Map, Value};
 
-const FIND_KEYS: [&str; 7] = [
+pub const FIND_KEYS: [&str; 7] = [
     "collection",
     "filter",
     "projection",
@@ -12,9 +12,9 @@ const FIND_KEYS: [&str; 7] = [
     "maxTimeMS",
 ];
 
-const AGGREGATE_KEYS: [&str; 3] = ["collection", "pipeline", "maxTimeMS"];
+pub const AGGREGATE_KEYS: [&str; 3] = ["collection", "pipeline", "maxTimeMS"];
 
-const READ_STAGES: [&str; 27] = [
+pub const READ_STAGES: [&str; 27] = [
     "$match",
     "$project",
     "$group",
@@ -42,6 +42,29 @@ const READ_STAGES: [&str; 27] = [
     "$documents",
     "$unionWith",
     "$graphLookup",
+];
+
+pub const FILTER_OPERATORS: [&str; 20] = [
+    "$eq",
+    "$ne",
+    "$gt",
+    "$gte",
+    "$lt",
+    "$lte",
+    "$in",
+    "$nin",
+    "$all",
+    "$elemMatch",
+    "$exists",
+    "$type",
+    "$size",
+    "$mod",
+    "$regex",
+    "$not",
+    "$and",
+    "$or",
+    "$nor",
+    "$expr",
 ];
 
 const BLOCKED_KEYS: [&str; 10] = [
@@ -105,6 +128,26 @@ pub fn mongo_pipeline_reads(pipeline: &str) -> bool {
         Some(value @ Value::Array(_)) => !has_blocked(&value) && pipeline_value_ok(&value),
         _ => false,
     }
+}
+
+const SKIP_WARN: u64 = 10_000;
+
+pub fn mongo_large_skip(text: &str) -> Option<u64> {
+    let Some(Value::Object(object)) = parse(text) else {
+        return None;
+    };
+    let mut skips = Vec::new();
+    if let Some(value) = object.get("skip").and_then(Value::as_u64) {
+        skips.push(value);
+    }
+    if let Some(Value::Array(stages)) = object.get("pipeline") {
+        for stage in stages.iter().filter_map(Value::as_object) {
+            if let Some(value) = stage.get("$skip").and_then(Value::as_u64) {
+                skips.push(value);
+            }
+        }
+    }
+    skips.into_iter().max().filter(|value| *value > SKIP_WARN)
 }
 
 pub(super) fn mongo_one_statement(text: &str) -> bool {
@@ -275,6 +318,20 @@ mod tests {
     }
 
     #[test]
+    fn the_suggested_vocabulary_is_vocabulary_the_guard_allows() {
+        for stage in READ_STAGES {
+            let mut body = Map::new();
+            body.insert(stage.to_string(), Value::Object(Map::new()));
+            assert!(stage_ok(&Value::Object(body)), "{stage}");
+        }
+        for operator in FILTER_OPERATORS {
+            let statement = format!(r#"{{"collection":"c","filter":{{"{operator}":1}}}}"#);
+            assert!(!BLOCKED_KEYS.contains(&operator), "{operator}");
+            assert!(mongo_reads(&statement), "{statement}");
+        }
+    }
+
+    #[test]
     fn mongo_reads_rejects_raw_commands_arrays_and_writes() {
         for statement in [
             "",
@@ -386,6 +443,30 @@ mod tests {
             r#"[{"$match":{}},{"$project":{"$where":"x"}}]"#,
         ] {
             assert!(!mongo_pipeline_reads(pipeline), "{pipeline}");
+        }
+    }
+
+    #[test]
+    fn a_skip_past_the_warning_threshold_is_reported() {
+        assert_eq!(
+            mongo_large_skip(r#"{"collection":"c","skip":25000}"#),
+            Some(25_000)
+        );
+        assert_eq!(
+            mongo_large_skip(
+                r#"{"collection":"c","pipeline":[{"$sort":{"a":1}},{"$skip":90000},{"$limit":10}]}"#
+            ),
+            Some(90_000)
+        );
+        for quiet in [
+            r#"{"collection":"c","skip":500}"#,
+            r#"{"collection":"c","skip":10000}"#,
+            r#"{"collection":"c","pipeline":[{"$skip":10000}]}"#,
+            r#"{"collection":"c","skip":"25000"}"#,
+            r#"{"collection":"c","filter":{"skip":25000}}"#,
+            "not json",
+        ] {
+            assert_eq!(mongo_large_skip(quiet), None, "{quiet}");
         }
     }
 }
