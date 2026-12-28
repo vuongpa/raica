@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+New:
+
+- **MongoDB:** read-only support. Browse databases and collections, run `find` and `aggregate` queries written as JSON, view documents in a tree with type badges, autocomplete collections, fields and query operators, and export results as JSON, CSV, TSV or Markdown. A find or aggregate can carry `maxTimeMS`, and a query that skips past 10,000 documents says so before it runs. Connections take an optional auth source and replica set. Writes, raw commands and `mongodb+srv` URIs are refused by design.
+- **Redis:** read-only support: browse servers, databases, keys and values.
+- **Oracle:** read-only support: browse schemas and tables and run queries.
+- **MariaDB:** explain plans and slow-query digests. Raica never proposes `EXPLAIN ANALYZE`, which would execute the statement.
+
 ## 0.5.0
 
 MariaDB, CockroachDB and TiDB are database types of their own. PostgreSQL, MySQL and SQLite connections work as before, apart from the fixes below.
