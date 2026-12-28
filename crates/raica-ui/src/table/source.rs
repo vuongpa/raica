@@ -55,6 +55,7 @@ impl Column {
 #[derive(Clone, Debug, Default)]
 pub struct Cell {
     pub(super) text: Option<SharedString>,
+    pub(super) tag: Option<SharedString>,
     pub(super) edited: bool,
     pub(super) link: bool,
 }
@@ -67,9 +68,15 @@ impl Cell {
     pub fn text(text: impl Into<SharedString>) -> Self {
         Self {
             text: Some(text.into()),
+            tag: None,
             edited: false,
             link: false,
         }
+    }
+
+    pub fn tag(mut self, tag: impl Into<SharedString>) -> Self {
+        self.tag = Some(tag.into());
+        self
     }
 
     pub fn edited(mut self, edited: bool) -> Self {

@@ -566,6 +566,8 @@ pub trait Strings: Sync {
     fn no_definition(&self) -> &'static str;
 
     fn deep_skip(&self, skip: u64) -> String;
+
+    fn document(&self) -> &'static str;
 }
 
 pub fn strings(language: Language) -> &'static dyn Strings {

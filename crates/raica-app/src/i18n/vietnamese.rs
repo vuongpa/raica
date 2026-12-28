@@ -2448,4 +2448,8 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
             "Skip sâu: server phải đọc và bỏ qua {skip} tài liệu trước dòng đầu tiên, hãy lọc theo một trường đã có index"
         )
     }
+
+    fn document(&self) -> &'static str {
+        "Tài liệu"
+    }
 }

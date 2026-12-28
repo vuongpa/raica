@@ -2244,4 +2244,8 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
             "Deep skip: the server reads and throws away {skip} documents before the first row, filter on an indexed field instead"
         )
     }
+
+    fn document(&self) -> &'static str {
+        "Document"
+    }
 }

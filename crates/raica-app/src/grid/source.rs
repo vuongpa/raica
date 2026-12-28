@@ -5,7 +5,7 @@ use raica_domain::{Cell, ColumnKind, ResultSet, Sort};
 use raica_ui::{Column, IconName, RowMark, SortDirection, TableSource};
 
 use crate::{
-    grid::{ChangeSet, EditAccess, Lock, changes},
+    grid::{ChangeSet, EditAccess, Lock, changes, document},
     i18n::Strings,
 };
 
@@ -63,8 +63,24 @@ impl GridSource {
     }
 
     pub fn display(&self, row: usize, column: usize) -> raica_ui::Cell {
+        let json = self
+            .result
+            .columns
+            .get(column)
+            .is_some_and(|column| column.kind == ColumnKind::Json);
         let cell = match self.value(row, column) {
-            Some(Cell::Text(value)) => raica_ui::Cell::text(value.to_string()),
+            Some(Cell::Text(value)) => {
+                let cell = raica_ui::Cell::text(value.to_string());
+                let tag = if json {
+                    document::type_tag(value)
+                } else {
+                    None
+                };
+                match tag {
+                    Some(tag) => cell.tag(tag),
+                    None => cell,
+                }
+            }
             Some(Cell::Binary(length)) => raica_ui::Cell::text(self.strings.bytes(*length as u64)),
             Some(Cell::Null) => raica_ui::Cell::null(),
             None if self.is_new(row) => raica_ui::Cell::text(self.strings.default_value()),

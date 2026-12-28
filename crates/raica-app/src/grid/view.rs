@@ -14,14 +14,14 @@ use raica_domain::{
 use raica_ui::{
     Button, CellPosition, Checkbox, DataTable, DataTableEvent, Escape, FindBar, IconName,
     InputEvent, InputState, Menu, MenuItem, Pane, SidePanel, Split, TableSource as _, TextArea,
-    TextareaState,
-    theme::{Theme, size},
+    TextareaState, TreeEvent, TreeView,
+    theme::{Surface, Theme, size},
 };
 
 use crate::{
     export::{self, Format},
     grid::{
-        EditAccess, Lock,
+        EditAccess, Lock, document,
         find::{self, Seek},
         source::{GridSource, RecordSource},
     },
@@ -177,6 +177,12 @@ pub struct DataGrid {
     pretty_of: Option<(SharedString, bool)>,
     formatted: bool,
     loaded: Option<Loaded>,
+    doc: Entity<TreeView>,
+    doc_mode: bool,
+    doc_of: Option<(Option<CellPosition>, String)>,
+    doc_full: HashSet<String>,
+    doc_truncated: HashSet<String>,
+    doc_inspectable: bool,
     pub insert_target: Option<(Engine, TableRef)>,
     pub language: QueryLanguage,
     pub narrowing: Narrowing,
@@ -212,6 +218,8 @@ impl DataGrid {
         });
         let value = cx.new(|cx| TextareaState::new(window, cx));
         let pretty = cx.new(|cx| TextareaState::new(window, cx));
+        let doc = cx.new(TreeView::new);
+        doc.update(cx, |tree, _| tree.set_surface(Surface::Frame));
         let query = cx.new(|cx| InputState::new(window, cx).placeholder(tr(cx).find_in_rows()));
         let subscriptions = vec![
             cx.subscribe_in(&table, window, |grid, _, event, window, cx| {
@@ -219,6 +227,11 @@ impl DataGrid {
             }),
             cx.subscribe_in(&record, window, |grid, _, event, window, cx| {
                 grid.on_record(event, window, cx)
+            }),
+            cx.subscribe(&doc, |grid, _, event, cx| {
+                if let TreeEvent::Activated(id) = event {
+                    grid.activate_doc(id, cx);
+                }
             }),
             cx.subscribe(&value, |_, _, event, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -247,6 +260,12 @@ impl DataGrid {
             pretty_of: None,
             formatted: true,
             loaded: None,
+            doc,
+            doc_mode: false,
+            doc_of: None,
+            doc_full: HashSet::new(),
+            doc_truncated: HashSet::new(),
+            doc_inspectable: false,
             insert_target: None,
             language: QueryLanguage::Sql,
             narrowing: Narrowing::Off,
@@ -642,7 +661,10 @@ impl DataGrid {
         self.apply_draft(cx);
         self.panel_open = !self.panel_open;
         self.loaded = None;
-        if !self.panel_open {
+        if self.panel_open {
+            self.sync_tree(cx);
+            self.doc_mode = self.doc_inspectable;
+        } else {
             self.focus(window, cx);
         }
         cx.notify();
@@ -723,7 +745,7 @@ impl DataGrid {
 
     fn begin_edit(&mut self, at: CellPosition, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.text_of(at, cx);
-        if needs_panel(&text) {
+        if self.inspectable(at, &text, cx) || needs_panel(&text) {
             return self.open_value(window, cx);
         }
         if self.refuses(at, window, cx) {
@@ -734,6 +756,66 @@ impl DataGrid {
         });
     }
 
+    fn json_column(&self, column: usize, cx: &App) -> bool {
+        self.source(cx)
+            .result
+            .columns
+            .get(column)
+            .is_some_and(|column| column.kind == ColumnKind::Json)
+    }
+
+    fn inspectable(&self, at: CellPosition, text: &str, cx: &App) -> bool {
+        self.json_column(at.column, cx) && document::parse(text).is_some()
+    }
+
+    fn activate_doc(&mut self, id: &SharedString, cx: &mut Context<Self>) {
+        let id = id.as_ref().to_string();
+        if !self.doc_truncated.contains(&id) {
+            return;
+        }
+        self.doc_truncated.remove(&id);
+        self.doc_full.insert(id);
+        if let Some((_, text)) = self.doc_of.clone() {
+            self.rebuild_tree(&text, cx);
+        }
+    }
+
+    fn sync_tree(&mut self, cx: &mut Context<Self>) {
+        let cell = self.table.read(cx).cursor();
+        let text = cell.map(|at| self.text_of(at, cx)).unwrap_or_default();
+        if self
+            .doc_of
+            .as_ref()
+            .is_some_and(|(loaded, loaded_text)| *loaded == cell && *loaded_text == text)
+        {
+            return;
+        }
+        self.doc_full.clear();
+        self.doc_of = Some((cell, text.clone()));
+        self.rebuild_tree(&text, cx);
+    }
+
+    fn rebuild_tree(&mut self, text: &str, cx: &mut Context<Self>) {
+        let json = self
+            .doc_of
+            .as_ref()
+            .and_then(|(cell, _)| *cell)
+            .is_some_and(|at| self.json_column(at.column, cx));
+        let built = if json {
+            let parsed = document::parse(text);
+            self.doc_inspectable = parsed.is_some();
+            parsed
+                .map(|value| document::build(&value, &self.doc_full))
+                .unwrap_or_else(document::Document::empty)
+        } else {
+            self.doc_inspectable = false;
+            document::Document::empty()
+        };
+        self.doc_truncated = built.truncated;
+        let nodes = document::tree_nodes(&built.nodes);
+        self.doc.update(cx, |tree, cx| tree.set_nodes(nodes, cx));
+    }
+
     fn open_value(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.table.read(cx).cursor().is_none() {
             return;
@@ -741,12 +823,18 @@ impl DataGrid {
         self.panel_open = true;
         self.loaded = None;
         self.sync_panel(window, cx);
-        let shown = if self.sync_pretty(window, cx) && self.formatted {
-            &self.pretty
+        self.sync_tree(cx);
+        self.doc_mode = self.doc_inspectable;
+        if self.doc_mode {
+            self.doc.focus_handle(cx).focus(window, cx);
         } else {
-            &self.value
-        };
-        shown.focus_handle(cx).focus(window, cx);
+            let shown = if self.sync_pretty(window, cx) && self.formatted {
+                &self.pretty
+            } else {
+                &self.value
+            };
+            shown.focus_handle(cx).focus(window, cx);
+        }
         cx.notify();
     }
 
@@ -1222,8 +1310,17 @@ impl DataGrid {
                 _ => None,
             });
         let locked = at.is_none() || lock.is_some();
-        let note = note
-            .or_else(|| (formatted && !locked).then(|| strings.formatted_value_note().to_string()));
+        if self.doc_mode && !self.doc_inspectable {
+            self.doc_mode = false;
+        }
+        let document_mode = self.doc_mode && self.doc_inspectable;
+        let note = if document_mode {
+            note
+        } else {
+            note.or_else(|| {
+                (formatted && !locked).then(|| strings.formatted_value_note().to_string())
+            })
+        };
         let theme = Theme::of(cx);
         let hint = theme.palette.hint;
         let owner = cx.entity().downgrade();
@@ -1239,98 +1336,153 @@ impl DataGrid {
         } else {
             self.value.clone()
         };
-        SidePanel::new("value-panel")
+        let body = if document_mode {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .gap(size::GAP)
+                .p(size::PADDING)
+                .child(div().flex_none().truncate().child(title))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .child(self.doc.clone().into_any_element()),
+                )
+                .children(note.map(|note| div().text_color(hint).child(note)))
+                .child(
+                    div().flex().flex_wrap().gap(size::BAR_GAP).child(
+                        Button::new("value-copy")
+                            .label(strings.copy())
+                            .disabled(at.is_none())
+                            .on_click(move |_, _, cx| {
+                                copy.update(cx, |grid, cx| {
+                                    let text = shown.read(cx).value().to_string();
+                                    grid.put(text, cx);
+                                })
+                                .ok();
+                            }),
+                    ),
+                )
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .gap(size::GAP)
+                .p(size::PADDING)
+                .child(div().flex_none().truncate().child(title))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h(size::value_height(cx))
+                        .child(TextArea::new(&shown).code().readonly(locked || formatted)),
+                )
+                .children(formattable.then(|| {
+                    Checkbox::new("value-format")
+                        .label(strings.format_json())
+                        .checked(formatted)
+                        .on_change(move |checked, _, cx| {
+                            format
+                                .update(cx, |grid, cx| {
+                                    grid.formatted = checked;
+                                    cx.notify();
+                                })
+                                .ok();
+                        })
+                }))
+                .children(note.map(|note| div().text_color(hint).child(note)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(size::BAR_GAP)
+                        .child(
+                            Button::new("value-apply")
+                                .primary()
+                                .label(strings.apply())
+                                .disabled(locked || self.draft(cx).is_none())
+                                .on_click(move |_, window, cx| {
+                                    apply
+                                        .update(cx, |grid, cx| {
+                                            grid.apply_draft(cx);
+                                            grid.focus(window, cx);
+                                        })
+                                        .ok();
+                                }),
+                        )
+                        .child(
+                            Button::new("value-null")
+                                .label(strings.set_null())
+                                .disabled(locked)
+                                .on_click(move |_, window, cx| {
+                                    null.update(cx, |grid, cx| {
+                                        grid.loaded = None;
+                                        grid.run(Command::SetNull, window, cx)
+                                    })
+                                    .ok();
+                                }),
+                        )
+                        .child(
+                            Button::new("value-copy")
+                                .label(strings.copy())
+                                .disabled(at.is_none())
+                                .on_click(move |_, _, cx| {
+                                    copy.update(cx, |grid, cx| {
+                                        let text = shown.read(cx).value().to_string();
+                                        grid.put(text, cx);
+                                    })
+                                    .ok();
+                                }),
+                        )
+                        .child(
+                            Button::new("value-save")
+                                .label(strings.save_to_file())
+                                .disabled(!saveable)
+                                .on_click(move |_, window, cx| {
+                                    save.update(cx, |grid, cx| grid.save_value(window, cx)).ok();
+                                }),
+                        ),
+                )
+        };
+        let mut panel = SidePanel::new("value-panel");
+        if self.doc_inspectable {
+            panel = panel.segment(strings.document());
+        }
+        let switch = owner.clone();
+        panel
             .segment(strings.value())
-            .selected(0)
+            .selected(usize::from(document_mode))
+            .on_select(move |index, window, cx| {
+                switch
+                    .update(cx, |grid, cx| {
+                        grid.doc_mode = index == 0 && grid.doc_inspectable;
+                        if grid.doc_mode {
+                            grid.sync_tree(cx);
+                            grid.doc.focus_handle(cx).focus(window, cx);
+                        } else {
+                            let shown = if grid.sync_pretty(window, cx) && grid.formatted {
+                                &grid.pretty
+                            } else {
+                                &grid.value
+                            };
+                            shown.focus_handle(cx).focus(window, cx);
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+            })
             .on_close(move |window, cx| {
                 owner
                     .update(cx, |grid, cx| grid.toggle_panel(window, cx))
                     .ok();
             })
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .gap(size::GAP)
-                    .p(size::PADDING)
-                    .child(div().flex_none().truncate().child(title))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h(size::value_height(cx))
-                            .child(TextArea::new(&shown).code().readonly(locked || formatted)),
-                    )
-                    .children(formattable.then(|| {
-                        Checkbox::new("value-format")
-                            .label(strings.format_json())
-                            .checked(formatted)
-                            .on_change(move |checked, _, cx| {
-                                format
-                                    .update(cx, |grid, cx| {
-                                        grid.formatted = checked;
-                                        cx.notify();
-                                    })
-                                    .ok();
-                            })
-                    }))
-                    .children(note.map(|note| div().text_color(hint).child(note)))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(size::BAR_GAP)
-                            .child(
-                                Button::new("value-apply")
-                                    .primary()
-                                    .label(strings.apply())
-                                    .disabled(locked || self.draft(cx).is_none())
-                                    .on_click(move |_, window, cx| {
-                                        apply
-                                            .update(cx, |grid, cx| {
-                                                grid.apply_draft(cx);
-                                                grid.focus(window, cx);
-                                            })
-                                            .ok();
-                                    }),
-                            )
-                            .child(
-                                Button::new("value-null")
-                                    .label(strings.set_null())
-                                    .disabled(locked)
-                                    .on_click(move |_, window, cx| {
-                                        null.update(cx, |grid, cx| {
-                                            grid.loaded = None;
-                                            grid.run(Command::SetNull, window, cx)
-                                        })
-                                        .ok();
-                                    }),
-                            )
-                            .child(
-                                Button::new("value-copy")
-                                    .label(strings.copy())
-                                    .disabled(at.is_none())
-                                    .on_click(move |_, _, cx| {
-                                        copy.update(cx, |grid, cx| {
-                                            let text = shown.read(cx).value().to_string();
-                                            grid.put(text, cx);
-                                        })
-                                        .ok();
-                                    }),
-                            )
-                            .child(
-                                Button::new("value-save")
-                                    .label(strings.save_to_file())
-                                    .disabled(!saveable)
-                                    .on_click(move |_, window, cx| {
-                                        save.update(cx, |grid, cx| grid.save_value(window, cx))
-                                            .ok();
-                                    }),
-                            ),
-                    ),
-            )
+            .child(body)
     }
 }
 
@@ -1338,6 +1490,7 @@ impl Render for DataGrid {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.panel_open {
             self.sync_panel(window, cx);
+            self.sync_tree(cx);
         }
         macro_rules! forward {
             ($action:ty, $command:expr) => {
