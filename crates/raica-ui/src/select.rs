@@ -5,6 +5,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _,
 };
 use gpui_base::ElementExt as _;
+use kiki_style::rules;
 
 use crate::{
     focus::tab_stop,
@@ -135,20 +136,14 @@ impl RenderOnce for Select {
             .when_some(self.shrink_to, |this, min| this.flex_shrink_1().min_w(min))
             .bg(surface.field)
             .border_1()
-            .border_color(if disabled {
-                theme.palette.disabled_border
-            } else {
-                surface.field_border
-            })
+            .border_color(surface.field_border)
             .rounded(theme.shape.radius)
-            .shadow(theme.shadows.field.clone())
-            .text_color(if disabled {
-                theme.palette.disabled_text
-            } else if empty {
+            .text_color(if empty {
                 theme.palette.hint
             } else {
                 surface.text
             })
+            .when(disabled, |this| this.opacity(rules::DISABLED_OPACITY))
             .children(self.icon.map(Icon::new))
             .child(div().flex_1().min_w_0().truncate().child(label))
             .child(

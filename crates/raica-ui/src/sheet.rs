@@ -52,6 +52,7 @@ impl Sheet {
             .bg(content.background)
             .border_l_1()
             .border_color(theme.palette.strong_border)
+            .rounded_l(theme.shape.dialog_radius)
             .shadow(theme.shadows.dialog.clone())
             .font_family(theme.font.clone())
             .text_size(size::font(cx))

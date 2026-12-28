@@ -15,7 +15,7 @@ use kiki_ui::action_shortcut;
 use crate::{
     icon::{Icon, IconName},
     menu::{Menu, MenuEntry, MenuItem},
-    theme::{Surface, Theme, Tone, size},
+    theme::{ControlKind, Surface, Theme, Tone, size},
     window_ext::WindowExt as _,
 };
 
@@ -247,10 +247,10 @@ impl MenuView {
         let menu = theme.surface(Surface::Menu);
         let text = if item.disabled {
             theme.palette.disabled_text
+        } else if item.tone == Tone::Danger {
+            theme.palette.control(ControlKind::Danger).text
         } else if highlighted {
             menu.selected_text
-        } else if item.tone == Tone::Danger {
-            theme.tone(Tone::Danger).solid
         } else {
             menu.text
         };
@@ -277,12 +277,15 @@ impl MenuView {
         let (disabled_text, grid_line) = (theme.palette.disabled_text, theme.palette.grid_line);
         let shape = theme.shape;
         let highlighted = level.highlighted == Some(index) && entry.selectable();
-        let marks = level.menu.has_marks();
-        let secondary = if highlighted {
-            content.selected_text
+        let danger = matches!(entry, MenuEntry::Item(item) if item.tone == Tone::Danger);
+        let danger_style = theme.palette.control(ControlKind::Danger);
+        let marked = if danger {
+            danger_style.text
         } else {
-            content.secondary
+            content.selected_text
         };
+        let marks = level.menu.has_marks();
+        let secondary = if highlighted { marked } else { content.secondary };
         let rows = level.rows.clone();
         let row = div()
             .id(("menu-entry", depth * 1000 + index))
@@ -294,7 +297,12 @@ impl MenuView {
             .mx(shape.row_inset)
             .rounded(shape.row_radius)
             .when(highlighted, |this| {
-                this.bg(content.selected).text_color(content.selected_text)
+                let tint = if danger {
+                    danger_style.hover
+                } else {
+                    content.selected
+                };
+                this.bg(tint).text_color(marked)
             })
             .on_prepaint(move |bounds, _, _| {
                 if let Some(slot) = rows.borrow_mut().get_mut(index) {
@@ -323,7 +331,7 @@ impl MenuView {
                             .children(mark.map(|icon| {
                                 let icon = Icon::new(icon);
                                 if highlighted {
-                                    icon.color(content.selected_text)
+                                    icon.color(secondary)
                                 } else {
                                     icon
                                 }
@@ -407,7 +415,7 @@ impl MenuView {
                         .py(theme.shape.menu_padding)
                         .bg(content.background)
                         .border_1()
-                        .border_color(content.field_border)
+                        .border_color(content.border)
                         .rounded(theme.shape.menu_radius)
                         .shadow(theme.shadows.menu.clone())
                         .font_family(theme.font.clone())

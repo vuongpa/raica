@@ -2,11 +2,11 @@ use std::{ops::Range, rc::Rc};
 
 use gpui::{
     AnyElement, App, Axis, ElementId, IntoElement, ParentElement, Pixels, RenderOnce, Styled,
-    Window, div, prelude::FluentBuilder as _,
+    Window, div, prelude::FluentBuilder as _, solid_background,
 };
 use gpui_base::{h_resizable, resizable_panel, v_resizable};
 
-use crate::theme::{Surface, Theme, size};
+use crate::theme::{Theme, size};
 
 #[derive(Default)]
 pub struct Pane {
@@ -96,7 +96,6 @@ impl RenderOnce for Split {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
         let background = theme.palette.split;
-        let border = theme.surface(Surface::Frame).border;
         let accent = theme.palette.accent;
         let axis = self.axis;
         let group = match axis {
@@ -104,28 +103,21 @@ impl RenderOnce for Split {
             Axis::Vertical => v_resizable(self.id),
         };
         let group = group.with_handle_appearance(Rc::new(move |handle, _, _| {
-            let color = if handle.is_active() { accent } else { border };
+            let fill = if handle.is_active() {
+                solid_background(accent)
+            } else {
+                background
+            };
             let offset = -(size::SPLIT - size::BORDER) / 2.;
             Some(
                 div()
                     .absolute()
-                    .bg(background)
-                    .border_color(color)
+                    .bg(fill)
                     .map(|this| match axis {
-                        Axis::Horizontal => this
-                            .top_0()
-                            .bottom_0()
-                            .w(size::SPLIT)
-                            .ml(offset)
-                            .border_l_1()
-                            .border_r_1(),
-                        Axis::Vertical => this
-                            .left_0()
-                            .right_0()
-                            .h(size::SPLIT)
-                            .mt(offset)
-                            .border_t_1()
-                            .border_b_1(),
+                        Axis::Horizontal => {
+                            this.top_0().bottom_0().w(size::SPLIT).ml(offset)
+                        }
+                        Axis::Vertical => this.left_0().right_0().h(size::SPLIT).mt(offset),
                     })
                     .into_any_element(),
             )

@@ -1,4 +1,5 @@
 use gpui::{App, Pixels, Point, point, px};
+use kiki_style::rules;
 use raica_domain::{Density, LineSpacing, Settings};
 
 use super::Theme;
@@ -7,19 +8,19 @@ pub const BORDER: Pixels = px(1.);
 pub const MARKER: Pixels = px(2.);
 pub const DOT: Pixels = px(7.);
 pub const GAP: Pixels = px(6.);
-pub const ICON_GAP: Pixels = px(5.);
-pub const BAR_GAP: Pixels = px(4.);
+pub const ICON_GAP: Pixels = px(rules::spacing::SM);
+pub const BAR_GAP: Pixels = px(rules::spacing::XS);
 pub const TIGHT_GAP: Pixels = px(2.);
-pub const PADDING: Pixels = px(7.);
-pub const GHOST_PADDING: Pixels = px(4.);
-pub const CELL_PADDING: Pixels = px(6.);
-pub const HEADER_PADDING: Pixels = px(8.);
-pub const FIELD_PADDING: Pixels = px(6.);
-pub const PANEL_PADDING: Pixels = px(12.);
-pub const TAB_PADDING: Pixels = px(8.);
+pub const PADDING: Pixels = px(rules::spacing::MD);
+pub const GHOST_PADDING: Pixels = px(rules::spacing::XS);
+pub const CELL_PADDING: Pixels = px(rules::spacing::SM);
+pub const HEADER_PADDING: Pixels = px(rules::spacing::MD);
+pub const FIELD_PADDING: Pixels = px(rules::spacing::SM);
+pub const PANEL_PADDING: Pixels = px(rules::spacing::XL);
+pub const TAB_PADDING: Pixels = px(rules::spacing::MD);
 pub const INDENT: Pixels = px(14.);
-pub const TREE_PADDING: Pixels = px(4.);
-pub const SEPARATOR_MARGIN: Pixels = px(3.);
+pub const TREE_PADDING: Pixels = px(rules::spacing::XS);
+pub const SEPARATOR_MARGIN: Pixels = px(rules::spacing::XS);
 pub const SPLIT: Pixels = px(5.);
 pub const SCROLLBAR: Pixels = px(10.);
 pub const SCROLLBAR_THUMB: Pixels = px(6.);
@@ -72,7 +73,7 @@ fn editor_text(cx: &App) -> f32 {
 }
 
 fn leading(size: f32) -> Pixels {
-    px((size * 1.25).round())
+    px((size * 1.4).round())
 }
 
 fn tall(cx: &App, at_base: f32) -> Pixels {
@@ -96,7 +97,12 @@ pub fn font(cx: &App) -> Pixels {
 }
 
 pub fn small_font(cx: &App) -> Pixels {
-    px(text(cx) - 1.)
+    let size = text(cx);
+    px(if size <= rules::text::CODE {
+        size - 0.5
+    } else {
+        size - 1.
+    })
 }
 
 pub fn line(cx: &App) -> Pixels {
@@ -148,9 +154,6 @@ pub fn tab_bar(cx: &App) -> Pixels {
     tall(cx, 26.)
 }
 
-pub fn tab(cx: &App) -> Pixels {
-    tall(cx, 23.)
-}
 
 pub fn tab_active(cx: &App) -> Pixels {
     tall(cx, 25.)

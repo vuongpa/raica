@@ -60,8 +60,6 @@ pub struct ControlStyle {
 
 #[derive(Clone, Copy)]
 pub struct TabStyle {
-    pub background: Background,
-    pub border: Hsla,
     pub text: Hsla,
     pub line: Option<Hsla>,
 }
@@ -101,11 +99,9 @@ pub struct Shape {
     pub checkbox_radius: Pixels,
     pub menu_radius: Pixels,
     pub menu_padding: Pixels,
-    pub tab_radius: Pixels,
     pub row_radius: Pixels,
     pub row_inset: Pixels,
     pub dialog_radius: Pixels,
-    pub card_radius: Pixels,
     pub panel_radius: Pixels,
     pub panel_gap: Pixels,
     pub panel_border: Pixels,
@@ -113,8 +109,6 @@ pub struct Shape {
 
 #[derive(Clone, Default)]
 pub struct Shadows {
-    pub control: Vec<BoxShadow>,
-    pub field: Vec<BoxShadow>,
     pub menu: Vec<BoxShadow>,
     pub panel: Vec<BoxShadow>,
     pub dialog: Vec<BoxShadow>,
@@ -155,7 +149,6 @@ pub struct Palette {
     pub row_deleted: Hsla,
     pub cell_edited: Hsla,
     pub disabled_text: Hsla,
-    pub disabled_border: Hsla,
     pub grid_line: Hsla,
     pub null_text: Hsla,
     pub hint: Hsla,

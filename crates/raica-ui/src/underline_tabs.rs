@@ -66,6 +66,7 @@ impl RenderOnce for UnderlineTabs {
                 .h_full()
                 .border_b_2()
                 .border_color(if active { accent } else { transparent_black() })
+                .when(!active, |this| this.text_color(content.secondary))
                 .when(active, |this| this.font_weight(FontWeight::SEMIBOLD))
                 .child(label)
                 .when(reachable, |this| tab_stop(this, true, cx))

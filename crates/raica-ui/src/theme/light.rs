@@ -42,11 +42,9 @@ pub(super) fn shape(radius: f32) -> Shape {
         checkbox_radius: r(rules::radius::CHECKBOX),
         menu_radius: r(rules::radius::MENU),
         menu_padding: px(4.),
-        tab_radius: r(rules::radius::CONTROL),
         row_radius: r(rules::radius::ROW),
         row_inset: px(4.),
         dialog_radius: r(rules::radius::DIALOG),
-        card_radius: r(rules::radius::CARD),
         panel_radius: px(0.),
         panel_gap: px(0.),
         panel_border: px(0.),
@@ -97,13 +95,13 @@ fn shadow(color: u32, offset: f32, blur: f32, inset: bool) -> BoxShadow {
 }
 
 pub(super) fn shadows() -> Shadows {
-    let floating = shadow(0x1e325026, 4., 12., false);
     Shadows {
-        control: Vec::new(),
-        field: Vec::new(),
-        menu: vec![floating.clone()],
+        menu: vec![shadow(0x1e325026, 3., 10., false)],
         panel: Vec::new(),
-        dialog: vec![floating],
+        dialog: vec![
+            shadow(0x1e325014, 2., 6., false),
+            shadow(0x1e32502e, 12., 32., false),
+        ],
     }
 }
 
@@ -191,14 +189,10 @@ pub(super) fn palette(chosen: Accent) -> Palette {
             border: transparent_black(),
         },
         tab: TabStyle {
-            background: solid_background(transparent_black()),
-            border: transparent_black(),
             text: color(k.mute.0),
             line: None,
         },
         tab_active: TabStyle {
-            background: fill(k.surface.0),
-            border: color(k.line.0),
             text,
             line: Some(color(chosen.accent)),
         },
@@ -240,7 +234,6 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         row_deleted: color(k.del_soft.0),
         cell_edited: color(k.warn_soft.0),
         disabled_text: color(k.mute.mix(Color::WHITE, 0.45).0),
-        disabled_border: color(k.line.0),
         grid_line: color(k.line.0),
         null_text: color(k.mute.0),
         hint: color(k.mute.0),

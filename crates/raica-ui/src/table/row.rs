@@ -66,7 +66,10 @@ impl<S: TableSource> DataTable<S> {
                     .px(size::CELL_PADDING)
                     .bg(header.background)
                     .border_r_1()
-                    .border_b_1()
+                    .when(
+                        theme.settings.grid.lines != GridLines::None,
+                        |this| this.border_b_1(),
+                    )
                     .border_color(header.border)
                     .text_color(header.text)
                     .when(selected_row, |this| this.bg(theme.palette.cell_range))

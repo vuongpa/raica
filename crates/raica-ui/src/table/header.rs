@@ -39,9 +39,6 @@ impl<S: TableSource> DataTable<S> {
                     .px(size::HEADER_PADDING)
                     .overflow_hidden()
                     .bg(style.background)
-                    .border_r_1()
-                    .border_b_1()
-                    .border_color(style.border)
                     .children(
                         column
                             .icon

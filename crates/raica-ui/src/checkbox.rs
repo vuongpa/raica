@@ -4,6 +4,7 @@ use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _,
 };
+use kiki_style::rules;
 
 use crate::{
     focus::tab_stop,
@@ -62,18 +63,12 @@ impl RenderOnce for Checkbox {
         let content = theme.surface(Surface::Content);
         let checked = self.checked;
         let change = self.on_change.filter(|_| !self.disabled);
-        let border = if self.disabled {
-            theme.palette.disabled_border
-        } else if checked {
+        let border = if checked {
             theme.palette.accent
         } else {
             content.field_border
         };
-        let mark = if self.disabled {
-            theme.palette.disabled_text
-        } else {
-            theme.palette.accent
-        };
+        let mark = theme.palette.accent;
         div()
             .id(self.id)
             .flex()
@@ -81,9 +76,7 @@ impl RenderOnce for Checkbox {
             .items_center()
             .gap(size::GAP)
             .h(size::control(cx))
-            .when(self.disabled, |this| {
-                this.text_color(theme.palette.disabled_text)
-            })
+            .when(self.disabled, |this| this.opacity(rules::DISABLED_OPACITY))
             .child(
                 div()
                     .flex()
@@ -94,7 +87,7 @@ impl RenderOnce for Checkbox {
                     .bg(content.field)
                     .border_1()
                     .border_color(border)
-                    .rounded(theme.shape.radius)
+                    .rounded(theme.shape.checkbox_radius)
                     .when(checked, |this| {
                         this.child(Icon::new(IconName::Check).small().color(mark))
                     }),

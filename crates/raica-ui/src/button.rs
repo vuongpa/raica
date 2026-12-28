@@ -230,7 +230,7 @@ impl RenderOnce for Button {
         let disabled = self.disabled || self.loading;
         let look = self.look(cx);
         let theme = Theme::of(cx);
-        let radius = theme.shape.radius;
+        let radius = theme.shape.button_radius;
         let monochrome = self.monochrome
             || self.kind == ButtonKind::Primary
             || theme.surface(self.surface).monochrome_icons;

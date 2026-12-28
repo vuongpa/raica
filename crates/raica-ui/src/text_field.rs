@@ -175,8 +175,7 @@ impl RenderOnce for TextField {
                     } else {
                         surface.field_border
                     })
-                    .rounded(theme.shape.radius)
-                    .shadow(theme.shadows.field.clone())
+                    .rounded(theme.shape.input_radius)
             })
             .font_family(font)
             .text_size(text)

@@ -103,7 +103,7 @@ impl Dialog {
             .bg(content.background)
             .border_1()
             .border_color(theme.palette.strong_border)
-            .rounded(theme.shape.menu_radius)
+            .rounded(theme.shape.dialog_radius)
             .shadow(theme.shadows.dialog.clone())
             .font_family(theme.font.clone())
             .text_size(size::font(cx))

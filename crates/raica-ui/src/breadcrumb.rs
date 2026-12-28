@@ -7,7 +7,7 @@ use gpui::{
 
 use crate::{
     icon::{Icon, IconName},
-    theme::{Theme, size},
+    theme::{Surface, Theme, size},
 };
 
 type Select = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -42,8 +42,9 @@ impl Breadcrumb {
 impl RenderOnce for Breadcrumb {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
-        let link = theme.palette.accent;
+        let surface = theme.surface(Surface::Content);
         let chevron = theme.palette.hint;
+        let current = self.items.len().saturating_sub(1);
         let on_select = self.on_select;
         let items = self
             .items
@@ -55,6 +56,11 @@ impl RenderOnce for Breadcrumb {
                     .flex()
                     .items_center()
                     .gap(size::BAR_GAP)
+                    .text_color(if index == current {
+                        surface.text
+                    } else {
+                        surface.secondary
+                    })
                     .when(index > 0, |this| {
                         this.child(Icon::new(IconName::ChevronRight).small().color(chevron))
                     })
@@ -62,7 +68,6 @@ impl RenderOnce for Breadcrumb {
                     .child(
                         div()
                             .id(("crumb", index))
-                            .text_color(link)
                             .hover(|style| style.underline())
                             .child(label)
                             .when_some(on_select, |this, on_select| {

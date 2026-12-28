@@ -73,7 +73,7 @@ impl Toast {
             .p(size::TAB_PADDING)
             .bg(content.background)
             .border_1()
-            .border_color(content.field_border)
+            .border_color(content.border)
             .rounded(theme.shape.menu_radius)
             .shadow(theme.shadows.menu.clone())
             .font_family(theme.font.clone())

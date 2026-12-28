@@ -3,7 +3,7 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, MouseButton,
     ParentElement, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    Window, div, prelude::FluentBuilder as _, solid_background,
+    Window, div, prelude::FluentBuilder as _,
 };
 
 use crate::{
@@ -217,9 +217,6 @@ fn render_tab(
         theme.palette.tab
     };
     let marked = tab.tone.map(|tone| theme.tone(tone));
-    let background = marked
-        .filter(|_| selected)
-        .map_or(style.background, |tone| solid_background(tone.tint));
     let line = marked.map(|tone| tone.solid).or(style.line);
     let title = if tab.dirty {
         SharedString::from(format!("*{}", tab.label))
@@ -241,29 +238,17 @@ fn render_tab(
         .items_center()
         .gap(size::ICON_GAP)
         .px(size::TAB_PADDING)
-        .h(if selected {
-            size::tab_active(cx)
-        } else {
-            size::tab(cx)
-        })
-        .when(!selected, |this| this.mb(size::BORDER).border_b_1())
-        .bg(background)
-        .border_t_1()
-        .border_l_1()
-        .border_r_1()
-        .border_color(style.border)
-        .rounded_t(theme.shape.tab_radius)
+        .h(size::tab_active(cx))
         .text_color(style.text)
         .when(selected, |this| this.font_weight(FontWeight::SEMIBOLD))
         .when_some(line, |this, line| {
             this.child(
                 div()
                     .absolute()
-                    .top(-size::BORDER)
-                    .left(-size::BORDER)
-                    .right(-size::BORDER)
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
                     .h(size::MARKER)
-                    .rounded_t(theme.shape.tab_radius)
                     .bg(line),
             )
         })

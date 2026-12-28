@@ -96,6 +96,8 @@ pub(super) fn palette(chosen: Accent) -> Palette {
     let text = color(k.ink.0);
     let raised_hover = Color(k.popup.0).step_toward(k.ink, 1.1);
     let raised_press = Color(k.popup.0).step_toward(k.ink, 1.24);
+    let accent_hover = rules::accent_hover_dark(accent_color);
+    let accent_press = accent_color.mix(Color::WHITE, 0.24);
     let content = SurfaceStyle {
         background: fill(k.surface.0),
         text,
@@ -143,8 +145,8 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         control,
         primary: ControlStyle {
             background: fill(chosen.accent),
-            hover: fill(rules::accent_hover_dark(accent_color).0),
-            press: fill(accent_color.mix(Color::WHITE, 0.24).0),
+            hover: fill(accent_hover.0),
+            press: fill(accent_press.0),
             text: on_accent,
             border: transparent_black(),
         },
@@ -156,22 +158,18 @@ pub(super) fn palette(chosen: Accent) -> Palette {
             border: transparent_black(),
         },
         tab: TabStyle {
-            background: solid_background(transparent_black()),
-            border: transparent_black(),
             text: color(k.mute.0),
             line: None,
         },
         tab_active: TabStyle {
-            background: fill(k.surface.0),
-            border: color(k.line.0),
             text,
             line: Some(accent),
         },
         segment: control,
         segment_selected: ControlStyle {
             background: fill(chosen.accent),
-            hover: fill(rules::accent_hover_dark(accent_color).0),
-            press: fill(accent_color.mix(Color::WHITE, 0.24).0),
+            hover: fill(accent_hover.0),
+            press: fill(accent_press.0),
             text: on_accent,
             border: transparent_black(),
         },
@@ -190,7 +188,6 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         row_deleted: color(k.del_soft.0),
         cell_edited: color(k.warn_soft.0),
         disabled_text: color(k.slate.0),
-        disabled_border: color(k.line.0),
         grid_line: color(k.line.0),
         null_text: color(k.slate.0),
         hint: color(k.mute.0),
@@ -202,7 +199,7 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         strong_border: color(k.boxline.0),
         split: fill(k.frame.0),
         tooltip_background: color(k.bubble.0),
-        tooltip_text: color(0xffffff),
+        tooltip_text: color(k.toast_ink.0),
         backdrop: alpha(0x00000099),
         scrollbar_thumb: washed(k.slate.0, 0x99),
         syntax: SyntaxColors {

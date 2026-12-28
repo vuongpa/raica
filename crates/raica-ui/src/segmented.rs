@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px,
+    App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    SharedString, StatefulInteractiveElement, Styled, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -79,6 +80,9 @@ impl RenderOnce for Segmented {
                 .px(size::TAB_PADDING)
                 .bg(style.background)
                 .text_color(style.text)
+                .when(index == selected, |this| {
+                    this.font_weight(FontWeight::SEMIBOLD)
+                })
                 .when(index == 0, |this| this.rounded_l(inner))
                 .when(index + 1 == count, |this| this.rounded_r(inner))
                 .when(index > 0, |this| {
@@ -86,6 +90,7 @@ impl RenderOnce for Segmented {
                 })
                 .when(index != selected, |this| {
                     this.hover(|hover| hover.bg(normal.hover))
+                        .active(|pressed| pressed.bg(normal.press))
                 })
                 .map(|this| match item {
                     Item::Label(label) => this.child(label),

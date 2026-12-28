@@ -2,8 +2,9 @@ use gpui::{
     App, BoxShadow, InteractiveElement, KeyBinding, KeyDownEvent, MouseButton, NoAction,
     Styled as _, Window, point, px,
 };
+use kiki_style::rules;
 
-use crate::theme::{Theme, size};
+use crate::theme::Theme;
 
 const CONTEXT: &str = "RaicaControl";
 
@@ -22,7 +23,7 @@ pub(crate) fn ringed<E: InteractiveElement>(element: E, inset: bool, cx: &App) -
         color: Theme::of(cx).palette.accent,
         offset: point(px(0.), px(0.)),
         blur_radius: px(0.),
-        spread_radius: size::MARKER,
+        spread_radius: px(rules::FOCUS_BORDER),
         inset,
     }];
     element

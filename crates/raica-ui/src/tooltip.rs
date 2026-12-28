@@ -46,7 +46,7 @@ impl Render for Tooltip {
             div()
                 .max_w(size::menu_max_width(cx))
                 .px(size::FIELD_PADDING)
-                .py(size::TIGHT_GAP)
+                .py(size::GAP)
                 .rounded(theme.shape.radius)
                 .bg(theme.palette.tooltip_background)
                 .text_color(theme.palette.tooltip_text)
