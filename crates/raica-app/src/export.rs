@@ -4,7 +4,7 @@ mod rerun;
 use std::path::{Path, PathBuf};
 
 use gpui::{App, Window};
-use raica_domain::{ResultSet, to_csv, to_json, to_tsv};
+use raica_domain::{ResultSet, to_csv, to_json, to_markdown, to_tsv};
 use raica_ui::{Toast, WindowExt as _};
 
 use crate::i18n::{Strings, tr};
@@ -17,6 +17,7 @@ fn extension(format: Format) -> &'static str {
         Format::Csv => "csv",
         Format::Tsv => "tsv",
         Format::Json => "json",
+        Format::Markdown => "md",
     }
 }
 
@@ -25,6 +26,7 @@ fn render(format: Format, result: &ResultSet) -> String {
         Format::Csv => to_csv(result),
         Format::Tsv => to_tsv(result),
         Format::Json => to_json(result),
+        Format::Markdown => to_markdown(result),
     }
 }
 
@@ -270,10 +272,28 @@ fn ask_path(
 mod tests {
     use std::path::Path;
 
-    use raica_domain::Language;
+    use raica_domain::{Cell, Column, ColumnKind, Language, ResultSet};
 
-    use super::{moved_to, scope_note};
+    use super::{Format, extension, moved_to, render, scope_note};
     use crate::i18n::strings;
+
+    #[test]
+    fn markdown_lands_in_a_markdown_file() {
+        let result = ResultSet {
+            columns: vec![Column {
+                name: "status".into(),
+                type_name: String::new(),
+                kind: ColumnKind::Text,
+            }],
+            rows: vec![vec![Cell::text("paid")]],
+            truncated: false,
+        };
+        assert_eq!(extension(Format::Markdown), "md");
+        assert_eq!(
+            render(Format::Markdown, &result),
+            "| status |\n| --- |\n| paid |\n"
+        );
+    }
 
     #[test]
     fn picking_a_folder_keeps_the_file_name() {

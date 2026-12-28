@@ -459,6 +459,10 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
         "Export JSON"
     }
 
+    fn export_markdown(&self) -> &'static str {
+        "Export Markdown"
+    }
+
     fn result_file_stem(&self) -> &'static str {
         "results"
     }

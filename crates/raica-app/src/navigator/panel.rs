@@ -555,7 +555,11 @@ fn context_menu(
             });
             let export = Menu::new()
                 .item(entry(strings.export_csv(), Command::Export(Format::Csv)))
-                .item(entry(strings.export_json(), Command::Export(Format::Json)));
+                .item(entry(strings.export_json(), Command::Export(Format::Json)))
+                .item(entry(
+                    strings.export_markdown(),
+                    Command::Export(Format::Markdown),
+                ));
             let menu = menu
                 .item(entry(strings.view_object(), Command::ViewObject).shortcut("F4"))
                 .item(entry(strings.open_data(), Command::ViewData).icon(IconName::Table))

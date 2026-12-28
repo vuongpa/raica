@@ -1608,6 +1608,7 @@ impl SqlTab {
                         [
                             (strings.export_csv(), Format::Csv),
                             (strings.export_json(), Format::Json),
+                            (strings.export_markdown(), Format::Markdown),
                         ]
                         .into_iter()
                         .fold(menu, |menu, (label, format)| {

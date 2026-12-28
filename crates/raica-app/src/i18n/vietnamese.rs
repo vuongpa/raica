@@ -694,6 +694,10 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
         "Xuất JSON"
     }
 
+    fn export_markdown(&self) -> &'static str {
+        "Xuất Markdown"
+    }
+
     fn result_file_stem(&self) -> &'static str {
         "ket-qua"
     }
