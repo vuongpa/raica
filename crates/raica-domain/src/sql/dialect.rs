@@ -5,6 +5,9 @@ pub enum Dialect {
     Postgres,
     Mysql,
     Sqlite,
+    Oracle,
+    Mongo,
+    Redis,
 }
 
 pub struct Rules {
@@ -115,14 +118,105 @@ const SQLITE: Rules = Rules {
     estimates_plans: false,
 };
 
+const ORACLE: Rules = Rules {
+    backslash_escapes: false,
+    version_comments: false,
+    double_quoted_strings: false,
+    backtick_names: false,
+    bracket_names: false,
+    dollar_quotes: false,
+    escape_strings: false,
+    nested_comments: false,
+    unicode_names: false,
+    begin_bodies: true,
+    rule_action_lists: false,
+    reserves_standard_words: true,
+    lowercases_names: false,
+    ignores_name_case: true,
+    type_named_casts: false,
+    fixed_clock: false,
+    assigns_in_expressions: true,
+    writes_files: false,
+    next_value_writes: true,
+    implicit_commits: true,
+    reset_reaches_server: false,
+    counts_by_statement: true,
+    wrapper_statements: false,
+    estimates_plans: false,
+};
+
+const MONGO: Rules = Rules {
+    backslash_escapes: false,
+    version_comments: false,
+    double_quoted_strings: false,
+    backtick_names: false,
+    bracket_names: false,
+    dollar_quotes: false,
+    escape_strings: false,
+    nested_comments: false,
+    unicode_names: false,
+    begin_bodies: false,
+    rule_action_lists: false,
+    reserves_standard_words: false,
+    lowercases_names: false,
+    ignores_name_case: false,
+    type_named_casts: false,
+    fixed_clock: false,
+    assigns_in_expressions: false,
+    writes_files: false,
+    next_value_writes: false,
+    implicit_commits: false,
+    reset_reaches_server: false,
+    counts_by_statement: false,
+    wrapper_statements: false,
+    estimates_plans: false,
+};
+
+const REDIS: Rules = Rules {
+    backslash_escapes: true,
+    version_comments: false,
+    double_quoted_strings: true,
+    backtick_names: false,
+    bracket_names: false,
+    dollar_quotes: false,
+    escape_strings: false,
+    nested_comments: false,
+    unicode_names: false,
+    begin_bodies: false,
+    rule_action_lists: false,
+    reserves_standard_words: false,
+    lowercases_names: false,
+    ignores_name_case: true,
+    type_named_casts: false,
+    fixed_clock: false,
+    assigns_in_expressions: false,
+    writes_files: false,
+    next_value_writes: false,
+    implicit_commits: false,
+    reset_reaches_server: false,
+    counts_by_statement: false,
+    wrapper_statements: false,
+    estimates_plans: false,
+};
+
 impl Dialect {
-    pub const ALL: [Dialect; 3] = [Dialect::Postgres, Dialect::Mysql, Dialect::Sqlite];
+    pub const ALL: [Dialect; 6] = [
+        Dialect::Postgres,
+        Dialect::Mysql,
+        Dialect::Sqlite,
+        Dialect::Oracle,
+        Dialect::Mongo,
+        Dialect::Redis,
+    ];
 
     pub const fn rules(self) -> &'static Rules {
         match self {
             Dialect::Postgres => &POSTGRES,
             Dialect::Mysql => &MYSQL,
             Dialect::Sqlite => &SQLITE,
+            Dialect::Oracle => &ORACLE,
+            Dialect::Mongo => &MONGO,
+            Dialect::Redis => &REDIS,
         }
     }
 }
@@ -130,7 +224,9 @@ impl Dialect {
 pub fn quote_identifier(dialect: Dialect, identifier: &str) -> String {
     match dialect {
         Dialect::Mysql => format!("`{}`", identifier.replace('`', "``")),
-        Dialect::Postgres | Dialect::Sqlite => format!("\"{}\"", identifier.replace('"', "\"\"")),
+        Dialect::Postgres | Dialect::Sqlite | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => {
+            format!("\"{}\"", identifier.replace('"', "\"\""))
+        }
     }
 }
 
@@ -193,10 +289,18 @@ pub fn full_query(dialect: Dialect, request: &PageRequest) -> String {
 
 pub fn page_query(dialect: Dialect, request: &PageRequest) -> String {
     let mut query = full_query(dialect, request);
-    query.push_str(&format!(
-        "\nLIMIT {} OFFSET {}",
-        request.limit, request.offset
-    ));
+    match dialect {
+        Dialect::Oracle => query.push_str(&format!(
+            "\nOFFSET {} ROWS FETCH NEXT {} ROWS ONLY",
+            request.offset, request.limit
+        )),
+        Dialect::Postgres | Dialect::Mysql | Dialect::Sqlite | Dialect::Mongo | Dialect::Redis => {
+            query.push_str(&format!(
+                "\nLIMIT {} OFFSET {}",
+                request.limit, request.offset
+            ))
+        }
+    }
     query
 }
 
@@ -263,7 +367,12 @@ fn insert(dialect: Dialect, target: &str, values: &ColumnValues) -> String {
     if values.is_empty() {
         return match dialect {
             Dialect::Mysql => format!("INSERT INTO {target} () VALUES ()"),
-            Dialect::Postgres | Dialect::Sqlite => format!("INSERT INTO {target} DEFAULT VALUES"),
+            Dialect::Postgres | Dialect::Sqlite => {
+                format!("INSERT INTO {target} DEFAULT VALUES")
+            }
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => {
+                format!("INSERT INTO {target} () VALUES ()")
+            }
         };
     }
     let (columns, cells): (Vec<_>, Vec<_>) = values
@@ -293,7 +402,9 @@ pub fn insert_head(dialect: Dialect, table: &TableRef, columns: &[&str]) -> Stri
         .join(", ");
     let verb = match dialect {
         Dialect::Sqlite => "INSERT OR ABORT",
-        Dialect::Postgres | Dialect::Mysql => "INSERT",
+        Dialect::Postgres | Dialect::Mysql | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => {
+            "INSERT"
+        }
     };
     format!("{verb} INTO {} ({columns})", qualified_name(dialect, table))
 }
@@ -303,6 +414,16 @@ pub fn insert_rows<'a>(
     head: &str,
     rows: impl Iterator<Item = &'a [Cell]>,
 ) -> String {
+    if dialect == Dialect::Oracle {
+        let target = head.strip_prefix("INSERT INTO ").unwrap_or(head);
+        let mut statement = String::from("INSERT ALL\n");
+        for cells in rows {
+            let values: Vec<String> = cells.iter().map(|cell| literal(dialect, cell)).collect();
+            statement.push_str(&format!("  INTO {target} VALUES ({})\n", values.join(", ")));
+        }
+        statement.push_str("SELECT 1 FROM DUAL");
+        return statement;
+    }
     let rows = rows
         .map(|cells| {
             let values: Vec<String> = cells.iter().map(|cell| literal(dialect, cell)).collect();
@@ -316,6 +437,8 @@ pub fn insert_rows<'a>(
 pub fn text_literal(dialect: Dialect, value: &str) -> String {
     let quoted = value.replace('\'', "''");
     match dialect {
+        Dialect::Oracle if value.is_empty() => "NULL".to_string(),
+        Dialect::Oracle => format!("'{quoted}'"),
         Dialect::Postgres if value.contains('\\') => {
             format!("E'{}'", quoted.replace('\\', "\\\\"))
         }
@@ -331,7 +454,9 @@ pub fn text_literal(dialect: Dialect, value: &str) -> String {
             let hex: String = value.bytes().map(|byte| format!("{byte:02x}")).collect();
             format!("CAST(x'{hex}' AS TEXT)")
         }
-        Dialect::Postgres | Dialect::Sqlite => format!("'{quoted}'"),
+        Dialect::Postgres | Dialect::Sqlite | Dialect::Mongo | Dialect::Redis => {
+            format!("'{quoted}'")
+        }
     }
 }
 
@@ -382,6 +507,10 @@ mod tests {
             count_query(Dialect::Postgres, &request),
             "SELECT COUNT(*) FROM \"public\".\"user\"\nWHERE (id > 1 -- note\n)"
         );
+        assert_eq!(
+            page_query(Dialect::Oracle, &request),
+            "SELECT * FROM \"public\".\"user\"\nWHERE (id > 1 -- note\n)\nORDER BY \"id\" DESC, \"name\" ASC\nOFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY"
+        );
         let plain = PageRequest {
             filter: Some("  ".into()),
             sort: Vec::new(),
@@ -390,6 +519,10 @@ mod tests {
         assert_eq!(
             page_query(Dialect::Mysql, &plain),
             "SELECT * FROM `public`.`user`\nLIMIT 10 OFFSET 20"
+        );
+        assert_eq!(
+            page_query(Dialect::Oracle, &plain),
+            "SELECT * FROM \"public\".\"user\"\nOFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY"
         );
     }
 
@@ -464,6 +597,35 @@ mod tests {
         assert_eq!(
             change_statement(Dialect::Mysql, &table(), &insert),
             "INSERT INTO `public`.`user` (`id`, `b`) VALUES ('1', NULL)"
+        );
+        assert_eq!(
+            change_statement(Dialect::Oracle, &table(), &insert),
+            "INSERT INTO \"public\".\"user\" (\"id\", \"b\") VALUES ('1', NULL)"
+        );
+        assert_eq!(
+            change_statement(Dialect::Oracle, &table(), &empty),
+            "INSERT INTO \"public\".\"user\" () VALUES ()"
+        );
+        assert_eq!(
+            change_statement(Dialect::Oracle, &table(), &update),
+            "UPDATE \"public\".\"user\" SET \"name\" = NULL WHERE \"id\" = '1' AND \"b\" IS NULL"
+        );
+        assert_eq!(key_condition(Dialect::Oracle, &Vec::new()), "1 = 0");
+        assert_eq!(
+            insert_head(Dialect::Oracle, &table(), &["id", "name"]),
+            "INSERT INTO \"public\".\"user\" (\"id\", \"name\")"
+        );
+        let rows = [
+            [Cell::text("1"), Cell::text("O'Brien")],
+            [Cell::Null, Cell::text("")],
+        ];
+        assert_eq!(
+            insert_rows(
+                Dialect::Oracle,
+                &insert_head(Dialect::Oracle, &table(), &["id", "name"]),
+                rows.iter().map(|row| row.as_slice())
+            ),
+            "INSERT ALL\n  INTO \"public\".\"user\" (\"id\", \"name\") VALUES ('1', 'O''Brien')\n  INTO \"public\".\"user\" (\"id\", \"name\") VALUES (NULL, NULL)\nSELECT 1 FROM DUAL"
         );
     }
 }

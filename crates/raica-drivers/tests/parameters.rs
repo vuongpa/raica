@@ -155,6 +155,7 @@ impl Server {
             Dialect::Postgres => "encode(convert_to(:v, 'UTF8'), 'hex')",
             Dialect::Mysql => "lower(hex(:v))",
             Dialect::Sqlite => "lower(hex(:v))",
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         let statement = self.bound(&format!("select {function}"), value);
         let hex: String = value.bytes().map(|byte| format!("{byte:02x}")).collect();

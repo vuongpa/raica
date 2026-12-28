@@ -80,6 +80,7 @@ impl Scratch {
             Dialect::Postgres => "public",
             Dialect::Mysql => &self.name,
             Dialect::Sqlite => "main",
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         table(schema, name)
     }

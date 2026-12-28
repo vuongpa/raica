@@ -62,7 +62,11 @@ pub async fn read(session: &dyn Session, measure: Measure) -> Result<Report> {
     if !capabilities.slow_queries {
         let why = match capabilities.dialect {
             Dialect::Sqlite => Blocked::NoStatistics,
-            Dialect::Postgres | Dialect::Mysql => Blocked::Unsupported(session.engine()),
+            Dialect::Postgres
+            | Dialect::Mysql
+            | Dialect::Oracle
+            | Dialect::Mongo
+            | Dialect::Redis => Blocked::Unsupported(session.engine()),
         };
         return Ok(Report::Blocked(why));
     }
@@ -70,6 +74,9 @@ pub async fn read(session: &dyn Session, measure: Measure) -> Result<Report> {
         Dialect::Postgres => postgres(session, measure).await,
         Dialect::Mysql => mysql(session, measure).await,
         Dialect::Sqlite => Ok(Report::Blocked(Blocked::NoStatistics)),
+        Dialect::Oracle | Dialect::Mongo | Dialect::Redis => {
+            Ok(Report::Blocked(Blocked::Unsupported(session.engine())))
+        }
     };
     match outcome {
         Err(error) => blocked(&error).map(Report::Blocked).ok_or(error),

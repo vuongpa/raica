@@ -1,6 +1,6 @@
 # Raica: thêm engine
 
-Bổ sung cho `spec.md`. Lời hứa giữ nguyên: khó làm hỏng dữ liệu production. Engine nào chưa giữ được một phần lời hứa thì Raica tắt phần đó: giao diện ẩn, driver từ chối.
+Bổ sung cho `spec.md`. Engine ngoài đợt 2, gồm MongoDB, Redis, Oracle và toàn cảnh DB khác: xem `spec-engines-more.md`. Lời hứa giữ nguyên: khó làm hỏng dữ liệu production. Engine nào chưa giữ được một phần lời hứa thì Raica tắt phần đó: giao diện ẩn, driver từ chối.
 
 Số phiên bản và giấy phép tra ngày 25/12/2026. Điều gì ghi "chưa kiểm" thì phase tương ứng phải kiểm trên server thật trước khi bật tính năng.
 

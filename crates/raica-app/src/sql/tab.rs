@@ -14,9 +14,9 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use raica_domain::{
-    CommitMode, ConnectionId, Dialect, Engine, Error, Execution, Failure, Outcome, Refusal, Result,
-    SAFE_RUN_HOLD, ScriptFile, ScriptId, ScriptInfo, ServerMessages, Session, Sort, TableSummary,
-    Totals, UndoId, Verdict, Work,
+    CommitMode, ConnectionId, Dialect, Engine, Error, Execution, Failure, Outcome, QueryLanguage,
+    Refusal, Result, SAFE_RUN_HOLD, ScriptFile, ScriptId, ScriptInfo, ServerMessages, Session,
+    Sort, TableSummary, Totals, UndoId, Verdict, Work,
     sql::{
         Risk, Route, Safety, can_filter, can_rerun, left_changed, narrow_filter, repeated_column,
         result_query, risk_of, route, safety_of, script_statements, value_filter,
@@ -129,7 +129,11 @@ async fn restore_settings(
             .await;
         let reported = match engine.dialect() {
             Dialect::Mysql => true,
-            Dialect::Postgres | Dialect::Sqlite => false,
+            Dialect::Postgres
+            | Dialect::Sqlite
+            | Dialect::Oracle
+            | Dialect::Mongo
+            | Dialect::Redis => false,
         };
         if let Err(error) = restored
             && reported
@@ -268,6 +272,7 @@ impl SqlTab {
     ) -> Self {
         let connection = script.connection;
         let engine = hub.read(cx).engine(connection);
+        let completion = engine.capabilities().language == QueryLanguage::Sql;
         let editor = cx.new(|cx| CodeEditor::new(highlighter(engine), window, cx));
         let state = editor.read(cx).state().clone();
         state.update(cx, |state, cx| state.set_value(content, window, cx));
@@ -303,7 +308,9 @@ impl SqlTab {
             caret: (1, 1, 0, 0),
             _subscriptions: subscriptions,
         };
-        tab.install_completion(cx);
+        if completion {
+            tab.install_completion(cx);
+        }
         tab.follow_caret(cx);
         tab
     }
@@ -375,6 +382,9 @@ impl SqlTab {
     fn open_object(&mut self, offset: usize, cx: &mut Context<Self>) {
         let key = self.key(cx);
         let engine = self.engine(cx);
+        if engine.capabilities().language != QueryLanguage::Sql {
+            return;
+        }
         let content = self.content(cx);
         let hub = self.hub.read(cx);
         let schema = hub.current_schema(&key);
@@ -477,7 +487,9 @@ impl SqlTab {
         self.notice = None;
         self.editor
             .update(cx, |editor, cx| editor.set_error(None, None, cx));
-        self.install_completion(cx);
+        if self.engine(cx).capabilities().language == QueryLanguage::Sql {
+            self.install_completion(cx);
+        }
         self.activate(window, cx);
         cx.emit(SqlTabEvent::Retargeted);
         cx.notify();
@@ -748,11 +760,16 @@ impl SqlTab {
         };
         let rows = rows.clone();
         let engine = self.engine(cx);
+        let language = engine.capabilities().language;
         let key = self.key(cx);
-        let table = self.hub.read(cx).catalog(&key).and_then(|catalog| {
-            let references = crate::sql::suggest::references(statement, catalog);
-            (references.len() == 1).then(|| references[0].table.clone())
-        });
+        let table = (language == QueryLanguage::Sql)
+            .then(|| {
+                self.hub.read(cx).catalog(&key).and_then(|catalog| {
+                    let references = crate::sql::suggest::references(statement, catalog);
+                    (references.len() == 1).then(|| references[0].table.clone())
+                })
+            })
+            .flatten();
         let narrowing = if !can_filter(engine.dialect(), statement) {
             Narrowing::Off
         } else {
@@ -763,6 +780,7 @@ impl SqlTab {
         };
         let grid = cx.new(|cx| DataGrid::new(window, cx));
         grid.update(cx, |grid, cx| {
+            grid.language = language;
             grid.narrowing = narrowing;
             grid.insert_target = table.map(|table| (engine, table));
             grid.show(Shown::locked(rows, Lock::QueryResult), cx);
@@ -782,6 +800,9 @@ impl SqlTab {
                 cell,
                 operator,
             } => {
+                if tab.engine(cx).capabilities().language != QueryLanguage::Sql {
+                    return;
+                }
                 let Some(clause) = value_filter(tab.engine(cx).dialect(), column, cell, *operator)
                 else {
                     return;
@@ -937,18 +958,19 @@ impl SqlTab {
         }
         let title = title_of(&segment.text, self.hub.read(cx).catalog(&key));
         let (grid, mut events) = self.make_grid(&segment.text, &result, window, cx);
+        let sql = engine.capabilities().language == QueryLanguage::Sql;
         let repeated = match &result {
             Ok(Execution {
                 outcome: Outcome::Rows(rows),
                 ..
-            }) if can_filter(engine.dialect(), &segment.text) => {
+            }) if sql && can_filter(engine.dialect(), &segment.text) => {
                 repeated_column(engine.dialect(), &rows.columns).map(str::to_string)
             }
             _ => None,
         };
         let filter = grid
             .as_ref()
-            .filter(|_| can_filter(engine.dialect(), &segment.text) && repeated.is_none())
+            .filter(|_| sql && can_filter(engine.dialect(), &segment.text) && repeated.is_none())
             .map(|grid| {
                 let (input, subscription) = self.make_filter(grid, window, cx);
                 events.push(subscription);
@@ -1092,12 +1114,16 @@ impl SqlTab {
             return;
         };
         let engine = self.engine(cx);
-        let query = match result_query(engine.dialect(), &statement, &filter, &sort) {
-            Ok(query) => query,
-            Err(error) => {
-                self.notice = Some(Message::error(error));
-                return cx.notify();
+        let query = if engine.capabilities().language == QueryLanguage::Sql {
+            match result_query(engine.dialect(), &statement, &filter, &sort) {
+                Ok(query) => query,
+                Err(error) => {
+                    self.notice = Some(Message::error(error));
+                    return cx.notify();
+                }
             }
+        } else {
+            statement.clone()
         };
         let key = self.key(cx);
         let session = self.hub.update(cx, |hub, cx| hub.session(&key, cx));

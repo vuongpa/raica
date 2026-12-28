@@ -121,7 +121,12 @@ async fn rows_by_key(
     let selection = selection(dialect, table);
     let suffix = match dialect {
         Dialect::Postgres | Dialect::Mysql if lock => " FOR UPDATE",
-        Dialect::Postgres | Dialect::Mysql | Dialect::Sqlite => "",
+        Dialect::Postgres
+        | Dialect::Mysql
+        | Dialect::Sqlite
+        | Dialect::Oracle
+        | Dialect::Mongo
+        | Dialect::Redis => "",
     };
     let mut found = HashMap::new();
     let mut spelled_differently = false;
@@ -162,7 +167,9 @@ fn matching_any(dialect: Dialect, table: &UndoTable, keys: &[Row]) -> String {
 fn moves_the_key(dialect: Dialect, table: &UndoTable, assigned: &[String]) -> Option<String> {
     let same = |left: &str, right: &str| match dialect {
         Dialect::Postgres => left == right,
-        Dialect::Mysql | Dialect::Sqlite => left.to_lowercase() == right.to_lowercase(),
+        Dialect::Mysql | Dialect::Sqlite | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => {
+            left.to_lowercase() == right.to_lowercase()
+        }
     };
     assigned
         .iter()
@@ -172,7 +179,11 @@ fn moves_the_key(dialect: Dialect, table: &UndoTable, assigned: &[String]) -> Op
                 Some(column) => column.key,
                 None => match dialect {
                     Dialect::Sqlite => ROWID_NAMES.iter().any(|id| same(name, id)),
-                    Dialect::Postgres | Dialect::Mysql => false,
+                    Dialect::Postgres
+                    | Dialect::Mysql
+                    | Dialect::Oracle
+                    | Dialect::Mongo
+                    | Dialect::Redis => false,
                 },
             }
         })
@@ -558,7 +569,11 @@ fn restoring_statement(dialect: Dialect, table: &UndoTable, row: &UndoRow) -> St
                         (false, false) => Some(format!("{name} = {before}")),
                         (false, true) => match dialect {
                             Dialect::Mysql => Some(format!("{name} = {name}")),
-                            Dialect::Postgres | Dialect::Sqlite => None,
+                            Dialect::Postgres
+                            | Dialect::Sqlite
+                            | Dialect::Oracle
+                            | Dialect::Mongo
+                            | Dialect::Redis => None,
                         },
                         (true, _) => None,
                     }

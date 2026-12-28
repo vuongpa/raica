@@ -76,4 +76,35 @@ mod tests {
         assert!(left_changed(Dialect::Postgres, &script, 4).is_empty());
         assert!(left_changed(Dialect::Mysql, &script[..5], 4).is_empty());
     }
+
+    #[test]
+    fn oracle_keeps_no_session_setting() {
+        let script = [
+            "ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD'",
+            "SELECT 1 FROM DUAL",
+        ];
+        assert!(left_changed(Dialect::Oracle, &script, 0).is_empty());
+        assert!(left_changed(Dialect::Oracle, &script, 1).is_empty());
+        assert!(left_changed(Dialect::Oracle, &script, 2).is_empty());
+    }
+
+    #[test]
+    fn mongo_and_redis_keep_no_session_setting() {
+        for dialect in [Dialect::Mongo, Dialect::Redis] {
+            let script = [
+                MYSQL_SQL_MODE.save,
+                MYSQL_TIME_ZONE.save,
+                MYSQL_SQL_MODE.restore,
+                MYSQL_TIME_ZONE.restore,
+                "GET key",
+                r#"{"collection":"users"}"#,
+            ];
+            for ran in 0..=script.len() {
+                assert!(
+                    left_changed(dialect, &script, ran).is_empty(),
+                    "{dialect:?} {ran}"
+                );
+            }
+        }
+    }
 }

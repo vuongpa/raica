@@ -7,11 +7,19 @@ use super::{
 use crate::Dialect;
 
 pub fn statements(script: &str, dialect: Dialect) -> Vec<Range<usize>> {
-    split(script, dialect, false)
+    match dialect {
+        Dialect::Mongo => super::mongo::mongo_statements(script),
+        Dialect::Redis => super::redis::redis_statements(script),
+        _ => split(script, dialect, false),
+    }
 }
 
 pub fn script_statements(script: &str, dialect: Dialect) -> Vec<Range<usize>> {
-    split(script, dialect, true)
+    match dialect {
+        Dialect::Mongo => super::mongo::mongo_statements(script),
+        Dialect::Redis => super::redis::redis_statements(script),
+        _ => split(script, dialect, true),
+    }
 }
 
 fn split(script: &str, dialect: Dialect, at_blank_lines: bool) -> Vec<Range<usize>> {
@@ -147,6 +155,9 @@ struct Statement {
     blocks: usize,
     parentheses: usize,
     skip_word: bool,
+    awaiting_begin: bool,
+    package_body: bool,
+    subprograms: usize,
 }
 
 impl Statement {
@@ -180,18 +191,26 @@ impl Statement {
             Kind::Symbol(')') => self.parentheses = self.parentheses.saturating_sub(1),
             Kind::Word => {
                 let word = script[token.range.clone()].to_ascii_uppercase();
-                if first && word == "CREATE" {
-                    self.create = true;
-                    self.header = true;
+                if first {
+                    if word == "CREATE" {
+                        self.create = true;
+                        self.header = true;
+                    } else if dialect == Dialect::Oracle && word == "DECLARE" {
+                        self.compound = true;
+                        self.blocks = 1;
+                        self.awaiting_begin = true;
+                    } else if dialect == Dialect::Oracle && word == "BEGIN" {
+                        self.compound = true;
+                    }
                 }
-                self.track_header(&word);
+                self.track_header(dialect, &word, next);
                 self.track_block(dialect, &word, next);
             }
             Kind::Comment | Kind::Quoted | Kind::Semicolon | Kind::Symbol(_) => {}
         }
     }
 
-    fn track_header(&mut self, word: &str) {
+    fn track_header(&mut self, dialect: Dialect, word: &str, next: Option<&str>) {
         if !self.header {
             return;
         }
@@ -200,7 +219,13 @@ impl Statement {
                 self.compound = true;
                 self.header = false;
             }
-            "TABLE" | "VIEW" | "INDEX" => self.header = false,
+            "PACKAGE" if dialect == Dialect::Oracle => {
+                self.compound = true;
+                self.header = false;
+                self.blocks = 1;
+                self.package_body = next == Some("BODY");
+            }
+            "TABLE" | "VIEW" | "INDEX" | "TYPE" => self.header = false,
             _ => {}
         }
     }
@@ -209,9 +234,31 @@ impl Statement {
         if std::mem::take(&mut self.skip_word) || !self.compound {
             return;
         }
+        if dialect == Dialect::Oracle
+            && self.package_body
+            && self.blocks == 1
+            && matches!(word, "PROCEDURE" | "FUNCTION")
+        {
+            self.subprograms += 1;
+            return;
+        }
         match word {
             "BEGIN" if dialect.rules().begin_bodies || next == Some("ATOMIC") => {
-                self.blocks += 1;
+                if self.awaiting_begin {
+                    self.awaiting_begin = false;
+                } else if dialect == Dialect::Oracle
+                    && self.package_body
+                    && self.blocks == 1
+                    && self.subprograms > 0
+                {
+                    self.subprograms -= 1;
+                    self.blocks += 1;
+                } else if dialect == Dialect::Oracle && self.package_body && self.blocks == 1 {
+                    self.entered_block = true;
+                    return;
+                } else {
+                    self.blocks += 1;
+                }
                 self.entered_block = true;
             }
             "CASE" if self.blocks > 0 => self.blocks += 1,
@@ -275,7 +322,12 @@ mod tests {
 
     #[test]
     fn ignores_semicolons_in_quotes_and_comments() {
-        for dialect in Dialect::ALL {
+        for dialect in [
+            Dialect::Postgres,
+            Dialect::Mysql,
+            Dialect::Sqlite,
+            Dialect::Oracle,
+        ] {
             assert_eq!(
                 split(
                     "select ';', \"a;b\", 'it''s;' -- ;\n/* ; */ from t; select 2",
@@ -444,5 +496,158 @@ mod tests {
                 statements(script, dialect);
             }
         }
+    }
+
+    #[test]
+    fn splits_oracle_plsql_blocks_as_one_unit() {
+        for (script, expected) in [
+            (
+                "select 1 from dual; select 2 from dual",
+                vec!["select 1 from dual", "select 2 from dual"],
+            ),
+            (
+                "begin insert into t values (1); update t set a = 1; end; select 3 from dual",
+                vec![
+                    "begin insert into t values (1); update t set a = 1; end",
+                    "select 3 from dual",
+                ],
+            ),
+            (
+                "declare v number; begin v := 1; if v > 0 then delete from t; end if; end; select 1 from dual",
+                vec![
+                    "declare v number; begin v := 1; if v > 0 then delete from t; end if; end",
+                    "select 1 from dual",
+                ],
+            ),
+            (
+                "create or replace procedure p is begin delete from t; end; select 2 from dual",
+                vec![
+                    "create or replace procedure p is begin delete from t; end",
+                    "select 2 from dual",
+                ],
+            ),
+            (
+                "create or replace function f return number is begin return 1; end; select 2 from dual",
+                vec![
+                    "create or replace function f return number is begin return 1; end",
+                    "select 2 from dual",
+                ],
+            ),
+            (
+                "create or replace trigger tr before insert on t begin :new.a := 1; end; select 2 from dual",
+                vec![
+                    "create or replace trigger tr before insert on t begin :new.a := 1; end",
+                    "select 2 from dual",
+                ],
+            ),
+            (
+                "create or replace package p is procedure q; function f return number; end; select 2 from dual",
+                vec![
+                    "create or replace package p is procedure q; function f return number; end",
+                    "select 2 from dual",
+                ],
+            ),
+            (
+                "create or replace package body p is procedure q is begin delete from t; end; begin update u set a = 1; end; select 2 from dual",
+                vec![
+                    "create or replace package body p is procedure q is begin delete from t; end; begin update u set a = 1; end",
+                    "select 2 from dual",
+                ],
+            ),
+            (
+                "create or replace package body p is procedure q is begin delete from t; end; end; select 2 from dual",
+                vec![
+                    "create or replace package body p is procedure q is begin delete from t; end; end",
+                    "select 2 from dual",
+                ],
+            ),
+        ] {
+            assert_eq!(split(script, Dialect::Oracle), expected, "{script}");
+        }
+    }
+
+    #[test]
+    fn handles_oracle_sqlplus_slash_and_quotes_safely() {
+        assert_eq!(
+            split("select 1 from dual\n/\nselect 2 from dual", Dialect::Oracle),
+            ["select 1 from dual", "select 2 from dual"]
+        );
+        assert_eq!(
+            split(
+                "begin delete from t; end;\n/\nselect 2 from dual",
+                Dialect::Oracle
+            ),
+            ["begin delete from t; end", "select 2 from dual"]
+        );
+        assert_eq!(
+            split(
+                "select q'[; delete from t]', 'it''s;', \"a;b\" from dual; select 2 from dual",
+                Dialect::Oracle
+            )
+            .len(),
+            2
+        );
+        assert_eq!(split("select 1 / 2 from dual", Dialect::Oracle).len(), 1);
+        assert_eq!(split("select 1\n/\n2 from dual", Dialect::Oracle).len(), 2);
+        for script in [
+            "select q'[abc",
+            "select q'!abc",
+            "begin end",
+            "declare begin",
+            "create package p is",
+            "select 1 -- ;\n",
+            "select 1 /* ;",
+        ] {
+            statements(script, Dialect::Oracle);
+        }
+    }
+
+    #[test]
+    fn splits_redis_scripts_by_line_without_breaking_quoted_text() {
+        let script = "GET \"a b\"\n\n# note\r\n  SET x 'y;z'  \n";
+        let found: Vec<&str> = statements(script, Dialect::Redis)
+            .into_iter()
+            .map(|range| &script[range])
+            .collect();
+        assert_eq!(found, ["GET \"a b\"", "SET x 'y;z'"]);
+        assert_eq!(
+            first_word("  get key", Dialect::Redis).as_deref(),
+            Some("GET")
+        );
+        let text = "GET a\nGET b";
+        assert_eq!(
+            statement_at(text, Dialect::Redis, 4).map(|range| &text[range]),
+            Some("GET a")
+        );
+        assert_eq!(
+            statement_at(text, Dialect::Redis, 7).map(|range| &text[range]),
+            Some("GET b")
+        );
+    }
+
+    #[test]
+    fn keeps_a_mongo_statement_as_one_unit() {
+        for script in [
+            r#"{"collection":"c"}"#,
+            "  {\"collection\":\"c\"}\n",
+            r#"{"collection":"c"}
+{"collection":"d"}"#,
+        ] {
+            assert_eq!(statements(script, Dialect::Mongo).len(), 1, "{script}");
+        }
+        assert!(statements("  \n  ", Dialect::Mongo).is_empty());
+    }
+
+    #[test]
+    fn blank_lines_keep_an_oracle_plsql_block_together() {
+        let script = "begin\n\ndelete from t;\n\nend;\n\nselect 1 from dual";
+        let found: Vec<&str> = script_statements(script, Dialect::Oracle)
+            .into_iter()
+            .map(|range| &script[range])
+            .collect();
+        assert_eq!(
+            found,
+            ["begin\n\ndelete from t;\n\nend", "select 1 from dual"]
+        );
     }
 }

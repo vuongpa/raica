@@ -36,6 +36,9 @@ pub fn format_sql(
     within: Range<usize>,
     case: KeywordCase,
 ) -> Option<String> {
+    if matches!(dialect, Dialect::Oracle | Dialect::Mongo | Dialect::Redis) {
+        return None;
+    }
     let tokens = scan(script, dialect);
     let newline = if script.contains("\r\n") {
         "\r\n"
@@ -852,13 +855,52 @@ mod tests {
         for _ in 0..4000 {
             let script: String = (0..next(30)).map(|_| pieces[next(pieces.len())]).collect();
             for dialect in Dialect::ALL {
-                let after = format_sql(&script, dialect, 0..script.len(), KeywordCase::Upper)
-                    .unwrap_or_else(|| panic!("refused {dialect:?}: {script:?}"));
+                let Some(after) = format_sql(&script, dialect, 0..script.len(), KeywordCase::Upper)
+                else {
+                    assert!(
+                        matches!(dialect, Dialect::Oracle | Dialect::Mongo | Dialect::Redis),
+                        "{script:?}"
+                    );
+                    continue;
+                };
                 assert!(
                     same_statements(&script, &after, dialect),
                     "{script:?} {after:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn leaves_oracle_formatting_to_the_editor() {
+        assert_eq!(
+            format_sql(
+                "select 1 from dual",
+                Dialect::Oracle,
+                0.."select 1 from dual".len(),
+                KeywordCase::Upper
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn mongo_and_redis_are_left_to_their_own_editors() {
+        for (dialect, script) in [
+            (Dialect::Mongo, r#"{"collection":"users","filter":{"a":1}}"#),
+            (Dialect::Redis, "GET key"),
+            (Dialect::Redis, "SET key value"),
+        ] {
+            assert_eq!(
+                format_sql(script, dialect, 0..script.len(), KeywordCase::Upper),
+                None,
+                "{dialect:?}"
+            );
+            assert_eq!(
+                format_sql(script, dialect, 0..script.len(), KeywordCase::Lower),
+                None,
+                "{dialect:?}"
+            );
         }
     }
 }

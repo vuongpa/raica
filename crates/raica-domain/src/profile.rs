@@ -27,6 +27,9 @@ engines! {
     Mariadb,
     Tidb,
     Sqlite,
+    Oracle,
+    Mongo,
+    Redis,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,9 +87,17 @@ impl Feature {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueryLanguage {
+    Sql,
+    Json,
+    Commands,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Capabilities {
     pub name: &'static str,
     pub dialect: Dialect,
+    pub language: QueryLanguage,
     pub address: Address,
     pub layout: Layout,
     pub read_only: ReadOnly,
@@ -101,6 +112,7 @@ pub struct Capabilities {
 const POSTGRES: Capabilities = Capabilities {
     name: "PostgreSQL",
     dialect: Dialect::Postgres,
+    language: QueryLanguage::Sql,
     address: Address::Server {
         port: 5432,
         user: "postgres",
@@ -123,6 +135,7 @@ const POSTGRES: Capabilities = Capabilities {
 const COCKROACH: Capabilities = Capabilities {
     name: "CockroachDB",
     dialect: Dialect::Postgres,
+    language: QueryLanguage::Sql,
     address: Address::Server {
         port: 26257,
         user: "root",
@@ -145,6 +158,7 @@ const COCKROACH: Capabilities = Capabilities {
 const MYSQL: Capabilities = Capabilities {
     name: "MySQL",
     dialect: Dialect::Mysql,
+    language: QueryLanguage::Sql,
     address: Address::Server {
         port: 3306,
         user: "root",
@@ -167,6 +181,7 @@ const MYSQL: Capabilities = Capabilities {
 const MARIADB: Capabilities = Capabilities {
     name: "MariaDB",
     dialect: Dialect::Mysql,
+    language: QueryLanguage::Sql,
     address: Address::Server {
         port: 3306,
         user: "root",
@@ -189,6 +204,7 @@ const MARIADB: Capabilities = Capabilities {
 const TIDB: Capabilities = Capabilities {
     name: "TiDB",
     dialect: Dialect::Mysql,
+    language: QueryLanguage::Sql,
     address: Address::Server {
         port: 4000,
         user: "root",
@@ -211,6 +227,7 @@ const TIDB: Capabilities = Capabilities {
 const SQLITE: Capabilities = Capabilities {
     name: "SQLite",
     dialect: Dialect::Sqlite,
+    language: QueryLanguage::Sql,
     address: Address::File,
     layout: Layout::Files,
     read_only: ReadOnly::ByServer { ai_tools: true },
@@ -224,6 +241,60 @@ const SQLITE: Capabilities = Capabilities {
     explain: true,
     schema_compare: true,
     data_compare: true,
+    slow_queries: false,
+};
+
+const ORACLE: Capabilities = Capabilities {
+    name: "Oracle",
+    dialect: Dialect::Oracle,
+    language: QueryLanguage::Sql,
+    address: Address::Server {
+        port: 1521,
+        user: "system",
+    },
+    layout: Layout::Databases,
+    read_only: ReadOnly::ByTextCheck,
+    writes: None,
+    sessions: false,
+    explain: false,
+    schema_compare: false,
+    data_compare: false,
+    slow_queries: false,
+};
+
+const MONGO: Capabilities = Capabilities {
+    name: "MongoDB",
+    dialect: Dialect::Mongo,
+    language: QueryLanguage::Json,
+    address: Address::Server {
+        port: 27017,
+        user: "",
+    },
+    layout: Layout::Databases,
+    read_only: ReadOnly::ByTextCheck,
+    writes: None,
+    sessions: false,
+    explain: false,
+    schema_compare: false,
+    data_compare: false,
+    slow_queries: false,
+};
+
+const REDIS: Capabilities = Capabilities {
+    name: "Redis",
+    dialect: Dialect::Redis,
+    language: QueryLanguage::Commands,
+    address: Address::Server {
+        port: 6379,
+        user: "default",
+    },
+    layout: Layout::Databases,
+    read_only: ReadOnly::ByTextCheck,
+    writes: None,
+    sessions: false,
+    explain: false,
+    schema_compare: false,
+    data_compare: false,
     slow_queries: false,
 };
 
@@ -295,6 +366,9 @@ impl Engine {
             Engine::Mariadb => &MARIADB,
             Engine::Tidb => &TIDB,
             Engine::Sqlite => &SQLITE,
+            Engine::Oracle => &ORACLE,
+            Engine::Mongo => &MONGO,
+            Engine::Redis => &REDIS,
         }
     }
 
@@ -540,6 +614,122 @@ mod tests {
             "set @x = 1",
         ] {
             assert!(!tidb.passes_text_check(statement), "{statement}");
+        }
+    }
+
+    #[test]
+    fn mongo_and_redis_text_checks_never_pass_writes() {
+        let mongo = Engine::Mongo.capabilities();
+        for statement in [
+            r#"{"collection":"users"}"#,
+            r#"{"collection":"users","filter":{"a":1},"limit":10}"#,
+            r#"{"collection":"users","pipeline":[{"$match":{"a":1}},{"$sort":{"a":1}},{"$limit":2}]}"#,
+            r#"{"collection":"users","pipeline":[{"$lookup":{"from":"u","as":"u","pipeline":[{"$match":{"a":1}}]}}]}"#,
+        ] {
+            assert!(mongo.passes_text_check(statement), "{statement}");
+        }
+        for statement in [
+            "",
+            "[]",
+            "[{\"collection\":\"users\"}]",
+            r#"{"collection":"users"} {"collection":"other"}"#,
+            r#"{"find":"users","filter":{}}"#,
+            r#"{"collection":"users","update":{"$set":{"a":1}}}"#,
+            r#"{"collection":"users","delete":{}}"#,
+            r#"{"collection":"users","insert":{"a":1}}"#,
+            r#"{"collection":"users","command":"ping"}"#,
+            r#"{"collection":"users","pipeline":[{"$out":"x"}]}"#,
+            r#"{"collection":"users","pipeline":[{"$merge":{"into":"x"}}]}"#,
+            r#"{"collection":"users","pipeline":[{"$facet":{"a":[{"$out":"x"}]}}]}"#,
+            r#"{"collection":"users","pipeline":[{"$lookup":{"from":"u","as":"u","pipeline":[{"$merge":"x"}]}}]}"#,
+            r#"{"collection":"users","filter":{"$where":"true"}}"#,
+            r#"{"collection":"users","filter":{"$expr":{"$function":{"body":"x"}}}}"#,
+            r#"{"collection":"users","pipeline":[{"$group":{"_id":null,"x":{"$accumulator":{}}}}]}"#,
+        ] {
+            assert!(!mongo.passes_text_check(statement), "{statement}");
+        }
+        let redis = Engine::Redis.capabilities();
+        for statement in [
+            "GET key",
+            "  gEt key  ",
+            "MGET a b",
+            "HGETALL h",
+            "OBJECT ENCODING key",
+            "MEMORY USAGE key",
+            "XINFO STREAM stream",
+            "GEOSEARCH key FROMLONLAT 1 2 BYRADIUS 3 km ASC",
+            "SELECT 0",
+            "select 12",
+        ] {
+            assert!(redis.passes_text_check(statement), "{statement}");
+        }
+        for statement in [
+            "SET key value",
+            "DEL key",
+            "INCR key",
+            "EXPIRE key 10",
+            "PERSIST key",
+            "RENAME a b",
+            "MOVE a 1",
+            "PING",
+            "INFO",
+            "COMMAND",
+            "CONFIG GET *",
+            "CLIENT LIST",
+            "ACL LIST",
+            "EVAL script 0",
+            "EVALSHA sha 0",
+            "FCALL fn 0",
+            "SCRIPT FLUSH",
+            "FUNCTION LOAD code",
+            "MULTI",
+            "EXEC",
+            "DISCARD",
+            "WATCH key",
+            "SUBSCRIBE channel",
+            "PSUBSCRIBE pattern",
+            "MONITOR",
+            "DEBUG SLEEP 1",
+            "KEYS *",
+            "SORT key",
+            "BITOP AND dest a b",
+            "GETSET key value",
+            "SETRANGE key 1 value",
+            "MSET a 1 b 2",
+            "GETDEL key",
+            "GETEX key",
+            "FLUSHALL",
+            "FLUSHDB",
+            "SHUTDOWN",
+            "MIGRATE host 6379 key 0 1",
+            "RESTORE key 0 data",
+            "COPY a b",
+            "WAIT 1 1",
+            "WAITAOF 1 1 1",
+            "XADD stream * a 1",
+            "XDEL stream id",
+            "XTRIM stream MAXLEN 1",
+            "XGROUP CREATE stream group $",
+            "XREADGROUP GROUP g c STREAMS s >",
+            "PFADD key a",
+            "PFMERGE dest a",
+            "GEOADD key 1 2 member",
+            "GEOSEARCHSTORE dest src FROMLONLAT 1 2 BYRADIUS 3 km",
+            "ZADD key 1 a",
+            "ZUNIONSTORE dest 1 src",
+            "SELECT 1x",
+            "SELECT -1",
+            "SELECT 1 2",
+            "SELECT \"1\"",
+            "GET a; SET b c",
+            "GET a\nSET b c",
+            "GET a\n",
+            "GET a\rSET b c",
+            "GET a # comment",
+            "GET a -- comment",
+            "GET a\nGET b",
+        ] {
+            assert!(!redis.passes_text_check(statement), "{statement:?}");
         }
     }
 

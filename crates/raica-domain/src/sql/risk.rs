@@ -1,5 +1,8 @@
 use super::{
-    calls::{advances_mysql_sequence, calls_any, calls_into, escaped_names},
+    calls::{
+        advances_mysql_sequence, calls_any, calls_into, escaped_names, oracle_package_call,
+        oracle_sequence_word, oracle_uses_dblink,
+    },
     lex::{Kind, readings, tokens},
     split::statements,
     wrapped::{Shell, unwrap},
@@ -14,6 +17,11 @@ pub enum Risk {
 }
 
 pub fn risk_of(statement: &str, dialect: Dialect) -> Risk {
+    match dialect {
+        Dialect::Mongo => return mongo_risk(statement),
+        Dialect::Redis => return redis_risk(statement),
+        _ => {}
+    }
     readings(statement, dialect)
         .iter()
         .map(|reading| risk_as(reading, dialect))
@@ -22,11 +30,45 @@ pub fn risk_of(statement: &str, dialect: Dialect) -> Risk {
 }
 
 pub(super) fn risk_as(reading: &str, dialect: Dialect) -> Risk {
+    match dialect {
+        Dialect::Mongo => return mongo_risk(reading),
+        Dialect::Redis => return redis_risk(reading),
+        _ => {}
+    }
     statements(reading, dialect)
         .into_iter()
         .map(|range| risk_of_one(&reading[range], dialect))
         .max()
         .unwrap_or(Risk::Read)
+}
+
+fn mongo_risk(statement: &str) -> Risk {
+    if statement.trim().is_empty() || super::mongo::mongo_reads(statement) {
+        return Risk::Read;
+    }
+    if super::mongo::mongo_destructive(statement) {
+        Risk::Destructive
+    } else {
+        Risk::Write
+    }
+}
+
+fn redis_risk(script: &str) -> Risk {
+    super::redis::redis_statements(script)
+        .into_iter()
+        .map(|range| redis_line_risk(&script[range]))
+        .max()
+        .unwrap_or(Risk::Read)
+}
+
+fn redis_line_risk(line: &str) -> Risk {
+    if super::redis::redis_reads(line) {
+        Risk::Read
+    } else if super::redis::redis_destructive(line) {
+        Risk::Destructive
+    } else {
+        Risk::Write
+    }
 }
 
 fn risk_of_one(statement: &str, dialect: Dialect) -> Risk {
@@ -95,6 +137,43 @@ struct Analysis<'a> {
     dialect: Dialect,
 }
 
+const ORACLE_WRITE_WORDS: [&str; 34] = [
+    "INSERT",
+    "UPDATE",
+    "DELETE",
+    "MERGE",
+    "INTO",
+    "BEGIN",
+    "DECLARE",
+    "EXCEPTION",
+    "PRAGMA",
+    "CALL",
+    "EXECUTE",
+    "COMMIT",
+    "ROLLBACK",
+    "SAVEPOINT",
+    "ALTER",
+    "CREATE",
+    "DROP",
+    "TRUNCATE",
+    "GRANT",
+    "REVOKE",
+    "LOCK",
+    "ANALYZE",
+    "AUDIT",
+    "FLASHBACK",
+    "PURGE",
+    "RENAME",
+    "COMMENT",
+    "PACKAGE",
+    "PROCEDURE",
+    "FUNCTION",
+    "TRIGGER",
+    "EXPLAIN",
+    "SET",
+    "NEXTVAL",
+];
+
 impl<'a> Analysis<'a> {
     fn new(statement: &'a str, dialect: Dialect) -> Self {
         let mut depth = 0usize;
@@ -126,6 +205,15 @@ impl<'a> Analysis<'a> {
         let Some(head) = self.word_from(0) else {
             return Risk::Read;
         };
+        if self.dialect == Dialect::Oracle {
+            return match self.terms[head].text.as_str() {
+                "SELECT" | "WITH" => self.query(head),
+                "DELETE" | "UPDATE" => self.rows_change(head),
+                "DROP" | "TRUNCATE" => Risk::Destructive,
+                "ALTER" if self.alter_destroys() => Risk::Destructive,
+                _ => Risk::Write,
+            };
+        }
         match self.terms[head].text.as_str() {
             "SELECT" | "VALUES" | "TABLE" | "WITH" | "DECLARE" => self.query(head),
             "SHOW" | "EXPLAIN" | "DESCRIBE" | "DESC" | "USE" | "HELP" | "FETCH" | "CLOSE"
@@ -189,7 +277,7 @@ impl<'a> Analysis<'a> {
                     || self.names("TIDB_ENABLE_NOOP_FUNCTIONS")
                     || self.names("TIDB_ENABLE_LEGACY_INSTANCE_SCOPE")
             }
-            Dialect::Sqlite => false,
+            Dialect::Sqlite | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => false,
         }
     }
 
@@ -223,7 +311,33 @@ impl<'a> Analysis<'a> {
                 .any(|term| term.text.contains("READ_ONLY"))
     }
 
+    fn oracle_query_writes(&self) -> bool {
+        let package = oracle_package_call(self.statement, self.dialect).is_some();
+        self.terms.iter().any(|term| match term.kind {
+            Kind::Symbol('@') => true,
+            Kind::Word => {
+                ORACLE_WRITE_WORDS.contains(&term.text.as_str())
+                    || term.text.starts_with("DBMS_")
+                    || term.text.starts_with("UTL_")
+            }
+            Kind::Quoted => {
+                let bare = term.text.trim_matches('"');
+                bare.starts_with("DBMS_") || bare.starts_with("UTL_")
+            }
+            _ => false,
+        }) || package
+            || oracle_uses_dblink(self.statement, self.dialect)
+            || oracle_sequence_word(self.statement, self.dialect)
+            || self
+                .terms
+                .iter()
+                .any(|term| term.kind == Kind::Word && term.text == "CURRVAL")
+    }
+
     fn query(&self, head: usize) -> Risk {
+        if self.dialect == Dialect::Oracle && self.oracle_query_writes() {
+            return Risk::Write;
+        }
         let called = write_if(
             calls_any(self.statement, self.dialect, &MUTATING_FUNCTIONS)
                 || (self.dialect == Dialect::Postgres
@@ -346,7 +460,11 @@ mod tests {
     fn safety_of(statement: &str, dialect: Dialect) -> Safety {
         let rollback = match dialect {
             Dialect::Mysql => Rollback::RowWritesOnly,
-            Dialect::Postgres | Dialect::Sqlite => Rollback::AllButListed,
+            Dialect::Postgres
+            | Dialect::Sqlite
+            | Dialect::Oracle
+            | Dialect::Mongo
+            | Dialect::Redis => Rollback::AllButListed,
         };
         crate::sql::safety_of(statement, dialect, rollback)
     }
@@ -482,7 +600,12 @@ mod tests {
                 "select `load_extension`('x')",
             ],
         );
-        for dialect in Dialect::ALL {
+        for dialect in [
+            Dialect::Postgres,
+            Dialect::Mysql,
+            Dialect::Sqlite,
+            Dialect::Oracle,
+        ] {
             check(
                 Risk::Read,
                 dialect,
@@ -902,5 +1025,218 @@ mod tests {
             Dialect::Mysql,
             &["/*!50000 drop table t */", "delete t from t join u"],
         );
+    }
+
+    #[test]
+    fn oracle_never_reads_what_can_write_or_reach_outside() {
+        check(
+            Risk::Read,
+            Dialect::Oracle,
+            &[
+                "select * from dual",
+                "select 1 from t where name = 'for update'",
+                "with a as (select 1 from dual) select * from a",
+                "select q'[; delete from t]' from dual",
+                "select 'dbms_output.put_line(x)' from dual",
+                "select 1 /* delete from t */ from dual",
+                "select 1 from dual -- ; drop table t",
+                "select \"nextval\", 'nextval(' from t",
+            ],
+        );
+        check(
+            Risk::Write,
+            Dialect::Oracle,
+            &[
+                "insert into t values (1)",
+                "update t set a = 1 where id = 1",
+                "delete from t where id = 1",
+                "merge into t using u on (t.id = u.id) when matched then update set t.a = 1",
+                "create table t (id number)",
+                "alter table t add (b number)",
+                "begin delete from t; end;",
+                "declare v number; begin v := 1; end;",
+                "create or replace package p is procedure q; end;",
+                "create or replace procedure p is begin delete from t; end;",
+                "call p",
+                "execute immediate 'delete from t'",
+                "explain plan for delete from t",
+                "explain plan for select 1 from dual",
+                "explain analyze select 1 from dual",
+                "explain select 1 from dual",
+                "select * from t for update",
+                "select * from t for update nowait",
+                "select seq.nextval from dual",
+                "select seq.currval from dual",
+                "select nextval from t",
+                "select currval from t",
+                "select * from t@dblink",
+                "select * from t@dblink where a = 1",
+                "select dbms_output.put_line('x') from dual",
+                "select sys.dbms_lock.sleep(1) from dual",
+                "select utl_http.request('http://x') from dual",
+                "select \"DBMS_OUTPUT\".put_line('x') from dual",
+                "select * into v from t",
+                "with a as (select 1 from dual) select * into v from a",
+                "with function f return number is begin return 1; end; select f from dual",
+                "commit",
+                "rollback",
+                "savepoint a",
+                "lock table t in exclusive mode",
+                "grant select on t to u",
+                "revoke select on t from u",
+                "comment on table t is 'x'",
+                "set transaction read only",
+                "commit; select 1 from dual",
+            ],
+        );
+    }
+
+    #[test]
+    fn oracle_destructive_statements_are_still_named() {
+        check(
+            Risk::Destructive,
+            Dialect::Oracle,
+            &[
+                "delete from t",
+                "update t set a = 1",
+                "drop table t",
+                "truncate table t",
+                "select 1; delete from t",
+            ],
+        );
+    }
+
+    #[test]
+    fn redis_classifies_only_allowlisted_reads_as_reads() {
+        check(
+            Risk::Read,
+            Dialect::Redis,
+            &[
+                "GET key",
+                "  gEt key  ",
+                "MGET a b",
+                "HGETALL hash",
+                "LRANGE list 0 -1",
+                "XINFO STREAM stream",
+                "OBJECT ENCODING key",
+                "MEMORY USAGE key",
+                "GEOSEARCH key FROMLONLAT 1 2 BYRADIUS 3 km",
+            ],
+        );
+        check(
+            Risk::Write,
+            Dialect::Redis,
+            &[
+                "SET key value",
+                "INCR key",
+                "EXPIRE key 10",
+                "PERSIST key",
+                "GETSET key value",
+                "SETRANGE key 1 value",
+                "APPEND key value",
+                "SELECT 0",
+                "PING",
+                "INFO",
+                "COMMAND",
+                "XADD stream * a 1",
+                "ZADD key 1 a",
+                "PFADD key a",
+                "GEOADD key 1 2 member",
+                "GETEX key",
+                "WAIT 1 1",
+                "WAITAOF 1 1 1",
+            ],
+        );
+        check(
+            Risk::Destructive,
+            Dialect::Redis,
+            &[
+                "DEL key",
+                "UNLINK key",
+                "FLUSHALL",
+                "FLUSHDB",
+                "SHUTDOWN",
+                "EVAL script 0",
+                "FCALL fn 0",
+                "MULTI",
+                "KEYS *",
+                "SORT key",
+                "BITOP AND dest a b",
+                "GETDEL key",
+                "MSET a 1 b 2",
+                "XGROUP CREATE stream group $",
+                "PFMERGE dest a",
+                "GEOSEARCHSTORE dest src FROMLONLAT 1 2 BYRADIUS 3 km",
+                "ZUNIONSTORE dest 1 src",
+            ],
+        );
+        check(Risk::Write, Dialect::Redis, &["GET a\nSET b c"]);
+        check(Risk::Destructive, Dialect::Redis, &["GET a\nDEL key"]);
+        for statement in [
+            "SET key value",
+            "DEL key",
+            "PING",
+            "INFO",
+            "COMMAND",
+            "EVAL script 0",
+            "GET a; SET b c",
+            "GET a\nSET b c",
+        ] {
+            assert_ne!(
+                risk_of(statement, Dialect::Redis),
+                Risk::Read,
+                "{statement}"
+            );
+        }
+    }
+
+    #[test]
+    fn mongo_classifies_only_read_shapes_as_reads() {
+        check(
+            Risk::Read,
+            Dialect::Mongo,
+            &[
+                "",
+                r#"{"collection":"users"}"#,
+                r#"{"collection":"users","filter":{"a":1},"limit":10}"#,
+                r#"{"collection":"users","pipeline":[{"$match":{"a":1}},{"$sort":{"a":1}}]}"#,
+                r#"{"collection":"users","pipeline":[{"$lookup":{"from":"u","as":"u","pipeline":[{"$match":{"a":1}}]}}]}"#,
+            ],
+        );
+        check(
+            Risk::Write,
+            Dialect::Mongo,
+            &[
+                r#"{"collection":"users","update":{"$set":{"a":1}}}"#,
+                r#"{"collection":"users","insert":{"a":1}}"#,
+                r#"{"collection":"users","filter":{"$where":"true"}}"#,
+                r#"{"find":"users","filter":{}}"#,
+                "not json",
+            ],
+        );
+        check(
+            Risk::Destructive,
+            Dialect::Mongo,
+            &[
+                r#"{"collection":"users","delete":{}}"#,
+                r#"{"collection":"users","pipeline":[{"$out":"x"}]}"#,
+                r#"{"collection":"users","pipeline":[{"$merge":{"into":"x"}}]}"#,
+                r#"{"collection":"users","pipeline":[{"$facet":{"a":[{"$out":"x"}]}}]}"#,
+                r#"{"delete":"users"}"#,
+            ],
+        );
+        for statement in [
+            r#"{"collection":"users","update":{"$set":{"a":1}}}"#,
+            r#"{"collection":"users","delete":{}}"#,
+            r#"{"collection":"users","pipeline":[{"$merge":"x"}]}"#,
+            r#"{"find":"users","filter":{}}"#,
+            r#"{"collection":"users","filter":{"$where":"true"}}"#,
+        ] {
+            assert_ne!(
+                risk_of(statement, Dialect::Mongo),
+                Risk::Read,
+                "{statement}"
+            );
+        }
     }
 }

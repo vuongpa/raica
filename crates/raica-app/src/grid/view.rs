@@ -6,7 +6,8 @@ use gpui::{
     SharedString, Styled as _, Subscription, WeakEntity, Window, div,
 };
 use raica_domain::{
-    Cell, Column, ColumnKind, Engine, ResultSet, RowChange, Sort, TableRef, Totals, pretty_json,
+    Cell, Column, ColumnKind, Engine, QueryLanguage, ResultSet, RowChange, Sort, TableRef, Totals,
+    pretty_json,
     sql::{FilterOperator, TemplateKind},
     to_csv, to_json, to_markdown, to_sql_insert, totals,
 };
@@ -177,6 +178,7 @@ pub struct DataGrid {
     formatted: bool,
     loaded: Option<Loaded>,
     pub insert_target: Option<(Engine, TableRef)>,
+    pub language: QueryLanguage,
     pub narrowing: Narrowing,
     pub referencing: Vec<SharedString>,
     _subscriptions: Vec<Subscription>,
@@ -246,6 +248,7 @@ impl DataGrid {
             formatted: true,
             loaded: None,
             insert_target: None,
+            language: QueryLanguage::Sql,
             narrowing: Narrowing::Off,
             referencing: Vec::new(),
             _subscriptions: subscriptions,
@@ -1440,6 +1443,9 @@ fn cell_menu(owner: &WeakEntity<DataGrid>, at: CellPosition, menu: Menu, cx: &mu
         ("SQL INSERT", CopyFormat::SqlInsert),
     ]
     .into_iter()
+    .filter(|(_, format)| {
+        !matches!(format, CopyFormat::SqlInsert) || grid.language == QueryLanguage::Sql
+    })
     .fold(Menu::new(), |menu, (label, format)| {
         let unavailable = matches!(format, CopyFormat::SqlInsert) && grid.insert_target.is_none();
         menu.item(item(owner, label, Command::CopyAs(format)).disabled(unavailable))
@@ -1508,20 +1514,22 @@ fn cell_menu(owner: &WeakEntity<DataGrid>, at: CellPosition, menu: Menu, cx: &mu
             .item(MenuItem::new(strings.repeated_column_short(name)).disabled(true));
     }
     if grid.narrowing.available() {
-        let filters = FilterOperator::ALL
-            .into_iter()
-            .fold(Menu::new(), |menu, operator| {
-                let label = match operator {
-                    FilterOperator::Equals => "=",
-                    FilterOperator::NotEquals => "<>",
-                    FilterOperator::Greater => ">",
-                    FilterOperator::Less => "<",
-                    FilterOperator::IsNull => "IS NULL",
-                    FilterOperator::IsNotNull => "IS NOT NULL",
-                };
-                menu.item(item(owner, label, Command::Filter(operator)))
-            });
-        menu = menu.separator().submenu(strings.filter_by_value(), filters);
+        if grid.language == QueryLanguage::Sql {
+            let filters = FilterOperator::ALL
+                .into_iter()
+                .fold(Menu::new(), |menu, operator| {
+                    let label = match operator {
+                        FilterOperator::Equals => "=",
+                        FilterOperator::NotEquals => "<>",
+                        FilterOperator::Greater => ">",
+                        FilterOperator::Less => "<",
+                        FilterOperator::IsNull => "IS NULL",
+                        FilterOperator::IsNotNull => "IS NOT NULL",
+                    };
+                    menu.item(item(owner, label, Command::Filter(operator)))
+                });
+            menu = menu.separator().submenu(strings.filter_by_value(), filters);
+        }
         if let Some(column) = source.result.columns.get(at.column) {
             let order = sort_items(owner, &column.name, &source.sort, Menu::new(), strings);
             menu = menu.submenu(strings.order(), order);
@@ -1570,20 +1578,23 @@ fn cell_menu(owner: &WeakEntity<DataGrid>, at: CellPosition, menu: Menu, cx: &mu
         )
         .submenu(strings.export_data(), export);
     if matches!(grid.narrowing, Narrowing::Table) {
-        let templates = [
-            ("SELECT", Some(TemplateKind::Select)),
-            ("INSERT", Some(TemplateKind::Insert)),
-            ("UPDATE", Some(TemplateKind::Update)),
-            ("DELETE", Some(TemplateKind::Delete)),
-            ("DDL", None),
-        ]
-        .into_iter()
-        .fold(Menu::new(), |menu, (label, template)| {
-            menu.item(announce(owner, label, move || {
-                GridEvent::Generate(template)
-            }))
-        });
-        menu = menu.submenu(strings.generate_sql(), templates).item(
+        if grid.language == QueryLanguage::Sql {
+            let templates = [
+                ("SELECT", Some(TemplateKind::Select)),
+                ("INSERT", Some(TemplateKind::Insert)),
+                ("UPDATE", Some(TemplateKind::Update)),
+                ("DELETE", Some(TemplateKind::Delete)),
+                ("DDL", None),
+            ]
+            .into_iter()
+            .fold(Menu::new(), |menu, (label, template)| {
+                menu.item(announce(owner, label, move || {
+                    GridEvent::Generate(template)
+                }))
+            });
+            menu = menu.submenu(strings.generate_sql(), templates);
+        }
+        menu = menu.item(
             announce(owner, strings.refresh(), || GridEvent::Refresh)
                 .icon(IconName::Refresh)
                 .shortcut("F5"),

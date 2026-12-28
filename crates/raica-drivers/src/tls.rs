@@ -152,6 +152,14 @@ fn trusted_roots(mode: SslMode, root_cert: &str) -> Result<RootCertStore> {
 }
 
 #[expect(deprecated)]
+pub(crate) fn install_crypto_provider() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let _ = ring::default_provider().install_default();
+    });
+}
+
+#[expect(deprecated)]
 pub(crate) fn client_config(
     mode: SslMode,
     root_cert: &str,

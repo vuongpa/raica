@@ -82,7 +82,7 @@ fn safety_as(statement: &str, dialect: Dialect, rollback: Rollback) -> Safety {
     let looked_through = match dialect {
         Dialect::Mysql => Some(Shell::SetStatement),
         Dialect::Postgres => Some(Shell::Explain),
-        Dialect::Sqlite => None,
+        Dialect::Sqlite | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => None,
     };
     let wrapped = unwrap(statement, dialect);
     let skipped: Vec<&str> = wrapped
@@ -165,12 +165,14 @@ fn reversible(statement: &str, words: &[String], dialect: Dialect) -> bool {
                 && !has("OUTFILE")
                 && !has("DUMPFILE")
         }
+        Dialect::Oracle | Dialect::Mongo | Dialect::Redis => false,
     }
 }
 
 fn within(words: &[String], dialect: Dialect, rollback: Rollback) -> bool {
     match (dialect, rollback) {
-        (Dialect::Mysql, _) | (Dialect::Postgres | Dialect::Sqlite, Rollback::AllButListed) => true,
+        (Dialect::Mysql | Dialect::Oracle | Dialect::Mongo | Dialect::Redis, _)
+        | (Dialect::Postgres | Dialect::Sqlite, Rollback::AllButListed) => true,
         (Dialect::Postgres | Dialect::Sqlite, Rollback::RowWritesOnly) => {
             let head = words.first().map(String::as_str).unwrap_or_default();
             let inserts = |word: &str| matches!(word, "INSERT" | "UPSERT" | "REPLACE" | "MERGE");
@@ -328,7 +330,11 @@ mod tests {
     fn safety_of(statement: &str, dialect: Dialect) -> Safety {
         let rollback = match dialect {
             Dialect::Mysql => Rollback::RowWritesOnly,
-            Dialect::Postgres | Dialect::Sqlite => Rollback::AllButListed,
+            Dialect::Postgres
+            | Dialect::Sqlite
+            | Dialect::Oracle
+            | Dialect::Mongo
+            | Dialect::Redis => Rollback::AllButListed,
         };
         super::safety_of(statement, dialect, rollback)
     }
@@ -644,5 +650,130 @@ mod tests {
             ["t"]
         );
         assert_eq!(targets("select 1"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn oracle_reads_are_direct_and_every_write_needs_a_confirmation() {
+        use Safety::{Control, Irreversible, Read};
+        check(
+            Dialect::Oracle,
+            Read,
+            &[
+                "select 1 from dual",
+                "with a as (select 1 from dual) select * from a",
+                "rollback",
+            ],
+        );
+        check(
+            Dialect::Oracle,
+            Control,
+            &["commit", "savepoint a", "rollback to savepoint a"],
+        );
+        check(
+            Dialect::Oracle,
+            Irreversible,
+            &[
+                "insert into t values (1)",
+                "update t set a = 1",
+                "delete from t where id = 1",
+                "select * from t for update",
+                "select seq.nextval from dual",
+                "select * from t@dblink",
+                "select dbms_output.put_line('x') from dual",
+                "begin delete from t; end;",
+                "declare v number; begin null; end;",
+                "execute immediate 'delete from t'",
+                "create table t (id number)",
+                "alter table t add b number",
+                "drop table t",
+                "truncate table t",
+                "explain plan for select 1 from dual",
+            ],
+        );
+    }
+
+    #[test]
+    fn redis_only_direct_runs_allowlisted_reads() {
+        use Safety::{Irreversible, Read};
+        check(
+            Dialect::Redis,
+            Read,
+            &[
+                "GET key",
+                "  gEt key  ",
+                "HGETALL hash",
+                "OBJECT ENCODING key",
+                "MEMORY USAGE key",
+                "XINFO STREAM stream",
+                "GET a\nGET b",
+            ],
+        );
+        check(
+            Dialect::Redis,
+            Irreversible,
+            &[
+                "SET key value",
+                "DEL key",
+                "INCR key",
+                "FLUSHALL",
+                "EVAL script 0",
+                "PING",
+                "INFO",
+                "KEYS *",
+                "GET a\nSET b c",
+                "GET a; SET b c",
+            ],
+        );
+        assert_eq!(
+            route(["GET a"], Dialect::Redis, Rollback::AllButListed),
+            Route::Direct
+        );
+        assert_eq!(
+            route(["GET a\nSET b c"], Dialect::Redis, Rollback::AllButListed),
+            Route::Irreversible
+        );
+    }
+
+    #[test]
+    fn mongo_only_direct_runs_read_shapes() {
+        use Safety::{Irreversible, Read};
+        check(
+            Dialect::Mongo,
+            Read,
+            &[
+                r#"{"collection":"users"}"#,
+                r#"{"collection":"users","filter":{"a":1},"limit":10}"#,
+                r#"{"collection":"users","pipeline":[{"$match":{"a":1}},{"$sort":{"a":1}}]}"#,
+                r#"{"collection":"users","pipeline":[{"$facet":{"a":[{"$count":"n"}]}}]}"#,
+            ],
+        );
+        check(
+            Dialect::Mongo,
+            Irreversible,
+            &[
+                r#"{"collection":"users","update":{"$set":{"a":1}}}"#,
+                r#"{"collection":"users","delete":{}}"#,
+                r#"{"collection":"users","pipeline":[{"$out":"x"}]}"#,
+                r#"{"collection":"users","pipeline":[{"$merge":{"into":"x"}}]}"#,
+                r#"{"collection":"users","filter":{"$where":"true"}}"#,
+                r#"{"find":"users","filter":{}}"#,
+            ],
+        );
+        assert_eq!(
+            route(
+                [r#"{"collection":"users"}"#],
+                Dialect::Mongo,
+                Rollback::AllButListed
+            ),
+            Route::Direct
+        );
+        assert_eq!(
+            route(
+                [r#"{"collection":"users","delete":{}}"#],
+                Dialect::Mongo,
+                Rollback::AllButListed
+            ),
+            Route::Irreversible
+        );
     }
 }

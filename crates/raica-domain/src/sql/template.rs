@@ -26,18 +26,31 @@ pub enum TableChange {
 }
 
 pub fn table_change_template(dialect: Dialect, table: &TableRef, change: TableChange) -> String {
+    if matches!(dialect, Dialect::Mongo | Dialect::Redis) {
+        return String::new();
+    }
     let target = qualified_name(dialect, table);
     match change {
         TableChange::Rename => {
             let renamed = match dialect {
                 Dialect::Mysql => target.clone(),
-                Dialect::Postgres | Dialect::Sqlite => quote_identifier(dialect, &table.name),
+                Dialect::Postgres
+                | Dialect::Sqlite
+                | Dialect::Oracle
+                | Dialect::Mongo
+                | Dialect::Redis => quote_identifier(dialect, &table.name),
             };
             format!("ALTER TABLE {target} RENAME TO {renamed};")
         }
         TableChange::Truncate => match dialect {
             Dialect::Sqlite => format!("DELETE FROM {target};"),
-            Dialect::Postgres | Dialect::Mysql => format!("TRUNCATE TABLE {target};"),
+            Dialect::Postgres
+            | Dialect::Mysql
+            | Dialect::Oracle
+            | Dialect::Mongo
+            | Dialect::Redis => {
+                format!("TRUNCATE TABLE {target};")
+            }
         },
         TableChange::Drop => format!("DROP TABLE {target};"),
     }
@@ -49,6 +62,9 @@ pub fn statement_template(
     columns: &[ColumnDetail],
     kind: TemplateKind,
 ) -> String {
+    if matches!(dialect, Dialect::Mongo | Dialect::Redis) {
+        return String::new();
+    }
     let template = Template { dialect, columns };
     let target = qualified_name(dialect, table);
     match kind {
@@ -145,7 +161,7 @@ fn placeholder(column: &ColumnDetail) -> &'static str {
     match declared.split(['(', ' ']).next().unwrap_or_default() {
         "int" | "int2" | "int4" | "int8" | "integer" | "bigint" | "smallint" | "tinyint"
         | "mediumint" | "serial" | "bigserial" | "numeric" | "decimal" | "real" | "double"
-        | "float" | "money" => "0",
+        | "float" | "money" | "number" | "binary_float" | "binary_double" => "0",
         "bool" | "boolean" => "false",
         _ => "''",
     }
@@ -228,7 +244,24 @@ mod tests {
             write(Dialect::Mysql, TableChange::Drop),
             "DROP TABLE `s`.`t`;"
         );
-        for dialect in [Dialect::Postgres, Dialect::Mysql, Dialect::Sqlite] {
+        assert_eq!(
+            write(Dialect::Oracle, TableChange::Rename),
+            "ALTER TABLE \"s\".\"t\" RENAME TO \"t\";"
+        );
+        assert_eq!(
+            write(Dialect::Oracle, TableChange::Truncate),
+            "TRUNCATE TABLE \"s\".\"t\";"
+        );
+        assert_eq!(
+            write(Dialect::Oracle, TableChange::Drop),
+            "DROP TABLE \"s\".\"t\";"
+        );
+        for dialect in [
+            Dialect::Postgres,
+            Dialect::Mysql,
+            Dialect::Sqlite,
+            Dialect::Oracle,
+        ] {
             for change in [TableChange::Truncate, TableChange::Drop] {
                 assert_eq!(
                     crate::sql::risk_of(&write(dialect, change), dialect),
@@ -257,5 +290,54 @@ mod tests {
             statement_template(Dialect::Mysql, &table, &[], TemplateKind::Delete),
             "DELETE FROM `t`\nWHERE 1 = 0;"
         );
+    }
+
+    #[test]
+    fn oracle_templates_use_quoted_identifiers_and_number_placeholders() {
+        let table = TableRef {
+            schema: "s".into(),
+            name: "t".into(),
+        };
+        let columns = [
+            column("id", "NUMBER(10)", true),
+            column("name", "VARCHAR2(50)", false),
+        ];
+        assert_eq!(
+            statement_template(Dialect::Oracle, &table, &columns, TemplateKind::Insert),
+            "INSERT INTO \"s\".\"t\" (\"id\", \"name\")\nVALUES (0, '');"
+        );
+        assert_eq!(
+            statement_template(Dialect::Oracle, &table, &columns, TemplateKind::Delete),
+            "DELETE FROM \"s\".\"t\"\nWHERE \"id\" = 0;"
+        );
+    }
+
+    #[test]
+    fn mongo_and_redis_templates_stay_empty() {
+        let table = TableRef {
+            schema: "s".into(),
+            name: "t".into(),
+        };
+        let columns = [column("id", "int", true), column("name", "text", false)];
+        for dialect in [Dialect::Mongo, Dialect::Redis] {
+            for kind in TemplateKind::ALL {
+                assert_eq!(
+                    statement_template(dialect, &table, &columns, kind),
+                    "",
+                    "{dialect:?} {kind:?}"
+                );
+            }
+            for change in [
+                TableChange::Rename,
+                TableChange::Truncate,
+                TableChange::Drop,
+            ] {
+                assert_eq!(
+                    table_change_template(dialect, &table, change),
+                    "",
+                    "{dialect:?} {change:?}"
+                );
+            }
+        }
     }
 }

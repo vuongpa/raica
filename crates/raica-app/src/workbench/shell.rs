@@ -9,8 +9,8 @@ use gpui::{
     Task, Window, WindowAppearance, div,
 };
 use raica_domain::{
-    ConnectionId, HistoryEntry, IDLE_WARNING, Language, SavedTab, SchemaObject, ScriptId, Settings,
-    TableKind, TableRef, ThemeChoice, TransactionState, TreeSide, Workspace,
+    ConnectionId, HistoryEntry, IDLE_WARNING, Language, QueryLanguage, SavedTab, SchemaObject,
+    ScriptId, Settings, TableKind, TableRef, ThemeChoice, TransactionState, TreeSide, Workspace,
     sql::{TemplateKind, statement_template},
 };
 use raica_ui::{
@@ -813,6 +813,9 @@ impl Workbench {
     ) {
         let key = self.hub.read(cx).key(connection, &database);
         let engine = self.hub.read(cx).engine(connection);
+        if engine.capabilities().language != QueryLanguage::Sql {
+            return;
+        }
         let structure = self
             .hub
             .update(cx, |hub, cx| hub.structure(&key, table.clone(), cx));

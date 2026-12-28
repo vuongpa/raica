@@ -145,9 +145,10 @@ impl<'a> Parser<'a> {
 
     fn unquoted(&self, text: &str) -> Option<String> {
         let close = match (self.dialect, text.chars().next()?) {
-            (Dialect::Postgres | Dialect::Sqlite, '"') => "\"",
+            (Dialect::Postgres | Dialect::Sqlite | Dialect::Oracle, '"') => "\"",
             (Dialect::Mysql | Dialect::Sqlite, '`') => "`",
             (Dialect::Sqlite, '[') => "]",
+            (Dialect::Mongo | Dialect::Redis, _) => return None,
             _ => return None,
         };
         let inner = text.get(1..)?.strip_suffix(close)?;
@@ -303,6 +304,9 @@ impl<'a> Parser<'a> {
 }
 
 pub fn simple_write(statement: &str, dialect: Dialect) -> Result<SimpleWrite, NoUndo> {
+    if matches!(dialect, Dialect::Mongo | Dialect::Redis) {
+        return Err(NoUndo::Statement);
+    }
     if dialect.rules().version_comments && (statement.contains("/*!") || statement.contains("/*M!"))
     {
         return Err(NoUndo::Statement);
@@ -469,5 +473,46 @@ mod tests {
         assert!(!replaces_on_conflict(
             "create table t (a text default 'on conflict replace')"
         ));
+    }
+
+    #[test]
+    fn reads_oracle_quoted_update_and_delete() {
+        let write = parsed(
+            "update \"t\" set \"a\" = 1 where \"id\" = 1 and x = 'y'",
+            Dialect::Oracle,
+        );
+        assert_eq!(
+            write.target,
+            WriteTarget {
+                schema: None,
+                name: "t".into(),
+            }
+        );
+        assert_eq!(write.condition.as_deref(), Some("\"id\" = 1 and x = 'y'"));
+        assert!(simple_write("delete from \"t\"", Dialect::Oracle).is_ok());
+        assert!(simple_write("update t set a = nextval('s')", Dialect::Oracle).is_err());
+        assert!(
+            simple_write(
+                "delete from t where x = dbms_output.put_line('a')",
+                Dialect::Oracle
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn mongo_and_redis_statements_are_never_reversed() {
+        for (dialect, statement) in [
+            (Dialect::Mongo, r#"{"collection":"users"}"#),
+            (Dialect::Mongo, r#"{"collection":"users","delete":{}}"#),
+            (Dialect::Redis, "GET key"),
+            (Dialect::Redis, "DEL key"),
+            (Dialect::Redis, "SET key value"),
+        ] {
+            assert!(
+                matches!(simple_write(statement, dialect), Err(NoUndo::Statement)),
+                "{dialect:?} {statement}"
+            );
+        }
     }
 }

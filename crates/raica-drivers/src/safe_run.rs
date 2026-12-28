@@ -368,7 +368,11 @@ async fn still_inside(lease: &mut Lease<'_>) -> Result<()> {
     match lease.observe(LinkTransaction::Active, true).await {
         Some(LinkTransaction::Active) => match lease.core().dialect {
             Dialect::Postgres => lease.link()?.check_transaction().await,
-            Dialect::Mysql | Dialect::Sqlite => Ok(()),
+            Dialect::Mysql
+            | Dialect::Sqlite
+            | Dialect::Oracle
+            | Dialect::Mongo
+            | Dialect::Redis => Ok(()),
         },
         _ => Err(Error::Refused(Refusal::TransactionEnded)),
     }

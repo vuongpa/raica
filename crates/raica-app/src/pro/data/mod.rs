@@ -109,7 +109,7 @@ fn settings(dialect: Dialect) -> &'static [&'static str] {
             "SET time_zone = '+00:00'",
             "SET SESSION sql_select_limit = 18446744073709551615",
         ],
-        Dialect::Sqlite => &[],
+        Dialect::Sqlite | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => &[],
     }
 }
 
@@ -122,7 +122,9 @@ fn plan(
 ) -> std::result::Result<Plan, Refused> {
     let same = |left: &str, right: &str| match dialect {
         Dialect::Postgres => left == right,
-        Dialect::Mysql | Dialect::Sqlite => left.eq_ignore_ascii_case(right),
+        Dialect::Mysql | Dialect::Sqlite | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => {
+            left.eq_ignore_ascii_case(right)
+        }
     };
     let keyed = |columns: &[Facts]| {
         let mut key: Vec<&Facts> = columns
@@ -183,7 +185,9 @@ fn plan(
         }
     }
     let floats_compare_exactly = match dialect {
-        Dialect::Postgres | Dialect::Sqlite => true,
+        Dialect::Postgres | Dialect::Sqlite | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => {
+            true
+        }
         Dialect::Mysql => false,
     };
     let mut key = Vec::new();
@@ -259,6 +263,8 @@ fn expression(dialect: Dialect, form: Form, name: &str) -> String {
              THEN 'CAST(x''' || hex({column}) || ''' AS TEXT)' ELSE quote({column}) END \
              ELSE quote({column}) END"
         ),
+        (Dialect::Oracle, _) => format!("TO_CHAR({column})"),
+        (Dialect::Mongo | Dialect::Redis, _) => column.to_string(),
     }
 }
 
@@ -267,6 +273,8 @@ fn ordering(dialect: Dialect, expression: &str) -> String {
         Dialect::Postgres => format!("({expression}) COLLATE \"C\""),
         Dialect::Mysql => format!("CAST({expression} AS BINARY)"),
         Dialect::Sqlite => format!("({expression}) COLLATE BINARY"),
+        Dialect::Oracle => format!("NLSSORT({expression}, 'NLS_SORT=BINARY')"),
+        Dialect::Mongo | Dialect::Redis => expression.to_string(),
     }
 }
 
@@ -275,6 +283,7 @@ async fn facts(session: &dyn Session, table: &TableRef) -> Result<Vec<Facts>> {
         Dialect::Postgres => postgres_facts(session, table).await,
         Dialect::Mysql => mysql_facts(session, table).await,
         Dialect::Sqlite => sqlite_facts(session, table).await,
+        Dialect::Oracle | Dialect::Mongo | Dialect::Redis => Ok(Vec::new()),
     }
 }
 

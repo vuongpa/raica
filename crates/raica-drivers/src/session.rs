@@ -359,7 +359,7 @@ fn may_move(dialect: Dialect, script: &str) -> bool {
         Dialect::Postgres => &[
             "SET", "RESET", "DISCARD", "COMMIT", "END", "ROLLBACK", "ABORT",
         ],
-        Dialect::Sqlite => &[],
+        Dialect::Sqlite | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => &[],
     };
     heads(script, dialect).any(|head| movers.contains(&head.as_str()))
 }

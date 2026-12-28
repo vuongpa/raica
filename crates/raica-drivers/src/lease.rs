@@ -341,7 +341,11 @@ impl<'a> Lease<'a> {
     async fn notice_ended_transaction(&mut self) {
         let reports_abort = match self.core.dialect {
             Dialect::Postgres => true,
-            Dialect::Mysql | Dialect::Sqlite => false,
+            Dialect::Mysql
+            | Dialect::Sqlite
+            | Dialect::Oracle
+            | Dialect::Mongo
+            | Dialect::Redis => false,
         };
         if reports_abort || !self.core.ledger.is_open() {
             return;

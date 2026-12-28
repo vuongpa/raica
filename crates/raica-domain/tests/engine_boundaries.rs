@@ -5,13 +5,16 @@ use std::{
 
 use raica_domain::Engine;
 
-const MAY_NAME_AN_ENGINE: [&str; 6] = [
+const MAY_NAME_AN_ENGINE: [&str; 9] = [
     "raica-domain/src/profile.rs",
     "raica-domain/src/url.rs",
     "raica-domain/src/import.rs",
     "raica-drivers/src/postgres/",
     "raica-drivers/src/mysql/",
     "raica-drivers/src/sqlite/",
+    "raica-drivers/src/oracle/",
+    "raica-drivers/src/mongo/",
+    "raica-drivers/src/redis/",
 ];
 
 fn sources(folder: &Path, found: &mut Vec<PathBuf>) {

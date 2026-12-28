@@ -8,7 +8,7 @@ use std::{
 };
 
 use raica_domain::{
-    Dialect, Result, Session,
+    Dialect, Error, Refusal, Result, Session,
     sql::{Kind, quote_identifier, tokens},
 };
 
@@ -255,6 +255,9 @@ pub async fn read(session: Arc<dyn Session>, schema: String) -> Result<Schema> {
         Dialect::Postgres => postgres::read(session.as_ref(), &schema).await,
         Dialect::Mysql => mysql::read(session.as_ref(), &schema).await,
         Dialect::Sqlite => sqlite::read(session.as_ref()).await,
+        Dialect::Oracle | Dialect::Mongo | Dialect::Redis => {
+            Err(Error::Refused(Refusal::UnsupportedEngine(session.engine())))
+        }
     }
 }
 
@@ -335,8 +338,22 @@ impl Comparison<'_> {
             .push(Step::new(Phase::CreateTable, table.create.clone()));
         for part in &table.parts {
             let phase = match (part.kind, self.dialect) {
-                (PartKind::Index, Dialect::Postgres | Dialect::Sqlite) => Phase::AddIndex,
-                (PartKind::ForeignKey, Dialect::Postgres | Dialect::Mysql) => Phase::AddForeignKey,
+                (
+                    PartKind::Index,
+                    Dialect::Postgres
+                    | Dialect::Sqlite
+                    | Dialect::Oracle
+                    | Dialect::Mongo
+                    | Dialect::Redis,
+                ) => Phase::AddIndex,
+                (
+                    PartKind::ForeignKey,
+                    Dialect::Postgres
+                    | Dialect::Mysql
+                    | Dialect::Oracle
+                    | Dialect::Mongo
+                    | Dialect::Redis,
+                ) => Phase::AddForeignKey,
                 (PartKind::Index, Dialect::Mysql) | (PartKind::ForeignKey, Dialect::Sqlite) => {
                     continue;
                 }
@@ -359,7 +376,11 @@ impl Comparison<'_> {
                 .shown(None, Some(&table.create));
         difference.destructive = true;
         let drops_foreign_keys_first = match self.dialect {
-            Dialect::Postgres | Dialect::Mysql => true,
+            Dialect::Postgres
+            | Dialect::Mysql
+            | Dialect::Oracle
+            | Dialect::Mongo
+            | Dialect::Redis => true,
             Dialect::Sqlite => false,
         };
         for part in &table.parts {
@@ -516,7 +537,11 @@ impl Comparison<'_> {
         .shown(Some(&source.definition), Some(&target.definition));
         let replaces_in_one_statement = match self.dialect {
             Dialect::Mysql => true,
-            Dialect::Postgres | Dialect::Sqlite => false,
+            Dialect::Postgres
+            | Dialect::Sqlite
+            | Dialect::Oracle
+            | Dialect::Mongo
+            | Dialect::Redis => false,
         };
         let one_statement = replaces_in_one_statement
             && matches!(source.kind, PartKind::PrimaryKey | PartKind::Index);
@@ -682,7 +707,11 @@ impl Comparison<'_> {
             .find(|name| !self.target.objects.contains(name) && !created(name));
         let lists_every_object = match self.dialect {
             Dialect::Postgres => true,
-            Dialect::Mysql | Dialect::Sqlite => false,
+            Dialect::Mysql
+            | Dialect::Sqlite
+            | Dialect::Oracle
+            | Dialect::Mongo
+            | Dialect::Redis => false,
         };
         if let Some(name) = missing
             && lists_every_object

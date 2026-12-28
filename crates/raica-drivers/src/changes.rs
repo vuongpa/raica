@@ -131,7 +131,11 @@ impl Batch {
                     };
                     let skips_quietly = match self.dialect {
                         Dialect::Sqlite => true,
-                        Dialect::Postgres | Dialect::Mysql => false,
+                        Dialect::Postgres
+                        | Dialect::Mysql
+                        | Dialect::Oracle
+                        | Dialect::Mongo
+                        | Dialect::Redis => false,
                     };
                     if added == 0 && skips_quietly {
                         return Err(Error::Conflict(Refusal::SkippedInsert));

@@ -158,6 +158,9 @@ fn open_profile(name: &str, engine: Engine, database: &str) -> ConnectionProfile
         Dialect::Postgres => ("127.0.0.1", Some(55433), "postgres"),
         Dialect::Mysql => ("127.0.0.1", Some(53306), "root"),
         Dialect::Sqlite => ("", None, ""),
+        Dialect::Oracle => ("127.0.0.1", Some(1521), "system"),
+        Dialect::Mongo => ("127.0.0.1", Some(27017), ""),
+        Dialect::Redis => ("127.0.0.1", Some(6379), "default"),
     };
     ConnectionProfile {
         name: name.into(),

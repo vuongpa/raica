@@ -72,6 +72,7 @@ impl Bench {
                 exec(&plain, &format!("create database {schema}"));
             }
             Dialect::Sqlite => {}
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         }
         let bench = Self {
             engine,
@@ -160,6 +161,7 @@ impl Drop for Bench {
             Dialect::Postgres => Some(format!("drop schema {} cascade", self.schema)),
             Dialect::Mysql => Some(format!("drop database {}", self.schema)),
             Dialect::Sqlite => None,
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         if let Some(statement) = statement {
             let _ = block_on(self.plain.execute_irreversible(None, &statement, 1));

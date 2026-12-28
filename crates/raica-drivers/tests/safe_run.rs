@@ -63,6 +63,7 @@ impl Bench {
                 };
                 (profile, None, "main".to_string(), Some(path))
             }
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         let plain = connect(&profile, password).unwrap();
         match engine.dialect() {
@@ -73,6 +74,7 @@ impl Bench {
                 exec(&plain, &format!("create database {schema}"));
             }
             Dialect::Sqlite => {}
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         }
         let prod = connect(
             &ConnectionProfile {
@@ -161,6 +163,7 @@ impl Drop for Bench {
                 exec(&self.connect(), &format!("drop database {}", self.schema));
             }
             Dialect::Sqlite => {}
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         }
         if let Some(path) = &self.file {
             let _ = fs::remove_file(path);
@@ -788,6 +791,7 @@ fn trigger_writes_are_counted_or_listed_on_every_engine() {
             Dialect::Sqlite => &[
                 "create trigger noting after update on parent begin insert into audit values ('x'); end",
             ],
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         for statement in create {
             exec(&bench.plain, &bench.sql(statement));

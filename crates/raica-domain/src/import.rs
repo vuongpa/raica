@@ -182,6 +182,9 @@ fn engine_of(source: &Value) -> Result<Engine, SkipReason> {
         "mysql" if kind.contains("mariadb") => Ok(Engine::Mariadb),
         "mysql" => Ok(Engine::Mysql),
         "sqlite" => Ok(Engine::Sqlite),
+        "oracle" => Ok(Engine::Oracle),
+        "mongodb" | "mongo" => Ok(Engine::Mongo),
+        "redis" | "valkey" => Ok(Engine::Redis),
         "generic" if driver.contains("sqlite") => Ok(Engine::Sqlite),
         _ if driver.is_empty() => Err(SkipReason::Database(provider)),
         _ => Err(SkipReason::Database(driver)),
@@ -264,6 +267,7 @@ fn dbeaver_connection(root: &Value, source: &Value) -> Result<ImportCandidate, S
             Dialect::Mysql | Dialect::Sqlite => handlers
                 .get("mysql_ssl")
                 .map(|handler| (handler, mysql_ssl(&handler["properties"], &profile.host))),
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => None,
         };
         if let Some((handler, (mode, certificate))) = ssl {
             let properties = &handler["properties"];
@@ -502,6 +506,7 @@ mod tests {
                 ("Laptop", Some(Environment::Dev)),
                 ("Team server", None),
                 ("By address", Some(Environment::Staging)),
+                ("Ledger", None),
             ]
         );
     }
@@ -516,13 +521,10 @@ mod tests {
         assert_eq!(by_address.ssl, SslMode::Require);
         assert_eq!(named(&list, "Team server").profile.ssl, SslMode::Require);
         assert_eq!(named(&list, "Laptop").profile.ssl, SslMode::Prefer);
-        assert_eq!(
-            list.skipped,
-            [ImportSkip {
-                name: "Ledger".into(),
-                reason: SkipReason::Database("oracle_thin".into()),
-            }]
-        );
+        assert!(list.skipped.is_empty());
+        let ledger = named(&list, "Ledger").profile.clone();
+        assert_eq!(ledger.engine, Engine::Oracle);
+        assert!(ledger.database.is_empty());
     }
 
     #[test]

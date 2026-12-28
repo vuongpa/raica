@@ -27,6 +27,8 @@ const MYSQL_KEYWORDS: &str = "AUTO_INCREMENT CHANGE DATABASES DATETIME DELIMITER
 
 const SQLITE_KEYWORDS: &str = "ABORT ATTACH AUTOINCREMENT CONFLICT DETACH GLOB PRAGMA REINDEX RETURNING ROWID STRICT VACUUM WITHOUT";
 
+const ORACLE_KEYWORDS: &str = "BINARY_DOUBLE BINARY_FLOAT BINARY_INTEGER BLOB BODY CLOB CONNECT CURSOR DECODE DUAL ELSIF EXCEPTION EXECUTE FLASHBACK IMMEDIATE LEVEL LONG LOOP MINUS NCHAR NOCOPY NUMBER NVARCHAR2 NVL PACKAGE PIVOT PLS_INTEGER PRAGMA PRIOR PURGE RAW RETURN ROWID ROWNUM SEQUENCE SIBLINGS START SYNONYM SYS_CONNECT_BY_PATH SYSDATE SYSTIMESTAMP TYPE UNPIVOT UROWID VARCHAR2 XMLTYPE";
+
 pub fn highlight(script: &str, dialect: Dialect) -> Vec<Span> {
     Highlighter {
         script,
@@ -147,6 +149,8 @@ impl Highlighter<'_> {
             Dialect::Postgres => POSTGRES_KEYWORDS,
             Dialect::Mysql => MYSQL_KEYWORDS,
             Dialect::Sqlite => SQLITE_KEYWORDS,
+            Dialect::Oracle => ORACLE_KEYWORDS,
+            Dialect::Mongo | Dialect::Redis => "",
         };
         KEYWORDS
             .split(' ')
@@ -234,6 +238,46 @@ mod tests {
                     assert!(script.get(span.range.clone()).is_some(), "{script}");
                     end = span.range.end;
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn highlights_oracle_keywords_and_quoted_text() {
+        assert_eq!(
+            classes(
+                "select q'[a;b]', N'x', \"dual\" from dual -- c",
+                Dialect::Oracle
+            ),
+            [
+                ("select", Keyword),
+                ("q'[a;b]'", String),
+                ("N'x'", String),
+                ("\"dual\"", Identifier),
+                ("from", Keyword),
+                ("dual", Keyword),
+                ("-- c", Comment),
+            ]
+        );
+    }
+
+    #[test]
+    fn mongo_and_redis_highlight_spans_without_sql_keywords_or_comments() {
+        for (dialect, script) in [
+            (Dialect::Mongo, r#"{"collection":"users","filter":{"a":1}}"#),
+            (
+                Dialect::Redis,
+                "GET key \"a;b\" # not a comment\nSET key value",
+            ),
+        ] {
+            let spans = highlight(script, dialect);
+            assert!(!spans.is_empty(), "{dialect:?}");
+            let mut end = 0;
+            for span in spans {
+                assert!(span.range.start >= end, "{dialect:?} {script}");
+                assert!(script.get(span.range.clone()).is_some(), "{dialect:?}");
+                assert_ne!(span.class, Comment, "{dialect:?}");
+                end = span.range.end;
             }
         }
     }

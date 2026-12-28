@@ -6,7 +6,7 @@ use gpui::{
     Window, div,
 };
 use raica_domain::{
-    ConnectionId, Feature, SchemaObject, TableKind, TableRef,
+    ConnectionId, Feature, QueryLanguage, SchemaObject, TableKind, TableRef,
     sql::{TableChange, TemplateKind, table_change_template},
 };
 use raica_ui::{
@@ -473,10 +473,20 @@ fn context_menu(
     };
     let strings = tr(cx);
     let entry = |label: &'static str, command: Command| item(panel, id, label, command);
-    let editor = Menu::new()
-        .item(entry(strings.open_script(), Command::ScriptPicker).shortcut("F3"))
-        .item(entry(strings.recent_script(), Command::RecentScript).shortcut("Ctrl+Enter"))
-        .item(entry(strings.new_sql_tab(), Command::NewScript).shortcut("Ctrl+]"));
+    let editor_for = |language: QueryLanguage| {
+        let new_tab = match language {
+            QueryLanguage::Sql => strings.new_sql_tab(),
+            QueryLanguage::Json | QueryLanguage::Commands => strings.new_query_tab(),
+        };
+        Menu::new()
+            .item(entry(strings.open_script(), Command::ScriptPicker).shortcut("F3"))
+            .item(entry(strings.recent_script(), Command::RecentScript).shortcut("Ctrl+Enter"))
+            .item(entry(new_tab, Command::NewScript).shortcut("Ctrl+]"))
+    };
+    let console_label = |language: QueryLanguage| match language {
+        QueryLanguage::Sql => strings.sql_editor(),
+        QueryLanguage::Json | QueryLanguage::Commands => strings.query_console(),
+    };
     let refresh = entry(strings.refresh(), Command::Refresh)
         .icon(IconName::Refresh)
         .shortcut("F5");
@@ -485,7 +495,8 @@ fn context_menu(
             let hub = owner.hub.read(cx);
             let open = hub.state(&hub.key(connection, "")) != LinkState::Closed;
             let served = hub.engine(connection).capabilities().sessions;
-            let menu = menu.submenu(strings.sql_editor(), editor);
+            let language = hub.engine(connection).capabilities().language;
+            let menu = menu.submenu(console_label(language), editor_for(language));
             let menu = if served {
                 menu.item(
                     entry(strings.sessions_and_locks(), Command::Sessions).icon(IconName::Lock),
@@ -516,12 +527,12 @@ fn context_menu(
         }
         NodeRef::Table { ref summary, .. } => {
             let hub = owner.hub.read(cx);
+            let engine = hub.engine(node.connection());
+            let language = engine.capabilities().language;
             let writable = summary.kind == TableKind::Table
+                && engine.capabilities().allows(Feature::Writes)
                 && !hub.is_read_only(&hub.key(node.connection(), &node.database()));
-            let imports = hub
-                .engine(node.connection())
-                .capabilities()
-                .allows(Feature::Import);
+            let imports = engine.capabilities().allows(Feature::Import);
             let changes = [
                 (strings.rename_table(), IconName::Edit, TableChange::Rename),
                 (
@@ -549,9 +560,13 @@ fn context_menu(
                 .item(entry(strings.view_object(), Command::ViewObject).shortcut("F4"))
                 .item(entry(strings.open_data(), Command::ViewData).icon(IconName::Table))
                 .separator()
-                .submenu(strings.sql_editor(), editor)
-                .submenu(strings.generate_sql(), templates)
-                .submenu(strings.export_data(), export);
+                .submenu(console_label(language), editor_for(language));
+            let menu = if language == QueryLanguage::Sql {
+                menu.submenu(strings.generate_sql(), templates)
+            } else {
+                menu
+            };
+            let menu = menu.submenu(strings.export_data(), export);
             let menu = if writable && imports {
                 menu.item(entry(strings.csv_import(), Command::Import).icon(IconName::Upload))
             } else {
@@ -582,17 +597,30 @@ fn context_menu(
                 .capabilities()
                 .sessions =>
         {
-            menu.submenu(strings.sql_editor(), editor)
+            let language = owner
+                .hub
+                .read(cx)
+                .engine(connection)
+                .capabilities()
+                .language;
+            menu.submenu(console_label(language), editor_for(language))
                 .item(entry(strings.sessions_and_locks(), Command::Sessions).icon(IconName::Lock))
                 .separator()
                 .item(entry(strings.copy_name(), Command::CopyName).icon(IconName::Copy))
                 .item(refresh)
         }
-        NodeRef::Database { .. } | NodeRef::Schema { .. } => menu
-            .submenu(strings.sql_editor(), editor)
-            .separator()
-            .item(entry(strings.copy_name(), Command::CopyName).icon(IconName::Copy))
-            .item(refresh),
+        NodeRef::Database { connection, .. } | NodeRef::Schema { connection, .. } => {
+            let language = owner
+                .hub
+                .read(cx)
+                .engine(connection)
+                .capabilities()
+                .language;
+            menu.submenu(console_label(language), editor_for(language))
+                .separator()
+                .item(entry(strings.copy_name(), Command::CopyName).icon(IconName::Copy))
+                .item(refresh)
+        }
         NodeRef::Databases(_) | NodeRef::Schemas { .. } | NodeRef::Folder { .. } => {
             menu.item(refresh)
         }

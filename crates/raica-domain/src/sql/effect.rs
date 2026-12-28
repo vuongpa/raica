@@ -1,6 +1,6 @@
 use super::{
     lex::{Kind, readings, tokens},
-    risk::{Risk, risk_as},
+    risk::{Risk, risk_as, risk_of},
     split::statements,
     wrapped::{Shell, unwrap},
 };
@@ -78,6 +78,16 @@ fn keeps_pending(words: &[String]) -> bool {
 }
 
 pub fn may_end_transaction(statement: &str, dialect: Dialect) -> bool {
+    if matches!(dialect, Dialect::Mongo | Dialect::Redis) {
+        return risk_of(statement, dialect) != Risk::Read;
+    }
+    if dialect == Dialect::Oracle {
+        return readings(statement, dialect).iter().any(|reading| {
+            statements(reading, dialect)
+                .into_iter()
+                .any(|range| effect_of(&reading[range], dialect) != Effect::Read)
+        });
+    }
     dialect.rules().implicit_commits
         && readings(statement, dialect).iter().any(|reading| {
             statements(reading, dialect).into_iter().any(|range| {
@@ -106,6 +116,13 @@ fn mysql_commits(head: &str, second: Option<&str>, third: Option<&str>) -> bool 
 }
 
 pub fn effect_of(statement: &str, dialect: Dialect) -> Effect {
+    if matches!(dialect, Dialect::Mongo | Dialect::Redis) {
+        return if risk_of(statement, dialect) == Risk::Read {
+            Effect::Read
+        } else {
+            Effect::Write
+        };
+    }
     let found: Vec<Effect> = readings(statement, dialect)
         .iter()
         .map(|reading| {
@@ -150,16 +167,25 @@ pub(super) fn read_as(statement: &str, dialect: Dialect) -> Effect {
 }
 
 fn read_bare(statement: &str, dialect: Dialect) -> Effect {
+    if matches!(dialect, Dialect::Mongo | Dialect::Redis) {
+        return if risk_as(statement, dialect) == Risk::Read {
+            Effect::Read
+        } else {
+            Effect::Write
+        };
+    }
     let words = words(statement, dialect);
     let has = |wanted: &str| words.iter().any(|word| word == wanted);
     let second = words.get(1).map(String::as_str);
     let chains = has("CHAIN") && !has("NO");
     let head = words.first().map(String::as_str).unwrap_or_default();
     match head {
+        "BEGIN" if dialect == Dialect::Oracle => Effect::Write,
         "BEGIN" => Effect::Begin,
         "START" if second == Some("TRANSACTION") => Effect::Begin,
         "SHOW" if second == Some("COMMIT") && has("TIMESTAMP") => Effect::Commit,
         "COMMIT" | "ROLLBACK" if second == Some("PREPARED") => Effect::Write,
+        "END" if dialect == Dialect::Oracle => Effect::Write,
         "COMMIT" | "END" if chains => Effect::Chain,
         "COMMIT" | "END" => Effect::Commit,
         "ROLLBACK" if has("TO") => Effect::Read,
@@ -283,6 +309,137 @@ mod tests {
             assert_eq!(
                 effect_of(statement, Dialect::Mysql),
                 Effect::Write,
+                "{statement}"
+            );
+        }
+    }
+
+    #[test]
+    fn oracle_plsql_and_writes_are_never_reads() {
+        for statement in [
+            "insert into t values (1)",
+            "update t set a = 1",
+            "delete from t where id = 1",
+            "merge into t using u on (t.id = u.id) when matched then update set t.a = 1",
+            "begin delete from t; end;",
+            "declare v number; begin null; end;",
+            "call p",
+            "execute immediate 'delete from t'",
+            "select dbms_output.put_line('x') from dual",
+            "select * from t for update",
+            "select seq.nextval from dual",
+            "select * from t@dblink",
+            "explain plan for select 1 from dual",
+            "explain analyze select 1 from dual",
+            "end",
+            "create or replace procedure p is begin delete from t; end;",
+        ] {
+            let effect = effect_of(statement, Dialect::Oracle);
+            assert!(
+                !matches!(
+                    effect,
+                    Effect::Read | Effect::Begin | Effect::Commit | Effect::Chain
+                ),
+                "{statement}: {effect:?}"
+            );
+        }
+        assert_eq!(
+            effect_of("create table t (id number)", Dialect::Oracle),
+            Effect::ImplicitCommit
+        );
+        assert_eq!(
+            effect_of("select 1 from dual", Dialect::Oracle),
+            Effect::Read
+        );
+        assert_eq!(effect_of("commit", Dialect::Oracle), Effect::Commit);
+        assert_eq!(effect_of("rollback", Dialect::Oracle), Effect::Rollback);
+        assert!(!may_end_transaction("select 1 from dual", Dialect::Oracle));
+        assert!(!may_end_transaction(
+            "rollback to savepoint a",
+            Dialect::Oracle
+        ));
+        for statement in [
+            "create table t (id number)",
+            "begin delete from t; end;",
+            "call p",
+            "commit",
+            "execute immediate 'delete from t'",
+            "explain plan for select 1 from dual",
+        ] {
+            assert!(
+                may_end_transaction(statement, Dialect::Oracle),
+                "{statement}"
+            );
+        }
+    }
+
+    #[test]
+    fn redis_effect_is_read_only_only_for_allowlisted_reads() {
+        for statement in ["GET key", "gEt key", "HGETALL hash", "XINFO STREAM s"] {
+            assert_eq!(
+                effect_of(statement, Dialect::Redis),
+                Effect::Read,
+                "{statement}"
+            );
+            assert!(
+                !may_end_transaction(statement, Dialect::Redis),
+                "{statement}"
+            );
+        }
+        for statement in [
+            "SET key value",
+            "DEL key",
+            "INCR key",
+            "FLUSHALL",
+            "EVAL script 0",
+            "GET a\nSET b c",
+        ] {
+            assert_eq!(
+                effect_of(statement, Dialect::Redis),
+                Effect::Write,
+                "{statement}"
+            );
+            assert!(
+                may_end_transaction(statement, Dialect::Redis),
+                "{statement}"
+            );
+        }
+        assert_eq!(effect_of("PING", Dialect::Redis), Effect::Write);
+        assert_eq!(effect_of("SELECT 0", Dialect::Redis), Effect::Write);
+    }
+
+    #[test]
+    fn mongo_effect_is_read_only_only_for_read_shapes() {
+        for statement in [
+            r#"{"collection":"users"}"#,
+            r#"{"collection":"users","filter":{"a":1},"limit":10}"#,
+            r#"{"collection":"users","pipeline":[{"$match":{"a":1}}]}"#,
+        ] {
+            assert_eq!(
+                effect_of(statement, Dialect::Mongo),
+                Effect::Read,
+                "{statement}"
+            );
+            assert!(
+                !may_end_transaction(statement, Dialect::Mongo),
+                "{statement}"
+            );
+        }
+        for statement in [
+            r#"{"collection":"users","update":{"$set":{"a":1}}}"#,
+            r#"{"collection":"users","delete":{}}"#,
+            r#"{"collection":"users","pipeline":[{"$out":"x"}]}"#,
+            r#"{"collection":"users","pipeline":[{"$merge":{"into":"x"}}]}"#,
+            r#"{"find":"users","filter":{}}"#,
+            r#"{"collection":"users","filter":{"$where":"true"}}"#,
+        ] {
+            assert_eq!(
+                effect_of(statement, Dialect::Mongo),
+                Effect::Write,
+                "{statement}"
+            );
+            assert!(
+                may_end_transaction(statement, Dialect::Mongo),
                 "{statement}"
             );
         }

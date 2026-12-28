@@ -70,7 +70,7 @@ impl Escapes {
         match dialect {
             Dialect::Mysql => &[SINGLE_ONLY, NEITHER],
             Dialect::Postgres => &[SINGLE_ONLY],
-            Dialect::Sqlite => &[],
+            Dialect::Sqlite | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => &[],
         }
     }
 }
@@ -379,17 +379,32 @@ impl<'a> Lexer<'a> {
         &self.script[self.position..]
     }
 
+    fn alone_on_line(&self) -> bool {
+        let before = &self.script[..self.position];
+        let line_start = before.rfind(['\n', '\r']).map_or(0, |index| index + 1);
+        if !before[line_start..].trim().is_empty() {
+            return false;
+        }
+        let after = &self.script[self.position + 1..];
+        let line_end = after.find(['\n', '\r']).unwrap_or(after.len());
+        after[..line_end].trim().is_empty()
+    }
+
     fn skip_whitespace(&mut self) {
         let rest = self.rest();
         self.position += rest.len() - rest.trim_start_matches(is_space).len();
     }
 
     fn comment(&mut self) -> bool {
+        if matches!(self.dialect, Dialect::Mongo | Dialect::Redis) {
+            return false;
+        }
         let rest = self.rest();
         if self.starts_line_comment(rest) {
             let end = match self.dialect {
-                Dialect::Postgres => rest.find(['\n', '\r']),
+                Dialect::Postgres | Dialect::Oracle => rest.find(['\n', '\r']),
                 Dialect::Mysql | Dialect::Sqlite => rest.find('\n'),
+                Dialect::Mongo | Dialect::Redis => None,
             };
             self.position += end.unwrap_or(rest.len());
         } else if self.executable_comment && rest.starts_with("*/") {
@@ -423,7 +438,8 @@ impl<'a> Lexer<'a> {
                             .is_none_or(|c| is_space(c) || c.is_ascii_control())
                     })
             }
-            Dialect::Postgres | Dialect::Sqlite => rest.starts_with("--"),
+            Dialect::Postgres | Dialect::Sqlite | Dialect::Oracle => rest.starts_with("--"),
+            Dialect::Mongo | Dialect::Redis => false,
         }
     }
 
@@ -460,12 +476,33 @@ impl<'a> Lexer<'a> {
     }
 
     fn consume(&mut self, first: char) -> Kind {
+        if self.dialect == Dialect::Oracle {
+            let rest = self.rest();
+            if matches!(first, 'q' | 'Q') && rest.as_bytes().get(1) == Some(&b'\'') {
+                return self.q_quoted(1);
+            }
+            if matches!(first, 'n' | 'N') {
+                if rest.as_bytes().get(1) == Some(&b'\'') {
+                    self.position += 1;
+                    return self.quoted('\'', false);
+                }
+                if matches!(rest.as_bytes().get(1), Some(b'q' | b'Q'))
+                    && rest.as_bytes().get(2) == Some(&b'\'')
+                {
+                    return self.q_quoted(2);
+                }
+            }
+        }
         match first {
             '\'' => self.quoted('\'', self.escapes.single),
             '"' => self.quoted('"', self.escapes.double),
             '`' if self.dialect.rules().backtick_names => self.quoted('`', false),
             '[' if self.dialect.rules().bracket_names => self.quoted(']', false),
             ';' => {
+                self.position += 1;
+                Kind::Semicolon
+            }
+            '/' if self.dialect == Dialect::Oracle && self.alone_on_line() => {
                 self.position += 1;
                 Kind::Semicolon
             }
@@ -511,6 +548,35 @@ impl<'a> Lexer<'a> {
         }
         self.position = self.script.len();
         self.unterminated = true;
+        Kind::Quoted
+    }
+
+    fn q_quoted(&mut self, quote_at: usize) -> Kind {
+        let rest = self.rest();
+        let delimiter_index = quote_at + 1;
+        let Some(delimiter) = rest[delimiter_index..].chars().next() else {
+            self.position = self.script.len();
+            self.unterminated = true;
+            return Kind::Quoted;
+        };
+        let close = match delimiter {
+            '[' => ']',
+            '{' => '}',
+            '(' => ')',
+            '<' => '>',
+            other => other,
+        };
+        let body_start = delimiter_index + delimiter.len_utf8();
+        let mut closing = String::with_capacity(close.len_utf8() + 1);
+        closing.push(close);
+        closing.push('\'');
+        self.position += match rest[body_start..].find(&closing) {
+            Some(end) => body_start + end + closing.len(),
+            None => {
+                self.unterminated = true;
+                rest.len()
+            }
+        };
         Kind::Quoted
     }
 
@@ -567,4 +633,137 @@ fn is_space(c: char) -> bool {
 
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || !c.is_ascii()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn texts(script: &str) -> Vec<(Kind, &str)> {
+        tokens(script, Dialect::Oracle)
+            .into_iter()
+            .map(|token| (token.kind, &script[token.range]))
+            .collect()
+    }
+
+    #[test]
+    fn reads_oracle_q_quotes_and_national_literals() {
+        for script in [
+            "select q'[a'b]' from dual",
+            "select q'{a'}b}' from dual",
+            "select q'(a')b)' from dual",
+            "select q'<a'>b>' from dual",
+            "select q'!a''b!' from dual",
+            "select Q'[x]' , nq'[y]', NQ'[z]' from dual",
+        ] {
+            let found = texts(script);
+            assert!(
+                found.iter().any(|(kind, _)| *kind == Kind::Quoted),
+                "{script}"
+            );
+            assert_eq!(
+                found
+                    .iter()
+                    .filter(|(kind, _)| *kind == Kind::Quoted)
+                    .count(),
+                {
+                    if script.contains("nq") || script.contains("NQ") {
+                        3
+                    } else {
+                        1
+                    }
+                }
+            );
+        }
+        assert_eq!(
+            texts("select N'it''s' from dual"),
+            [
+                (Kind::Word, "select"),
+                (Kind::Quoted, "N'it''s'"),
+                (Kind::Word, "from"),
+                (Kind::Word, "dual")
+            ]
+        );
+        assert_eq!(texts("select N'it''s' from dual")[1].1, "N'it''s'");
+    }
+
+    #[test]
+    fn oracle_has_no_backslash_escapes_and_no_nested_comments() {
+        assert_eq!(
+            texts(r"select 'a\', 'b' from dual"),
+            [
+                (Kind::Word, "select"),
+                (Kind::Quoted, r"'a\'"),
+                (Kind::Symbol(','), ","),
+                (Kind::Quoted, "'b'"),
+                (Kind::Word, "from"),
+                (Kind::Word, "dual")
+            ]
+        );
+        assert_eq!(
+            texts("select /* a /* b */ c; */ 1 from dual"),
+            [
+                (Kind::Word, "select"),
+                (Kind::Word, "c"),
+                (Kind::Semicolon, ";"),
+                (Kind::Symbol('*'), "*"),
+                (Kind::Symbol('/'), "/"),
+                (Kind::Word, "1"),
+                (Kind::Word, "from"),
+                (Kind::Word, "dual")
+            ]
+        );
+        assert_eq!(
+            texts("select 1--1\nfrom dual"),
+            [
+                (Kind::Word, "select"),
+                (Kind::Word, "1"),
+                (Kind::Word, "from"),
+                (Kind::Word, "dual")
+            ]
+        );
+    }
+
+    #[test]
+    fn oracle_quotes_identifiers_with_double_quotes_and_keeps_bind_markers() {
+        assert_eq!(
+            texts("select \"a;b\", `c`, [d], :x, y := 1 from dual"),
+            [
+                (Kind::Word, "select"),
+                (Kind::Quoted, "\"a;b\""),
+                (Kind::Symbol(','), ","),
+                (Kind::Symbol('`'), "`"),
+                (Kind::Word, "c"),
+                (Kind::Symbol('`'), "`"),
+                (Kind::Symbol(','), ","),
+                (Kind::Symbol('['), "["),
+                (Kind::Word, "d"),
+                (Kind::Symbol(']'), "]"),
+                (Kind::Symbol(','), ","),
+                (Kind::Symbol(':'), ":"),
+                (Kind::Word, "x"),
+                (Kind::Symbol(','), ","),
+                (Kind::Word, "y"),
+                (Kind::Symbol(':'), ":"),
+                (Kind::Symbol('='), "="),
+                (Kind::Word, "1"),
+                (Kind::Word, "from"),
+                (Kind::Word, "dual")
+            ]
+        );
+    }
+
+    #[test]
+    fn unterminated_oracles_literals_do_not_crash() {
+        for script in [
+            "select q'",
+            "select q'[abc",
+            "select nq'!abc",
+            "select N'abc",
+            "select Q'",
+            "select q'\u{1f600}' from dual",
+        ] {
+            let _ = texts(script);
+        }
+    }
 }

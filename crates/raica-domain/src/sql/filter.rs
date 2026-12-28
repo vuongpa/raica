@@ -6,8 +6,8 @@ use super::{
 
 pub fn repeated_column(dialect: Dialect, columns: &[Column]) -> Option<&str> {
     let same = |a: &str, b: &str| match dialect {
-        Dialect::Postgres => a == b,
-        Dialect::Mysql | Dialect::Sqlite => a.eq_ignore_ascii_case(b),
+        Dialect::Postgres | Dialect::Mongo | Dialect::Redis => a == b,
+        Dialect::Mysql | Dialect::Sqlite | Dialect::Oracle => a.eq_ignore_ascii_case(b),
     };
     columns.iter().enumerate().find_map(|(index, column)| {
         columns[..index]
@@ -51,7 +51,16 @@ pub fn result_query(
     if filter.is_none() && sort.is_empty() {
         return Ok(statement.to_string());
     }
-    let mut query = format!("SELECT * FROM (\n{statement}\n) AS raica_filter");
+    if matches!(dialect, Dialect::Mongo | Dialect::Redis) {
+        return Err(Error::Refused(Refusal::UnsafeFilter));
+    }
+    let alias = match dialect {
+        Dialect::Oracle => "raica_filter",
+        Dialect::Postgres | Dialect::Mysql | Dialect::Sqlite | Dialect::Mongo | Dialect::Redis => {
+            "AS raica_filter"
+        }
+    };
+    let mut query = format!("SELECT * FROM (\n{statement}\n) {alias}");
     if let Some(filter) = filter {
         query.push_str(&format!("\nWHERE ({filter}\n)"));
     }
@@ -93,6 +102,13 @@ pub fn value_filter(
     let name = quote_identifier(dialect, &column.name);
     let is_null = || Some(format!("{name} IS NULL"));
     let is_not_null = || Some(format!("{name} IS NOT NULL"));
+    if dialect == Dialect::Oracle && matches!(cell, Cell::Text(text) if text.is_empty()) {
+        return match operator {
+            Equals => is_null(),
+            NotEquals => is_not_null(),
+            _ => None,
+        };
+    }
     let value = match (operator, cell) {
         (IsNull, _) | (Equals, Cell::Null) => return is_null(),
         (IsNotNull, _) | (NotEquals, Cell::Null) => return is_not_null(),
@@ -105,7 +121,15 @@ pub fn value_filter(
     let subject = match (dialect, column.kind) {
         (Dialect::Postgres, ColumnKind::Json) => format!("{name}::text"),
         (Dialect::Mysql, ColumnKind::Json) => format!("CAST({name} AS CHAR)"),
-        (Dialect::Postgres | Dialect::Mysql | Dialect::Sqlite, _) => name.clone(),
+        (
+            Dialect::Postgres
+            | Dialect::Mysql
+            | Dialect::Sqlite
+            | Dialect::Oracle
+            | Dialect::Mongo
+            | Dialect::Redis,
+            _,
+        ) => name.clone(),
     };
     Some(match operator {
         Equals => format!("{subject} = {value}"),
@@ -159,7 +183,29 @@ fn single_line_literal(dialect: Dialect, value: &str) -> String {
         Dialect::Postgres => format!("convert_from(decode('{hex}', 'hex'), 'UTF8')"),
         Dialect::Mysql => format!("CONVERT(X'{hex}' USING utf8mb4)"),
         Dialect::Sqlite => format!("CAST(x'{hex}' AS TEXT)"),
+        Dialect::Oracle => oracle_control_literal(value),
+        Dialect::Mongo | Dialect::Redis => text_literal(dialect, value),
     }
+}
+
+fn oracle_control_literal(value: &str) -> String {
+    let mut parts = Vec::new();
+    let mut plain = String::new();
+    for c in value.chars() {
+        if c.is_control() {
+            if !plain.is_empty() {
+                parts.push(text_literal(Dialect::Oracle, &plain));
+                plain.clear();
+            }
+            parts.push(format!("CHR({})", c as u32));
+        } else {
+            plain.push(c);
+        }
+    }
+    if !plain.is_empty() {
+        parts.push(text_literal(Dialect::Oracle, &plain));
+    }
+    parts.join(" || ")
 }
 
 #[cfg(test)]
@@ -395,5 +441,115 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn oracle_filters_use_oracle_literals_and_table_aliases() {
+        let note = column("na\"me", ColumnKind::Text);
+        assert_eq!(
+            value_filter(
+                Dialect::Oracle,
+                &note,
+                &Cell::text("x' OR '1'='1"),
+                FilterOperator::Equals
+            )
+            .unwrap(),
+            "\"na\"\"me\" = 'x'' OR ''1''=''1'"
+        );
+        assert_eq!(
+            value_filter(
+                Dialect::Oracle,
+                &note,
+                &Cell::text(""),
+                FilterOperator::Equals
+            )
+            .unwrap(),
+            "\"na\"\"me\" IS NULL"
+        );
+        assert_eq!(
+            value_filter(
+                Dialect::Oracle,
+                &note,
+                &Cell::text(""),
+                FilterOperator::NotEquals
+            )
+            .unwrap(),
+            "\"na\"\"me\" IS NOT NULL"
+        );
+        let clause = value_filter(
+            Dialect::Oracle,
+            &column("note", ColumnKind::Text),
+            &Cell::text("a\nb'"),
+            FilterOperator::Equals,
+        )
+        .unwrap();
+        assert_eq!(clause, "\"note\" = 'a' || CHR(10) || 'b'''");
+        assert_eq!(
+            result_query(
+                Dialect::Oracle,
+                "select id from t order by id",
+                "where id > 1",
+                &[]
+            )
+            .unwrap(),
+            "SELECT * FROM (\nselect id from t order by id\n) raica_filter\nWHERE (id > 1\n)"
+        );
+        let columns = [
+            column("id", ColumnKind::Number),
+            column("Name", ColumnKind::Text),
+            column("name", ColumnKind::Text),
+        ];
+        assert_eq!(repeated_column(Dialect::Oracle, &columns), Some("name"));
+        let total = column("total", ColumnKind::Number);
+        assert_eq!(
+            value_filter(
+                Dialect::Oracle,
+                &total,
+                &Cell::text("-3.5"),
+                FilterOperator::Equals
+            )
+            .unwrap(),
+            "\"total\" = -3.5"
+        );
+    }
+
+    #[test]
+    fn mongo_and_redis_filters_never_wrap_their_statements() {
+        let sort = [Sort {
+            column: "id".into(),
+            descending: false,
+        }];
+        for (dialect, statement) in [
+            (Dialect::Mongo, r#"{"collection":"users","filter":{"a":1}}"#),
+            (Dialect::Redis, "GET key"),
+        ] {
+            assert!(!can_filter(dialect, statement), "{dialect:?}");
+            assert!(!can_rerun(dialect, statement), "{dialect:?}");
+            assert_eq!(
+                result_query(dialect, statement, "  ", &[]).unwrap(),
+                statement
+            );
+            assert_eq!(
+                result_query(dialect, statement, "id > 1", &[]),
+                Err(Error::Refused(Refusal::UnsafeFilter))
+            );
+            assert_eq!(
+                result_query(dialect, statement, "", &sort),
+                Err(Error::Refused(Refusal::UnsafeFilter))
+            );
+        }
+        let columns = [
+            column("id", ColumnKind::Number),
+            column("Name", ColumnKind::Text),
+            column("name", ColumnKind::Text),
+        ];
+        for dialect in [Dialect::Mongo, Dialect::Redis] {
+            assert_eq!(repeated_column(dialect, &columns), None);
+            let same = [
+                column("name", ColumnKind::Text),
+                column("name", ColumnKind::Text),
+            ];
+            assert_eq!(repeated_column(dialect, &same), Some("name"));
+        }
     }
 }

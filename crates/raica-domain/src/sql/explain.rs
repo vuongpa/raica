@@ -32,10 +32,14 @@ fn prefix(dialect: Dialect) -> &'static str {
         Dialect::Postgres => "EXPLAIN (FORMAT JSON) ",
         Dialect::Mysql => "EXPLAIN FORMAT=JSON ",
         Dialect::Sqlite => "EXPLAIN QUERY PLAN ",
+        Dialect::Oracle | Dialect::Mongo | Dialect::Redis => "",
     }
 }
 
 pub fn explain_of(statement: &str, dialect: Dialect) -> Option<String> {
+    if matches!(dialect, Dialect::Oracle | Dialect::Mongo | Dialect::Redis) {
+        return None;
+    }
     let word = tokens(statement, dialect)
         .into_iter()
         .find(|token| token.kind == Kind::Word)
@@ -86,6 +90,7 @@ pub fn plan_of(dialect: Dialect, raw: &ResultSet) -> Option<ResultSet> {
                 mysql(name, value, 0, &mut nodes);
             }
         }
+        Dialect::Oracle | Dialect::Mongo | Dialect::Redis => return None,
     }
     let estimated = dialect.rules().estimates_plans;
     let column = |name: &str, kind| Column {
@@ -303,6 +308,14 @@ mod tests {
             }
         }
         assert!(explain_of("(select 1) union (select 2)", Dialect::Postgres).is_some());
+        for statement in [
+            "select 1 from dual",
+            "delete from t",
+            "explain plan for select 1 from dual",
+        ] {
+            assert_eq!(explain_of(statement, Dialect::Oracle), None, "{statement}");
+        }
+        assert_eq!(plan_of(Dialect::Oracle, &raw(&[&["x"]])), None);
     }
 
     #[test]
@@ -378,5 +391,25 @@ mod tests {
             ["SCAN book", "CORRELATED SUBQUERY 1", "└─ SEARCH author"]
         );
         assert_eq!(plan_of(Dialect::Postgres, &raw(&[&["not json"]])), None);
+    }
+
+    #[test]
+    fn mongo_and_redis_have_no_explain_or_plan() {
+        for (dialect, statement) in [
+            (Dialect::Mongo, r#"{"collection":"users"}"#),
+            (Dialect::Redis, "GET key"),
+            (Dialect::Redis, "SET key value"),
+            (Dialect::Mongo, r#"{"collection":"users","delete":{}}"#),
+        ] {
+            assert_eq!(explain_of(statement, dialect), None, "{statement}");
+            assert_eq!(plan_of(dialect, &raw(&[&["x"]])), None, "{dialect:?}");
+        }
+        let failure = Error::QueryAt {
+            message: "no".into(),
+            at: ErrorAt::Offset(3),
+        };
+        for dialect in [Dialect::Mongo, Dialect::Redis] {
+            assert_eq!(error_in_explained(failure.clone(), dialect), failure);
+        }
     }
 }

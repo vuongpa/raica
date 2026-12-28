@@ -84,7 +84,15 @@ fn literal(dialect: Dialect, name: &str, value: &ParameterValue) -> Result<Strin
                 let hex: String = text.bytes().map(|byte| format!("{byte:02x}")).collect();
                 format!("_utf8mb4 X'{hex}'")
             }
-            Dialect::Postgres | Dialect::Mysql | Dialect::Sqlite => text_literal(dialect, text),
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis if text.contains('\0') => {
+                return Err(Refusal::NulParameter(name.to_string()));
+            }
+            Dialect::Postgres
+            | Dialect::Mysql
+            | Dialect::Sqlite
+            | Dialect::Oracle
+            | Dialect::Mongo
+            | Dialect::Redis => text_literal(dialect, text),
         },
     })
 }
@@ -209,7 +217,12 @@ mod tests {
 
     #[test]
     fn finds_named_parameters_where_a_value_can_stand() {
-        for dialect in Dialect::ALL {
+        for dialect in [
+            Dialect::Postgres,
+            Dialect::Mysql,
+            Dialect::Sqlite,
+            Dialect::Oracle,
+        ] {
             assert_eq!(
                 names(
                     "select :a, (:b_2), :tên from t where x=:c and y in(:d,:e) and z <> :a",
@@ -224,7 +237,12 @@ mod tests {
 
     #[test]
     fn leaves_quoted_text_and_comments_alone() {
-        for dialect in Dialect::ALL {
+        for dialect in [
+            Dialect::Postgres,
+            Dialect::Mysql,
+            Dialect::Sqlite,
+            Dialect::Oracle,
+        ] {
             for statement in [
                 "select ':a', 'it''s :a', \":a\"",
                 "select 1 -- :a",
@@ -340,8 +358,15 @@ mod tests {
             bound(Dialect::Sqlite, "a\0"),
             "select CAST(x'6100' AS TEXT)"
         );
+        assert_eq!(bound(Dialect::Oracle, r"a\'"), r"select 'a\'''");
+        assert_eq!(bound(Dialect::Oracle, "O'Brien"), "select 'O''Brien'");
+        assert_eq!(bound(Dialect::Oracle, ""), "select NULL");
         assert_eq!(
             bind("select :v", Dialect::Postgres, &with(&[("v", text("a\0"))])),
+            Err(Refusal::NulParameter("v".into()))
+        );
+        assert_eq!(
+            bind("select :v", Dialect::Oracle, &with(&[("v", text("a\0"))])),
             Err(Refusal::NulParameter("v".into()))
         );
     }
@@ -359,5 +384,40 @@ mod tests {
                 "{opener}"
             );
         }
+    }
+
+    #[test]
+    fn reads_oracle_binds_and_ignores_quoted_or_assignment_colons() {
+        assert_eq!(
+            names(
+                "select :a, q'[:b]', N':c', \"x:y\" from dual where z = :d",
+                Dialect::Oracle
+            ),
+            ["a", "d"]
+        );
+        assert!(names("begin x := :a; end;", Dialect::Oracle).contains(&"a".to_string()));
+        assert!(names("x := 1", Dialect::Oracle).is_empty());
+    }
+
+    #[test]
+    fn mongo_and_redis_parameters_never_turn_a_read_into_a_write() {
+        let values = with(&[("a", text("x'; SET evil value; --"))]);
+        let bound = bind("GET :a", Dialect::Redis, &values).unwrap();
+        assert_eq!(
+            crate::sql::risk_of(&bound, Dialect::Redis),
+            crate::sql::Risk::Read
+        );
+        assert!(crate::sql::redis_reads(&bound), "{bound}");
+
+        let write = bind("SET :a value", Dialect::Redis, &values).unwrap();
+        assert_eq!(
+            crate::sql::risk_of(&write, Dialect::Redis),
+            crate::sql::Risk::Write
+        );
+        assert!(!crate::sql::redis_reads(&write), "{write}");
+
+        let mongo = r#"{"collection":"users","filter":{"a":1}}"#;
+        assert_eq!(bind(mongo, Dialect::Mongo, &values).unwrap(), mongo);
+        assert!(crate::sql::mongo_reads(mongo));
     }
 }

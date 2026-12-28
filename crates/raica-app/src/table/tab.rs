@@ -7,8 +7,8 @@ use gpui::{
 };
 use raica_domain::{
     Cell, CommitMode, ConnectionId, CsvImport, Engine, Error, Failure, Feature, Outcome,
-    PageRequest, Refusal, Result, ResultSet, RowChange, RowsDone, SAFE_RUN_HOLD, ServerMessages,
-    Sort, TableKind, TableRef, TableStructure, Totals, UndoId, Verdict, Work,
+    PageRequest, QueryLanguage, Refusal, Result, ResultSet, RowChange, RowsDone, SAFE_RUN_HOLD,
+    ServerMessages, Sort, TableKind, TableRef, TableStructure, Totals, UndoId, Verdict, Work,
     sql::{
         TemplateKind, change_statement, full_query, insert_head, key_filter, narrow_filter,
         stable_order, value_filter,
@@ -139,6 +139,13 @@ fn import_failure(error: &Error, strings: &dyn Strings) -> String {
     }
 }
 
+fn filter_placeholder(strings: &dyn Strings, language: QueryLanguage) -> &'static str {
+    match language {
+        QueryLanguage::Json => strings.json_filter_placeholder(),
+        QueryLanguage::Sql | QueryLanguage::Commands => strings.where_placeholder(),
+    }
+}
+
 fn save_failure(error: &Error, strings: &dyn Strings) -> String {
     let detail = strings.error(error);
     if error.lost_connection() {
@@ -161,21 +168,35 @@ impl TableTab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let applied_filter = Some(filter.trim().to_string()).filter(|filter| !filter.is_empty());
+        let language = hub.read(cx).engine(connection).capabilities().language;
+        let initial = if language == QueryLanguage::Commands {
+            String::new()
+        } else {
+            filter
+        };
+        let applied_filter = Some(initial.trim().to_string()).filter(|filter| !filter.is_empty());
+        let placeholder = filter_placeholder(tr(cx), language);
         let filter = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(tr(cx).where_placeholder())
-                .default_value(filter)
+                .placeholder(placeholder)
+                .default_value(initial)
         });
         let default_fetch = rows_per_load(cx);
         let fetch_size =
             cx.new(|cx| InputState::new(window, cx).default_value(default_fetch.to_string()));
         let grid = cx.new(|cx| DataGrid::new(window, cx));
-        grid.update(cx, |grid, _| grid.narrowing = Narrowing::Table);
+        grid.update(cx, |grid, _| {
+            grid.language = language;
+            grid.narrowing = match language {
+                QueryLanguage::Commands => Narrowing::Off,
+                QueryLanguage::Sql | QueryLanguage::Json => Narrowing::Table,
+            };
+        });
         let properties = cx.new(|cx| Properties::new(window, cx));
         let subscriptions = vec![
             i18n::follow(window, cx, |tab: &mut Self, window, cx| {
-                let placeholder = tr(cx).where_placeholder();
+                let placeholder =
+                    filter_placeholder(tr(cx), tab.engine(cx).capabilities().language);
                 tab.filter.update(cx, |filter, cx| {
                     filter.set_placeholder(placeholder, window, cx)
                 });
@@ -250,6 +271,9 @@ impl TableTab {
                 cell,
                 operator,
             } => {
+                if self.engine(cx).capabilities().language != QueryLanguage::Sql {
+                    return;
+                }
                 let Some(clause) = value_filter(self.engine(cx).dialect(), column, cell, *operator)
                 else {
                     return;
@@ -611,10 +635,12 @@ impl TableTab {
         self.structure = Some(structure.clone());
         self.properties
             .update(cx, |properties, cx| properties.show(Some(structure), cx));
-        let target = (self.engine(cx), self.table.clone());
+        let engine = self.engine(cx);
+        let target = (engine.capabilities().language == QueryLanguage::Sql)
+            .then(|| (engine, self.table.clone()));
         self.grid.update(cx, |grid, _| {
             grid.referencing = referencing;
-            grid.insert_target = Some(target);
+            grid.insert_target = target;
         });
     }
 
@@ -1537,9 +1563,12 @@ impl TableTab {
     }
 
     fn rerun(&self, cx: &App) -> Option<export::Rerun> {
+        let engine = self.engine(cx);
+        if engine.capabilities().language != QueryLanguage::Sql {
+            return None;
+        }
         let mut request = self.request(0, 0);
         request.sort = stable_order(&request.sort, &self.structure.as_ref()?.primary_key());
-        let engine = self.engine(cx);
         let database = if engine.capabilities().database_is_schema() {
             self.table.schema.clone()
         } else {
@@ -1625,45 +1654,50 @@ impl TableTab {
             .child(crumbs)
     }
 
-    fn filter_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn filter_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        if self.engine(cx).capabilities().language == QueryLanguage::Commands {
+            return None;
+        }
         let strings = tr(cx);
         let owner = cx.entity().downgrade();
         let clear = owner.clone();
         let history = self.filter_history.clone();
         let menu_owner = owner.clone();
-        Toolbar::new(Surface::SubBar)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(TextField::new(&self.filter).prefix(IconName::Filter).code()),
-            )
-            .child(
-                Button::new("clear-filter")
-                    .ghost()
-                    .square()
-                    .icon(IconName::Close)
-                    .tooltip(strings.clear_filter())
-                    .disabled(self.applied_filter.is_none() && self.sort.is_empty())
-                    .on_click(move |_, window, cx| {
-                        clear
-                            .update(cx, |tab, cx| tab.clear_filter(window, cx))
-                            .ok();
-                    }),
-            )
-            .child(
-                Button::new("filter-history")
-                    .ghost()
-                    .square()
-                    .icon(IconName::History)
-                    .tooltip(strings.filter_history())
-                    .disabled(history.is_empty())
-                    .menu(move |menu, _, _| {
-                        history.iter().fold(menu, |menu, filter| {
-                            menu.item(recall(&menu_owner, filter.clone()))
-                        })
-                    }),
-            )
+        Some(
+            Toolbar::new(Surface::SubBar)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(TextField::new(&self.filter).prefix(IconName::Filter).code()),
+                )
+                .child(
+                    Button::new("clear-filter")
+                        .ghost()
+                        .square()
+                        .icon(IconName::Close)
+                        .tooltip(strings.clear_filter())
+                        .disabled(self.applied_filter.is_none() && self.sort.is_empty())
+                        .on_click(move |_, window, cx| {
+                            clear
+                                .update(cx, |tab, cx| tab.clear_filter(window, cx))
+                                .ok();
+                        }),
+                )
+                .child(
+                    Button::new("filter-history")
+                        .ghost()
+                        .square()
+                        .icon(IconName::History)
+                        .tooltip(strings.filter_history())
+                        .disabled(history.is_empty())
+                        .menu(move |menu, _, _| {
+                            history.iter().fold(menu, |menu, filter| {
+                                menu.item(recall(&menu_owner, filter.clone()))
+                            })
+                        }),
+                ),
+        )
     }
 
     fn footer(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -1968,7 +2002,7 @@ impl Render for TableTab {
                 .flex()
                 .flex_col()
                 .size_full()
-                .child(self.filter_bar(cx))
+                .children(self.filter_bar(cx))
                 .children(messages.into_iter().flatten().map(|(tone, message)| {
                     div()
                         .flex_none()

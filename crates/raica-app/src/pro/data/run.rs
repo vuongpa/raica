@@ -90,7 +90,9 @@ impl Iterator for Rows {
 fn replaces_bad_text(dialect: Dialect) -> bool {
     match dialect {
         Dialect::Sqlite => true,
-        Dialect::Postgres | Dialect::Mysql => false,
+        Dialect::Postgres | Dialect::Mysql | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => {
+            false
+        }
     }
 }
 

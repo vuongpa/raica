@@ -4,11 +4,14 @@ mod import;
 mod lease;
 mod ledger;
 mod link;
+mod mongo;
 mod mysql;
+mod oracle;
 mod paths;
 mod postgres;
 mod reach;
 mod read_only;
+mod redis;
 mod runtime;
 mod safe_run;
 mod session;
@@ -28,6 +31,7 @@ pub fn registry() -> DriverRegistry {
 }
 
 pub fn registry_with_ssh(ssh: impl Into<PathBuf>) -> DriverRegistry {
+    tls::install_crypto_provider();
     let ssh = ssh.into();
     Engine::ALL
         .into_iter()
@@ -37,6 +41,9 @@ pub fn registry_with_ssh(ssh: impl Into<PathBuf>) -> DriverRegistry {
                 Dialect::Postgres => Arc::new(postgres::PostgresDriver { ssh, engine }),
                 Dialect::Mysql => Arc::new(mysql::MysqlDriver { ssh, engine }),
                 Dialect::Sqlite => Arc::new(sqlite::SqliteDriver),
+                Dialect::Oracle => Arc::new(oracle::OracleDriver { ssh }),
+                Dialect::Mongo => Arc::new(mongo::MongoDriver { ssh }),
+                Dialect::Redis => Arc::new(redis::RedisDriver { ssh }),
             })
         })
 }

@@ -3,7 +3,7 @@ use gpui::{
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity,
     Window, div, prelude::FluentBuilder as _,
 };
-use raica_domain::{ConnectionId, ScriptInfo, TableKind, TableRef};
+use raica_domain::{ConnectionId, QueryLanguage, ScriptInfo, TableKind, TableRef};
 use raica_ui::{
     Button, Dialog, Icon, IconName, InputEvent, InputState, TextField, WindowExt as _,
     theme::{Theme, size},
@@ -221,7 +221,7 @@ impl Render for Picker {
 fn show(
     picker: Entity<Picker>,
     title: &'static str,
-    new_script: Option<(WeakEntity<Workbench>, ConnectionId, String)>,
+    new_script: Option<(WeakEntity<Workbench>, ConnectionId, String, QueryLanguage)>,
     window: &mut Window,
     cx: &mut gpui::App,
 ) {
@@ -231,30 +231,39 @@ fn show(
             .title(title)
             .width(size::dialog_width(cx))
             .child(picker.clone());
-        let Some((shell, connection, database)) = new_script.clone() else {
+        let Some((shell, connection, database, language)) = new_script.clone() else {
             return dialog;
         };
-        let opening = shell.clone();
-        let folder = database.clone();
-        let open_file = Button::new("open-sql-file")
-            .icon(IconName::FolderOpen)
-            .label(tr(cx).open_sql_file())
-            .on_click(move |_, window, cx| {
-                window.close_dialog(cx);
-                let shell = opening.clone();
-                let database = folder.clone();
-                window.defer(cx, move |window, cx| {
-                    shell
-                        .update(cx, |shell, cx| {
-                            shell.choose_sql_file(connection, database, window, cx)
-                        })
-                        .ok();
+        let dialog = if language == QueryLanguage::Sql {
+            let opening = shell.clone();
+            let folder = database.clone();
+            let open_file = Button::new("open-sql-file")
+                .icon(IconName::FolderOpen)
+                .label(tr(cx).open_sql_file())
+                .on_click(move |_, window, cx| {
+                    window.close_dialog(cx);
+                    let shell = opening.clone();
+                    let database = folder.clone();
+                    window.defer(cx, move |window, cx| {
+                        shell
+                            .update(cx, |shell, cx| {
+                                shell.choose_sql_file(connection, database, window, cx)
+                            })
+                            .ok();
+                    });
                 });
-            });
-        dialog.footer_start(open_file).footer(
+            dialog.footer_start(open_file)
+        } else {
+            dialog
+        };
+        let new_label = match language {
+            QueryLanguage::Sql => tr(cx).new_sql_tab(),
+            QueryLanguage::Json | QueryLanguage::Commands => tr(cx).new_query_tab(),
+        };
+        dialog.footer(
             Button::new("new-script")
                 .icon(IconName::Plus)
-                .label(tr(cx).new_sql_tab())
+                .label(new_label)
                 .on_click(move |_, window, cx| {
                     window.close_dialog(cx);
                     let database = database.clone();
@@ -301,12 +310,17 @@ pub fn scripts(
             (SharedString::from(label), Choice::Script(script))
         })
         .collect();
+    let language = hub.read(cx).engine(connection).capabilities().language;
     let shell = cx.entity().downgrade();
     let picker = cx.new(|cx| Picker::new(shell.clone(), connection, choices, window, cx));
+    let title = match language {
+        QueryLanguage::Sql => strings.open_script(),
+        QueryLanguage::Json | QueryLanguage::Commands => strings.query_console(),
+    };
     show(
         picker,
-        strings.open_script(),
-        Some((shell, connection, database)),
+        title,
+        Some((shell, connection, database, language)),
         window,
         cx,
     );

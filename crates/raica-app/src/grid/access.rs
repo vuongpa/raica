@@ -82,7 +82,9 @@ impl EditAccess {
 fn has_bit_text(dialect: Dialect) -> bool {
     match dialect {
         Dialect::Mysql => true,
-        Dialect::Postgres | Dialect::Sqlite => false,
+        Dialect::Postgres | Dialect::Sqlite | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => {
+            false
+        }
     }
 }
 
@@ -125,5 +127,9 @@ mod tests {
         assert!(postgres.cell(true, 1).is_none());
         assert!(postgres.row(false).is_some());
         assert!(postgres.row(true).is_none());
+
+        let oracle = EditAccess::default().guarding(Engine::Oracle, &columns, &["id"]);
+        assert!(oracle.cell(false, 1).is_none());
+        assert!(oracle.row(false).is_none());
     }
 }

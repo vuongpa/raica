@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 use super::{
-    calls::{called_names, calls_into, escaped_names, takes_next_value},
+    calls::{called_names, calls_into, escaped_names, oracle_reaches_outside, takes_next_value},
     lex::{Kind, readings, tokens},
     risk::{Risk, risk_of},
 };
@@ -24,6 +24,11 @@ pub enum Blocked {
 }
 
 pub fn assistant_gate(statement: &str, dialect: Dialect) -> Result<(), Blocked> {
+    match dialect {
+        Dialect::Mongo => return mongo_gate(statement),
+        Dialect::Redis => return redis_gate(statement),
+        _ => {}
+    }
     if dialect.rules().version_comments && has_executable_comment(statement) {
         return Err(Blocked::ExecutableComment);
     }
@@ -45,6 +50,34 @@ pub fn assistant_gate(statement: &str, dialect: Dialect) -> Result<(), Blocked> 
     }
 }
 
+fn mongo_gate(statement: &str) -> Result<(), Blocked> {
+    if super::mongo::mongo_reads(statement) {
+        return Ok(());
+    }
+    if !super::mongo::mongo_one_statement(statement) {
+        return Err(Blocked::NotOneStatement);
+    }
+    if risk_of(statement, Dialect::Mongo) == Risk::Read {
+        Err(Blocked::NotAQuery)
+    } else {
+        Err(Blocked::NotARead)
+    }
+}
+
+fn redis_gate(statement: &str) -> Result<(), Blocked> {
+    if super::redis::parse_line(statement).is_none() {
+        return Err(Blocked::NotOneStatement);
+    }
+    if super::redis::redis_reads(statement) {
+        return Ok(());
+    }
+    if risk_of(statement, Dialect::Redis) == Risk::Read {
+        Err(Blocked::NotAQuery)
+    } else {
+        Err(Blocked::NotARead)
+    }
+}
+
 const QUERY_WORDS: [&str; 8] = [
     "SELECT", "WITH", "VALUES", "TABLE", "SHOW", "EXPLAIN", "DESCRIBE", "DESC",
 ];
@@ -56,6 +89,12 @@ fn has_executable_comment(statement: &str) -> bool {
 }
 
 pub fn switches_database(statement: &str, dialect: Dialect) -> bool {
+    match dialect {
+        Dialect::Mongo => return false,
+        Dialect::Redis => return super::redis::redis_switches_database(statement),
+        Dialect::Oracle => return false,
+        _ => {}
+    }
     if has_executable_comment(statement) {
         return false;
     }
@@ -70,6 +109,11 @@ pub fn switches_database(statement: &str, dialect: Dialect) -> bool {
 }
 
 pub fn one_statement(statement: &str, dialect: Dialect) -> bool {
+    match dialect {
+        Dialect::Mongo => return super::mongo::mongo_one_statement(statement),
+        Dialect::Redis => return super::redis::parse_line(statement).is_some(),
+        _ => {}
+    }
     !tokens(statement, dialect).is_empty()
         && readings(statement, dialect).iter().all(|reading| {
             tokens(reading, dialect)
@@ -80,8 +124,21 @@ pub fn one_statement(statement: &str, dialect: Dialect) -> bool {
 }
 
 pub fn opens_as_query(statement: &str, dialect: Dialect) -> bool {
+    match dialect {
+        Dialect::Mongo => return super::mongo::mongo_reads(statement),
+        Dialect::Redis => return super::redis::redis_reads(statement),
+        _ => {}
+    }
     readings(statement, dialect).iter().all(|reading| {
-        let first = tokens(reading, dialect)
+        let tokens = tokens(reading, dialect);
+        if dialect == Dialect::Oracle {
+            return tokens.first().is_some_and(|token| {
+                token.kind == Kind::Word
+                    && (reading[token.range.clone()].eq_ignore_ascii_case("select")
+                        || reading[token.range.clone()].eq_ignore_ascii_case("with"))
+            });
+        }
+        let first = tokens
             .into_iter()
             .find(|token| token.kind != Kind::Symbol('('));
         first.is_none_or(|token| {
@@ -94,10 +151,18 @@ pub fn opens_as_query(statement: &str, dialect: Dialect) -> bool {
 }
 
 pub fn reads_only(statement: &str, dialect: Dialect) -> bool {
+    match dialect {
+        Dialect::Mongo => return super::mongo::mongo_reads(statement),
+        Dialect::Redis => return super::redis::redis_reads(statement),
+        _ => {}
+    }
     risk_of(statement, dialect) == Risk::Read
 }
 
 pub fn takes_row_locks(statement: &str, dialect: Dialect) -> bool {
+    if matches!(dialect, Dialect::Mongo | Dialect::Redis) {
+        return false;
+    }
     readings(statement, dialect).iter().any(|reading| {
         let words: Vec<String> = tokens(reading, dialect)
             .into_iter()
@@ -229,6 +294,14 @@ fn outside_reach(dialect: Dialect) -> Reach {
             ],
             prefixes: &[],
         },
+        Dialect::Oracle => Reach {
+            names: &["NEXTVAL", "CURRVAL"],
+            prefixes: &["DBMS_", "UTL_"],
+        },
+        Dialect::Mongo | Dialect::Redis => Reach {
+            names: &[],
+            prefixes: &[],
+        },
     }
 }
 
@@ -243,8 +316,16 @@ fn file_clause(statement: &str, dialect: Dialect) -> Option<&'static str> {
 }
 
 pub fn reaching_call(statement: &str, dialect: Dialect) -> Option<String> {
+    if matches!(dialect, Dialect::Mongo | Dialect::Redis) {
+        return None;
+    }
     if let Some(clause) = file_clause(statement, dialect) {
         return Some(clause.to_string());
+    }
+    if dialect == Dialect::Oracle
+        && let Some(found) = oracle_reaches_outside(statement, dialect)
+    {
+        return Some(found);
     }
     let reach = outside_reach(dialect);
     readings(statement, dialect).iter().find_map(|reading| {
@@ -279,16 +360,19 @@ mod tests {
 
     #[test]
     fn ordinary_reads_pass_on_every_engine() {
-        for dialect in Dialect::ALL {
+        for dialect in [
+            Dialect::Postgres,
+            Dialect::Mysql,
+            Dialect::Sqlite,
+            Dialect::Oracle,
+        ] {
             for statement in [
                 "select * from t",
                 "select 1;",
                 "  -- why\nselect 'a; delete from t' /* ; drop table t */",
-                "(select 1) union (select 2)",
                 "with a as (select 1) select * from a",
                 "select substring('abc' from 1 for 2), replace('a', 'a', 'b')",
                 "select count(*), max(id) from t where name = 'for update'",
-                "explain select * from t",
             ] {
                 assert_eq!(
                     assistant_gate(statement, dialect),
@@ -297,6 +381,18 @@ mod tests {
                 );
             }
         }
+        for dialect in [Dialect::Postgres, Dialect::Mysql, Dialect::Sqlite] {
+            assert_eq!(
+                assistant_gate("(select 1) union (select 2)", dialect),
+                Ok(()),
+                "{dialect:?}"
+            );
+            assert_eq!(
+                assistant_gate("explain select * from t", dialect),
+                Ok(()),
+                "{dialect:?}"
+            );
+        }
         assert_eq!(assistant_gate("show tables", Dialect::Mysql), Ok(()));
         assert_eq!(assistant_gate("describe t", Dialect::Mysql), Ok(()));
         assert_eq!(assistant_gate("table t", Dialect::Postgres), Ok(()));
@@ -304,7 +400,12 @@ mod tests {
 
     #[test]
     fn a_second_statement_is_refused_wherever_it_hides() {
-        for dialect in Dialect::ALL {
+        for dialect in [
+            Dialect::Postgres,
+            Dialect::Mysql,
+            Dialect::Sqlite,
+            Dialect::Oracle,
+        ] {
             refused(
                 dialect,
                 one_statement,
@@ -609,6 +710,291 @@ mod tests {
                     &statement[..40]
                 );
             }
+        }
+    }
+
+    #[test]
+    fn oracle_read_only_text_check_accepts_one_select_or_with_only() {
+        for statement in [
+            "select * from dual",
+            "select 1;",
+            "select q'[; delete from t]' from dual",
+            "select N'x' from dual",
+            "select /* drop table t */ 1 from dual -- ; delete from t",
+            "with a as (select 1 from dual) select * from a",
+            "select v from t where x = :bind",
+            "select count(*), max(id) from t",
+        ] {
+            assert_eq!(
+                assistant_gate(statement, Dialect::Oracle),
+                Ok(()),
+                "{statement}"
+            );
+        }
+        blocked(
+            Dialect::Oracle,
+            &[
+                "insert into t values (1)",
+                "update t set a = 1 where id = 1",
+                "delete from t where id = 1",
+                "merge into t using u on (t.id = u.id) when matched then update set t.a = 1",
+                "select * from t for update",
+                "select * from t for update of a nowait",
+                "select seq.nextval from dual",
+                "select seq.currval from dual",
+                "select nextval from t",
+                "select * from t@dblink",
+                "select 1 into x from dual",
+                "execute immediate 'select 1 from dual'",
+                "call p",
+                "begin delete from t; end;",
+                "declare v number; begin null; end;",
+                "create or replace package p is procedure q; end;",
+                "create or replace procedure p is begin delete from t; end;",
+                "select dbms_output.put_line('x') from dual",
+                "select sys.dbms_lock.sleep(1) from dual",
+                "select utl_http.request('http://x') from dual",
+                "select \"DBMS_OUTPUT\".put_line('x') from dual",
+                "pragma autonomous_transaction",
+                "commit",
+                "rollback",
+                "savepoint a",
+                "alter session set nls_date_format = 'YYYY'",
+                "create table t (id number)",
+                "drop table t",
+                "truncate table t",
+                "grant select on t to u",
+                "revoke select on t from u",
+                "lock table t in exclusive mode",
+                "analyze table t compute statistics",
+                "audit select on t",
+                "flashback table t to before drop",
+                "purge recyclebin",
+                "rename t to u",
+                "comment on table t is 'x'",
+                "set transaction read only",
+                "explain plan for select 1 from dual",
+                "with function f return number is begin return 1; end; select f from dual",
+                "values (1)",
+                "table t",
+                "show tables",
+                "describe t",
+                "(select 1 from dual) union (select 2 from dual)",
+                "select 1 from dual; select 2 from dual",
+                "select 1 from dual; delete from t",
+                "select 'x;' from dual; drop table t",
+                "",
+                "  -- only a comment",
+                "select 1 /* ; delete from t */ from dual; delete from t",
+                "select 1 -- ;\ndelete from t",
+            ],
+        );
+    }
+
+    #[test]
+    fn oracle_reaches_outside_however_it_is_written() {
+        let reaches = |statement: &str| reaching_call(statement, Dialect::Oracle);
+        for statement in [
+            "select dbms_output.put_line('x') from dual",
+            "select \"dbms_output\".put_line('x') from dual",
+            "select * from t@dblink",
+            "select seq.nextval from dual",
+            "select seq.currval from dual",
+            "select utl_file.fopen('a', 'b', 'w') from dual",
+            "select 1 /* dbms_output.put_line */ from dual@dblink",
+        ] {
+            assert!(reaches(statement).is_some(), "{statement}");
+        }
+        for statement in [
+            "select lower(name) from t",
+            "select 'dbms_output.put_line(x)' from dual",
+            "select 1 from dual -- dbms_output.put_line(x)",
+        ] {
+            assert_eq!(reaches(statement), None, "{statement}");
+        }
+    }
+
+    #[test]
+    fn oracle_never_accepts_a_use_statement_as_a_database_switch() {
+        for statement in ["use shop", "use shop;", "USE \"shop\""] {
+            assert!(
+                !switches_database(statement, Dialect::Oracle),
+                "{statement}"
+            );
+        }
+    }
+
+    #[test]
+    fn mongo_gate_accepts_only_one_read_shape() {
+        for statement in [
+            r#"{"collection":"users"}"#,
+            r#"{"collection":"users","filter":{"a":1},"projection":{"_id":0},"sort":{"a":1},"limit":10,"skip":2}"#,
+            r#"{"collection":"users","pipeline":[{"$match":{"a":1}},{"$project":{"a":1}}]}"#,
+            r#"{"collection":"users","pipeline":[{"$facet":{"a":[{"$count":"n"}]}}]}"#,
+            r#"{"collection":"users","pipeline":[{"$lookup":{"from":"u","as":"u","pipeline":[{"$match":{"a":1}}]}}]}"#,
+        ] {
+            assert_eq!(
+                assistant_gate(statement, Dialect::Mongo),
+                Ok(()),
+                "{statement}"
+            );
+            assert!(opens_as_query(statement, Dialect::Mongo), "{statement}");
+            assert!(reads_only(statement, Dialect::Mongo), "{statement}");
+        }
+        for statement in [
+            "",
+            "[]",
+            r#"[{"collection":"users"}]"#,
+            r#"{"collection":"users"} {"collection":"other"}"#,
+            r#"{"find":"users","filter":{}}"#,
+            r#"{"collection":"users","update":{"$set":{"a":1}}}"#,
+            r#"{"collection":"users","delete":{}}"#,
+            r#"{"collection":"users","command":"ping"}"#,
+            r#"{"collection":"users","pipeline":[{"$out":"x"}]}"#,
+            r#"{"collection":"users","pipeline":[{"$merge":{"into":"x"}}]}"#,
+            r#"{"collection":"users","filter":{"$where":"true"}}"#,
+            r#"{"collection":"users","filter":{"$expr":{"$function":{"body":"x"}}}}"#,
+            r#"{"collection":"users","pipeline":[{"$group":{"_id":null,"x":{"$accumulator":{}}}}]}"#,
+        ] {
+            assert!(
+                assistant_gate(statement, Dialect::Mongo).is_err(),
+                "{statement}"
+            );
+        }
+        for statement in ["", "use shop", "SELECT 0"] {
+            assert!(!switches_database(statement, Dialect::Mongo), "{statement}");
+        }
+    }
+
+    #[test]
+    fn redis_gate_accepts_only_single_allowlisted_reads() {
+        for statement in [
+            "GET key",
+            "  gEt key  ",
+            "MGET a b c",
+            "HGETALL hash",
+            "LRANGE list 0 -1",
+            "XREAD COUNT 1 STREAMS stream 0",
+            "XINFO STREAM stream",
+            "OBJECT ENCODING key",
+            "MEMORY USAGE key",
+            "BITCOUNT key",
+            "GEOPOS key member",
+            "TIME",
+            "LASTSAVE",
+        ] {
+            assert_eq!(
+                assistant_gate(statement, Dialect::Redis),
+                Ok(()),
+                "{statement}"
+            );
+            assert!(opens_as_query(statement, Dialect::Redis), "{statement}");
+            assert!(reads_only(statement, Dialect::Redis), "{statement}");
+            assert!(one_statement(statement, Dialect::Redis), "{statement}");
+        }
+        for statement in [
+            "SET key value",
+            "DEL key",
+            "INCR key",
+            "EXPIRE key 10",
+            "PERSIST key",
+            "RENAME a b",
+            "MOVE a 1",
+            "PING",
+            "INFO",
+            "COMMAND",
+            "CONFIG GET *",
+            "CLIENT LIST",
+            "ACL LIST",
+            "EVAL script 0",
+            "FCALL fn 0",
+            "SCRIPT FLUSH",
+            "FUNCTION LOAD code",
+            "MULTI",
+            "EXEC",
+            "DISCARD",
+            "WATCH key",
+            "SUBSCRIBE channel",
+            "MONITOR",
+            "DEBUG SLEEP 1",
+            "KEYS *",
+            "SORT key",
+            "BITOP AND dest a b",
+            "MSET a 1 b 2",
+            "GETDEL key",
+            "GETEX key",
+            "FLUSHALL",
+            "FLUSHDB",
+            "SHUTDOWN",
+            "MIGRATE host 6379 key 0 1",
+            "RESTORE key 0 data",
+            "COPY a b",
+            "WAIT 1 1",
+            "WAITAOF 1 1 1",
+            "XADD stream * a 1",
+            "XDEL stream id",
+            "XTRIM stream MAXLEN 1",
+            "XGROUP CREATE stream group $",
+            "PFADD key a",
+            "PFMERGE dest a",
+            "GEOADD key 1 2 member",
+            "SELECT 0",
+            "SELECT 1; GET a",
+            "GET a; SET b c",
+            "GET a\nSET b c",
+            "GET a\n",
+            "GET a\rSET b c",
+            "GET a # comment",
+            "GET a -- comment",
+        ] {
+            assert!(
+                assistant_gate(statement, Dialect::Redis).is_err(),
+                "{statement:?}"
+            );
+        }
+        assert_eq!(
+            assistant_gate("GET a; SET b c", Dialect::Redis),
+            Err(Blocked::NotOneStatement)
+        );
+        assert_eq!(
+            assistant_gate("GET a\nSET b c", Dialect::Redis),
+            Err(Blocked::NotOneStatement)
+        );
+        assert_eq!(
+            assistant_gate("GET a\n", Dialect::Redis),
+            Err(Blocked::NotOneStatement)
+        );
+        assert_eq!(
+            assistant_gate("SET key value", Dialect::Redis),
+            Err(Blocked::NotARead)
+        );
+        assert_eq!(
+            assistant_gate("SELECT 0", Dialect::Redis),
+            Err(Blocked::NotARead)
+        );
+    }
+
+    #[test]
+    fn redis_switches_database_only_for_one_select() {
+        for statement in ["SELECT 0", "select 2", "SELECT 15"] {
+            assert!(switches_database(statement, Dialect::Redis), "{statement}");
+        }
+        for statement in [
+            "SELECT",
+            "SELECT -1",
+            "SELECT 1 2",
+            "SELECT x",
+            "SELECT \"1\"",
+            "SELECT 1;",
+            "SELECT 1; GET a",
+            "SELECT 1\n",
+            "GET key",
+            "",
+        ] {
+            assert!(
+                !switches_database(statement, Dialect::Redis),
+                "{statement:?}"
+            );
         }
     }
 }

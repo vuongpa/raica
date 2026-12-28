@@ -44,6 +44,24 @@ Then run the tests of that server, for example:
 cargo test -p raica-drivers --test compatible -- --include-ignored mariadb_
 ```
 
+The Oracle test needs Oracle Free, a host Oracle Instant Client (or `ORACLE_HOME`) and service `FREEPDB1`. It runs only when asked:
+
+```bash
+docker run -d --rm --name raica-oracle -e ORACLE_PASSWORD=raica -p 127.0.0.1:1521:1521 gvenzl/oracle-free:23.26.4-slim
+cargo test -p raica-drivers --test oracle -- --include-ignored oracle_reads_and_refuses_writes
+```
+
+The Redis and MongoDB tests need Redis on `127.0.0.1:6379` and MongoDB on `127.0.0.1:27017`. They run only when asked:
+
+```bash
+docker run -d --rm --name raica-redis -p 127.0.0.1:6379:6379 redis:8
+docker run -d --rm --name raica-mongo -p 127.0.0.1:27017:27017 mongo:8 --wiredTigerCacheSizeGB 0.25
+cargo test -p raica-drivers --test redis -- --include-ignored redis_reads_and_refuses_writes
+cargo test -p raica-drivers --test mongo -- --include-ignored mongo_reads_and_refuses_writes
+```
+
+Both drivers accept only `sslmode=disable` and `prefer` for now; requiring or verifying TLS is refused.
+
 To also exercise a real prepared transaction, add `-c max_prepared_transactions=10` at the end of the `raica-pg` command.
 
 The TLS tests need a PostgreSQL and a MySQL server with certificates from a throwaway authority, on `127.0.0.1:55434` and `127.0.0.1:53307`. The script generates the certificates under `target/tls-test` and needs Docker and `openssl`:

@@ -39,7 +39,14 @@ fn literal(dialect: Dialect, form: Form, value: &Option<String>) -> String {
         (Dialect::Mysql, Form::Bytes) if value.chars().all(|c| c.is_ascii_hexdigit()) => {
             format!("X'{value}'")
         }
-        (Dialect::Postgres | Dialect::Mysql, _) => text_literal(dialect, value),
+        (Dialect::Oracle, Form::Number | Form::Float | Form::Bits) if numeric => value.clone(),
+        (Dialect::Oracle, Form::Bytes) if value.chars().all(|c| c.is_ascii_hexdigit()) => {
+            format!("HEXTORAW('{value}')")
+        }
+        (
+            Dialect::Postgres | Dialect::Mysql | Dialect::Oracle | Dialect::Mongo | Dialect::Redis,
+            _,
+        ) => text_literal(dialect, value),
     }
 }
 
@@ -161,7 +168,8 @@ fn kept_as_meant(
                 POSTGRES_ENCODING.restore,
             );
         }
-        Dialect::Postgres | Dialect::Sqlite => {}
+        Dialect::Postgres | Dialect::Sqlite | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => {
+        }
     }
     statements
 }

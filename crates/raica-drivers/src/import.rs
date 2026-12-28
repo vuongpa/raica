@@ -41,7 +41,7 @@ pub(crate) async fn write(
 ) -> Result<u64> {
     match dialect {
         Dialect::Postgres | Dialect::Mysql => running.resume(),
-        Dialect::Sqlite => {}
+        Dialect::Sqlite | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => {}
     }
     link.begin_import().await?;
     let written = write_batches(link, running, dialect, import).await;
@@ -64,7 +64,9 @@ async fn write_batches(
     let head = head(dialect, import);
     let refuses_nul = match dialect {
         Dialect::Postgres => true,
-        Dialect::Mysql | Dialect::Sqlite => false,
+        Dialect::Mysql | Dialect::Sqlite | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => {
+            false
+        }
     };
     let mut batch = Vec::with_capacity(BATCH_ROWS);
     let mut bytes = 0;

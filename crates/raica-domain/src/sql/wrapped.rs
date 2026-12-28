@@ -129,6 +129,9 @@ pub(super) fn unwrap(statement: &str, dialect: Dialect) -> Wrapped<'_> {
 }
 
 fn shell_of(statement: &str, tokens: &[Token], dialect: Dialect) -> Option<(Shell, usize)> {
+    if matches!(dialect, Dialect::Oracle | Dialect::Mongo | Dialect::Redis) {
+        return None;
+    }
     let word = |index: usize| {
         tokens
             .get(index)
@@ -298,5 +301,46 @@ mod tests {
         let started = std::time::Instant::now();
         assert_eq!(inner(&chain, Dialect::Postgres), "delete from t");
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn oracle_statements_are_not_unwrapped_as_another_engine_shell() {
+        for statement in [
+            "explain plan for select 1 from dual",
+            "explain analyze select 1 from dual",
+            "select 1 from dual",
+            "begin delete from t; end;",
+            "set transaction read only",
+        ] {
+            let wrapped = unwrap(statement, Dialect::Oracle);
+            assert_eq!(wrapped.inner, statement);
+            assert!(wrapped.shells.is_empty());
+            assert!(!returns_a_plan(statement, Dialect::Oracle));
+            assert_eq!(without_set_statement(statement, Dialect::Oracle), statement);
+        }
+    }
+
+    #[test]
+    fn mongo_and_redis_statements_are_never_unwrapped() {
+        for (dialect, statement) in [
+            (Dialect::Mongo, r#"{"collection":"users"}"#),
+            (
+                Dialect::Mongo,
+                r#"{"collection":"users","pipeline":[{"$out":"x"}]}"#,
+            ),
+            (Dialect::Redis, "GET key"),
+            (Dialect::Redis, "SET key value"),
+            (Dialect::Redis, "explain analyze delete from t"),
+        ] {
+            let wrapped = unwrap(statement, dialect);
+            assert_eq!(wrapped.inner, statement, "{dialect:?}");
+            assert!(wrapped.shells.is_empty(), "{dialect:?}");
+            assert!(!returns_a_plan(statement, dialect), "{dialect:?}");
+            assert_eq!(
+                without_set_statement(statement, dialect),
+                statement,
+                "{dialect:?}"
+            );
+        }
     }
 }

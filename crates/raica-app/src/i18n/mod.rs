@@ -107,6 +107,7 @@ pub trait Strings: Sync {
     fn read_only_tag(&self) -> &'static str;
     fn new_connection(&self) -> &'static str;
     fn new_sql_tab(&self) -> &'static str;
+    fn new_query_tab(&self) -> &'static str;
 
     fn cut(&self) -> &'static str;
     fn copy(&self) -> &'static str;
@@ -153,6 +154,7 @@ pub trait Strings: Sync {
     fn completion_table(&self) -> &'static str;
 
     fn where_placeholder(&self) -> &'static str;
+    fn json_filter_placeholder(&self) -> &'static str;
     fn data(&self) -> &'static str;
     fn refresh(&self) -> &'static str;
     fn add_row(&self) -> &'static str;
@@ -402,6 +404,7 @@ pub trait Strings: Sync {
     fn sort_descending(&self) -> &'static str;
     fn sort_none(&self) -> &'static str;
     fn sql_editor(&self) -> &'static str;
+    fn query_console(&self) -> &'static str;
     fn table(&self) -> &'static str;
     fn transaction_failed(&self) -> &'static str;
     fn transaction_open(&self) -> &'static str;

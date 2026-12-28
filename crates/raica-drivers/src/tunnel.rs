@@ -298,20 +298,39 @@ impl Forward {
     }
 
     async fn reach(&self, dialect: Dialect) -> Result<()> {
-        let server_speaks_first = match dialect {
-            Dialect::Postgres => false,
-            Dialect::Mysql | Dialect::Sqlite => true,
-        };
         let port = self.port().await?;
-        let answered = timeout(REACH_TIMEOUT, async {
-            let mut socket = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
-            if !server_speaks_first {
-                socket.write_all(&SSL_REQUEST).await?;
+        let answered = if matches!(dialect, Dialect::Oracle | Dialect::Mongo | Dialect::Redis) {
+            let connected = timeout(
+                REACH_TIMEOUT,
+                TcpStream::connect((Ipv4Addr::LOCALHOST, port)),
+            )
+            .await;
+            match connected {
+                Ok(Ok(_)) => {
+                    if let Some(detail) = self.refused_channel().await {
+                        return Err(self.unreachable(detail));
+                    }
+                    return Ok(());
+                }
+                _ => false,
             }
-            socket.read_exact(&mut [0]).await
-        })
-        .await;
-        if matches!(answered, Ok(Ok(_))) {
+        } else {
+            let server_speaks_first = match dialect {
+                Dialect::Postgres => false,
+                Dialect::Mysql | Dialect::Sqlite => true,
+                Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
+            };
+            let answered = timeout(REACH_TIMEOUT, async {
+                let mut socket = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
+                if !server_speaks_first {
+                    socket.write_all(&SSL_REQUEST).await?;
+                }
+                socket.read_exact(&mut [0]).await
+            })
+            .await;
+            matches!(answered, Ok(Ok(_)))
+        };
+        if answered {
             return Ok(());
         }
         let detail = self.refused_channel().await;

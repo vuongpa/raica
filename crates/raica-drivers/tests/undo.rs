@@ -63,6 +63,7 @@ impl Bench {
                 };
                 (profile, None, "main".to_string(), Some(path))
             }
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         let plain = connect(&profile, password).unwrap();
         match engine.dialect() {
@@ -73,6 +74,7 @@ impl Bench {
                 exec(&plain, &format!("create database {schema}"));
             }
             Dialect::Sqlite => {}
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         }
         let prod = connect(&as_prod(&profile), password).unwrap();
         Self {
@@ -226,6 +228,7 @@ impl Drop for Bench {
             Dialect::Postgres => Some(format!("drop schema {} cascade", self.schema)),
             Dialect::Mysql => Some(format!("drop database {}", self.schema)),
             Dialect::Sqlite => None,
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         if let Some(statement) = drop {
             let cleaner = connect(&self.profile, self.password).unwrap();
@@ -615,6 +618,7 @@ fn old_values_too_large_to_keep_are_refused() {
             Dialect::Postgres => ("text", "repeat('x', 1048576)"),
             Dialect::Mysql => ("mediumtext", "repeat('x', 1048576)"),
             Dialect::Sqlite => ("text", "printf('%.*c', 1048576, 'x')"),
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         bench.setup(&[&format!(
             "create table {{s}}.big (id int primary key, body {kind})"
@@ -910,6 +914,7 @@ fn undo_is_refused_once_the_table_is_not_the_same() {
                  set new.note = 'fired'"
             }
             Dialect::Sqlite => "create trigger late after update on people begin select 1; end",
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         bench.setup(&[trigger]);
         assert_eq!(bench.undo_refused(&capture), NoUndo::Trigger("late".into()));
@@ -917,6 +922,7 @@ fn undo_is_refused_once_the_table_is_not_the_same() {
             Dialect::Postgres => "drop trigger late on {s}.people",
             Dialect::Mysql => "drop trigger {s}.late",
             Dialect::Sqlite => "drop trigger late",
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         bench.setup(&[drop, "alter table {s}.people add column extra int"]);
         assert_eq!(bench.undo_refused(&capture), NoUndo::TableChanged);
@@ -1160,6 +1166,7 @@ fn grid_undo_removes_exactly_the_row_the_server_numbered() {
             Dialect::Postgres => "serial primary key",
             Dialect::Mysql => "int auto_increment primary key",
             Dialect::Sqlite => "integer primary key",
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         bench.setup(&[
             &format!("create table {{s}}.t (id {id}, name varchar(20) default 'anon')"),
@@ -1255,6 +1262,7 @@ fn grid_undo_writes_back_in_the_reverse_order() {
             Dialect::Mysql => "parent int, foreign key (parent) references {s}.tree (id)",
             Dialect::Postgres => "parent int references {s}.tree (id)",
             Dialect::Sqlite => "parent int references tree (id)",
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         bench.setup(&[
             &format!(
@@ -1354,6 +1362,7 @@ fn grid_saves_that_cannot_be_undone_say_why() {
                 bench.setup(&["create trigger late before insert on people begin select 1; end"]);
                 "late"
             }
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         assert_eq!(
             bench.save_refused("people", &[insert(&[("id", Some("9"))])]),

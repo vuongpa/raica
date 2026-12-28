@@ -514,6 +514,10 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
         "Tab SQL mới"
     }
 
+    fn new_query_tab(&self) -> &'static str {
+        "Tab truy vấn mới"
+    }
+
     fn cut(&self) -> &'static str {
         "Cắt"
     }
@@ -700,6 +704,10 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
 
     fn where_placeholder(&self) -> &'static str {
         "Ví dụ: status = 'paid'  (Enter để lọc)"
+    }
+
+    fn json_filter_placeholder(&self) -> &'static str {
+        "Lọc JSON, ví dụ {\"status\": \"paid\"}  (Enter để lọc)"
     }
 
     fn data(&self) -> &'static str {
@@ -1467,6 +1475,10 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
         "Trình soạn SQL"
     }
 
+    fn query_console(&self) -> &'static str {
+        "Console truy vấn"
+    }
+
     fn table(&self) -> &'static str {
         "Bảng"
     }
@@ -1587,6 +1599,12 @@ Hướng dẫn: https://github.com/vuongpa/raica/blob/main/docs/guide/vi/ai-tool
             Dialect::Postgres | Dialect::Sqlite => {
                 "Tài khoản này không thuộc pg_read_all_stats nên câu lệnh và trạng thái của người \
                  dùng khác bị ẩn."
+            }
+            Dialect::Oracle => {
+                "Oracle ẩn câu lệnh và trạng thái của người dùng khác với tài khoản này."
+            }
+            Dialect::Mongo | Dialect::Redis => {
+                "Engine này không liệt kê phiên của các kết nối khác."
             }
         }
     }

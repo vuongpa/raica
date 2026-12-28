@@ -274,6 +274,10 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
         "New SQL tab"
     }
 
+    fn new_query_tab(&self) -> &'static str {
+        "New query tab"
+    }
+
     fn cut(&self) -> &'static str {
         "Cut"
     }
@@ -465,6 +469,10 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
 
     fn where_placeholder(&self) -> &'static str {
         "e.g. status = 'paid'  (Enter to filter)"
+    }
+
+    fn json_filter_placeholder(&self) -> &'static str {
+        "JSON filter, e.g. {\"status\": \"paid\"}  (Enter to filter)"
     }
 
     fn data(&self) -> &'static str {
@@ -1255,6 +1263,10 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
         "SQL editor"
     }
 
+    fn query_console(&self) -> &'static str {
+        "Query console"
+    }
+
     fn table(&self) -> &'static str {
         "Table"
     }
@@ -1378,6 +1390,12 @@ Guide: https://github.com/vuongpa/raica/blob/main/docs/guide/ai-tools.md"
             Dialect::Postgres | Dialect::Sqlite => {
                 "This account is not a member of pg_read_all_stats, so the statements and states \
                  of other users are hidden."
+            }
+            Dialect::Oracle => {
+                "Oracle hides the statements and states of other users from this account."
+            }
+            Dialect::Mongo | Dialect::Redis => {
+                "This engine does not list sessions of other connections."
             }
         }
     }

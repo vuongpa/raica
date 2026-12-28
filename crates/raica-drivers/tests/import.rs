@@ -59,6 +59,7 @@ impl Bench {
                 files.push(path);
                 (profile, None, "main".to_string())
             }
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         let plain = connect(&profile, password).unwrap();
         match engine.dialect() {
@@ -69,6 +70,7 @@ impl Bench {
                 exec(&plain, &format!("create database {schema}"));
             }
             Dialect::Sqlite => {}
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         }
         let prod = connect(
             &ConnectionProfile {
@@ -199,6 +201,7 @@ impl Drop for Bench {
             Dialect::Postgres => Some(format!("drop schema {} cascade", self.schema)),
             Dialect::Mysql => Some(format!("drop database {}", self.schema)),
             Dialect::Sqlite => None,
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         };
         if let Some(statement) = drop {
             let cleaner = connect(&self.profile, self.password).unwrap();
@@ -604,6 +607,7 @@ fn stopping_an_import_keeps_the_edits_already_waiting_for_commit() {
                  select count(*) from (with recursive n(i) as \
                  (select 1 union all select i + 1 from n where i < 1000) select i from n); end"])
             }
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         }
         block_on(bench.plain.set_commit_mode(CommitMode::Manual)).unwrap();
         exec(
@@ -653,6 +657,7 @@ fn stop_is_obeyed_while_the_last_rows_are_going_in() {
                  select count(*) from (with recursive n(i) as \
                  (select 1 union all select i + 1 from n where i < 50000) select i from n); end"
             }
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
         }]);
         if engine == Engine::Postgres {
             bench.setup(&[

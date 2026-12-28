@@ -1019,7 +1019,7 @@ fn session_settings(session: &Db) -> String {
             "SELECT CONCAT_WS(' ', @@time_zone, @@sql_mode, @@character_set_client, \
              @@character_set_results, @@collation_connection)"
         }
-        Dialect::Sqlite => unreachable!(),
+        Dialect::Sqlite | Dialect::Oracle | Dialect::Mongo | Dialect::Redis => unreachable!(),
     };
     let Outcome::Rows(rows) = run(session, query) else {
         panic!("no rows");

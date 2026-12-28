@@ -207,4 +207,73 @@ mod tests {
             2
         );
     }
+
+    #[test]
+    fn names_what_an_oracle_statement_would_destroy() {
+        assert_eq!(
+            hazards("delete from \"Shop\".\"Orders\"", Dialect::Oracle),
+            vec![Hazard::DeleteAllRows("Shop.Orders".into())]
+        );
+        assert_eq!(
+            hazards("update \"Orders\" set a = 1", Dialect::Oracle),
+            vec![Hazard::UpdateAllRows("Orders".into())]
+        );
+        assert_eq!(
+            hazards("truncate table \"Orders\"", Dialect::Oracle),
+            vec![Hazard::Truncate("Orders".into())]
+        );
+        assert_eq!(
+            hazards("drop table \"Orders\"", Dialect::Oracle),
+            vec![Hazard::Drop {
+                kind: "TABLE".into(),
+                name: "Orders".into(),
+            }]
+        );
+        assert_eq!(
+            hazards(
+                "alter table \"Orders\" drop column \"note\"",
+                Dialect::Oracle
+            ),
+            vec![Hazard::AlterDrop("Orders".into())]
+        );
+        assert!(hazards("select 1 from dual", Dialect::Oracle).is_empty());
+    }
+
+    #[test]
+    fn mongo_and_redis_hazards_name_only_destructive_shapes() {
+        for (dialect, statement) in [
+            (Dialect::Mongo, r#"{"collection":"users"}"#),
+            (
+                Dialect::Mongo,
+                r#"{"collection":"users","pipeline":[{"$match":{"a":1}}]}"#,
+            ),
+            (Dialect::Redis, "GET key"),
+            (Dialect::Redis, "HGETALL hash"),
+            (Dialect::Redis, "GET a\nGET b"),
+        ] {
+            assert!(
+                hazards(statement, dialect).is_empty(),
+                "{dialect:?} {statement}"
+            );
+        }
+        for (dialect, statement) in [
+            (Dialect::Mongo, r#"{"collection":"users","delete":{}}"#),
+            (
+                Dialect::Mongo,
+                r#"{"collection":"users","pipeline":[{"$out":"x"}]}"#,
+            ),
+            (
+                Dialect::Mongo,
+                r#"{"collection":"users","pipeline":[{"$merge":{"into":"x"}}]}"#,
+            ),
+            (Dialect::Redis, "DEL key"),
+            (Dialect::Redis, "FLUSHALL"),
+            (Dialect::Redis, "GET a\nDEL key"),
+        ] {
+            assert!(
+                !hazards(statement, dialect).is_empty(),
+                "{dialect:?} {statement}"
+            );
+        }
+    }
 }

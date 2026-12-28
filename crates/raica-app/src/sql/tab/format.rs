@@ -1,7 +1,10 @@
 use std::ops::Range;
 
 use gpui::{Context, Window};
-use raica_domain::sql::{format_sql, position_after_formatting};
+use raica_domain::{
+    QueryLanguage,
+    sql::{format_sql, position_after_formatting},
+};
 use raica_ui::theme::settings;
 
 use super::SqlTab;
@@ -9,6 +12,9 @@ use crate::i18n::Message;
 
 impl SqlTab {
     pub(super) fn format(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.engine(cx).capabilities().language != QueryLanguage::Sql {
+            return;
+        }
         let state = self.editor.read(cx).state().read(cx);
         let text = state.value().to_string();
         let selection = state.selected_range();

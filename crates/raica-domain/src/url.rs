@@ -39,6 +39,9 @@ pub fn url_example(engine: Engine) -> &'static str {
         Engine::Mariadb => "mariadb://user:password@host:3306/database",
         Engine::Tidb => "tidb://user:password@host:4000/database",
         Engine::Sqlite => "sqlite:///path/to/database.db",
+        Engine::Oracle => "oracle://user:password@host:1521/service",
+        Engine::Mongo => "mongodb://user:password@host:27017/database",
+        Engine::Redis => "redis://user:password@host:6379/0",
     }
 }
 
@@ -75,17 +78,26 @@ impl ConnectionUrl {
     pub fn parse(text: &str) -> Result<Self, UrlFault> {
         let text = text.trim();
         let (scheme, rest) = text.split_once(':').ok_or(UrlFault::Unreadable)?;
-        let engine = match scheme.to_ascii_lowercase().as_str() {
+        let lower = scheme.to_ascii_lowercase();
+        let secure = matches!(lower.as_str(), "rediss" | "valkeys");
+        let engine = match lower.as_str() {
             "sqlite" => return Self::file(rest),
             "postgres" | "postgresql" => Engine::Postgres,
             "cockroach" | "cockroachdb" => Engine::Cockroach,
             "mysql" => Engine::Mysql,
             "mariadb" => Engine::Mariadb,
             "tidb" => Engine::Tidb,
+            "oracle" => Engine::Oracle,
+            "mongodb" => Engine::Mongo,
+            "redis" | "rediss" | "valkey" | "valkeys" => Engine::Redis,
             _ if rest.starts_with("//") => return Err(UrlFault::Scheme(scheme.into())),
             _ => return Err(UrlFault::Unreadable),
         };
-        Self::server(engine, text, rest)
+        let mut found = Self::server(engine, text, rest)?;
+        if secure {
+            found.demand(SslMode::Require);
+        }
+        Ok(found)
     }
 
     fn empty(engine: Engine) -> Self {
@@ -290,7 +302,11 @@ mod tests {
             fault("mysql://h/d?ssl=%7B%7D"),
             Some(UrlFault::Ssl("ssl={}".into()))
         );
-        assert_eq!(fault("redis://h/0"), Some(UrlFault::Scheme("redis".into())));
+        assert_eq!(
+            fault("memcached://h/0"),
+            Some(UrlFault::Scheme("memcached".into()))
+        );
+        assert_eq!(parse("redis://h/0").engine, Engine::Redis);
         assert_eq!(
             fault("postgres://a:5432,b:5432/d"),
             Some(UrlFault::SeveralHosts)
