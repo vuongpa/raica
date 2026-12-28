@@ -1,6 +1,7 @@
 mod assist;
 mod completion;
 mod highlight;
+mod mongo;
 mod object;
 mod plan;
 mod results;

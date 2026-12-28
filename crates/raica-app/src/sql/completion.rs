@@ -7,9 +7,31 @@ use crate::{
     i18n::tr,
     sql::{
         assist::{self, Place},
-        suggest::{self, SuggestionKind},
+        suggest::{self, Suggestion, SuggestionKind},
     },
 };
+
+pub(super) fn completion(item: &Suggestion, table_detail: &str) -> Completion {
+    let (icon, detail) = match item.kind {
+        SuggestionKind::Column => (Some(IconName::Columns), item.detail.as_str()),
+        SuggestionKind::Table if item.detail.is_empty() => (Some(IconName::Table), table_detail),
+        SuggestionKind::Table => (Some(IconName::Table), item.detail.as_str()),
+        SuggestionKind::Schema => (Some(IconName::Folder), item.detail.as_str()),
+        SuggestionKind::Keyword => (None, item.detail.as_str()),
+        SuggestionKind::Join => (Some(IconName::Link), item.detail.as_str()),
+    };
+    let mut completion = Completion::new(item.label.clone());
+    if let Some(insert) = &item.insert {
+        completion = completion.insert(insert.clone());
+    }
+    if let Some(icon) = icon {
+        completion = completion.icon(icon);
+    }
+    if !detail.is_empty() {
+        completion = completion.detail(detail);
+    }
+    completion
+}
 
 pub struct SqlCompletion {
     pub hub: Entity<ConnectionHub>,
@@ -106,29 +128,7 @@ impl CompletionSource for SqlCompletion {
                     replace,
                     items: items
                         .into_iter()
-                        .map(|item| {
-                            let (icon, detail) = match item.kind {
-                                SuggestionKind::Column => (Some(IconName::Columns), item.detail),
-                                SuggestionKind::Table if item.detail.is_empty() => {
-                                    (Some(IconName::Table), table_detail.to_string())
-                                }
-                                SuggestionKind::Table => (Some(IconName::Table), item.detail),
-                                SuggestionKind::Schema => (Some(IconName::Folder), item.detail),
-                                SuggestionKind::Keyword => (None, item.detail),
-                                SuggestionKind::Join => (Some(IconName::Link), item.detail),
-                            };
-                            let mut completion = Completion::new(item.label);
-                            if let Some(insert) = item.insert {
-                                completion = completion.insert(insert);
-                            }
-                            if let Some(icon) = icon {
-                                completion = completion.icon(icon);
-                            }
-                            if !detail.is_empty() {
-                                completion = completion.detail(detail);
-                            }
-                            completion
-                        })
+                        .map(|item| completion(&item, table_detail))
                         .collect(),
                 }
             })

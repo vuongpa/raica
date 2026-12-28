@@ -23,8 +23,8 @@ use raica_domain::{
     },
 };
 use raica_ui::{
-    Button, CodeEditor, IconName, InputEvent, InputState, LinkClicked, MenuItem, Pane, Rail,
-    Spinner, Split, Tab, TabStrip, TextField, Toolbar,
+    Button, CodeEditor, CompletionSource, IconName, InputEvent, InputState, LinkClicked, MenuItem,
+    Pane, Rail, Spinner, Split, Tab, TabStrip, TextField, Toolbar,
     theme::{Surface, Theme, Tone, size},
 };
 
@@ -48,6 +48,7 @@ use crate::{
     sql::{
         completion::SqlCompletion,
         highlighter,
+        mongo::MongoCompletion,
         object::object_at,
         plan::{RunScope, Segment, plan},
         results::{ResultTab, is_drop_or_alter, replaceable, title_of},
@@ -59,6 +60,10 @@ use crate::{
 const MAX_ROWS: usize = 100_000;
 const SAVE_DELAY: Duration = Duration::from_millis(600);
 const EDITOR_HEIGHT: f32 = 172.;
+
+fn completes(language: QueryLanguage) -> bool {
+    matches!(language, QueryLanguage::Sql | QueryLanguage::Json)
+}
 
 pub enum SqlTabEvent {
     Retargeted,
@@ -272,7 +277,7 @@ impl SqlTab {
     ) -> Self {
         let connection = script.connection;
         let engine = hub.read(cx).engine(connection);
-        let completion = engine.capabilities().language == QueryLanguage::Sql;
+        let completion = completes(engine.capabilities().language);
         let editor = cx.new(|cx| CodeEditor::new(highlighter(engine), window, cx));
         let state = editor.read(cx).state().clone();
         state.update(cx, |state, cx| state.set_value(content, window, cx));
@@ -316,13 +321,18 @@ impl SqlTab {
     }
 
     fn install_completion(&mut self, cx: &mut Context<Self>) {
-        let source = SqlCompletion {
-            hub: self.hub.clone(),
-            key: self.key(cx),
+        let source: Rc<dyn CompletionSource> = match self.engine(cx).capabilities().language {
+            QueryLanguage::Json => Rc::new(MongoCompletion {
+                hub: self.hub.clone(),
+                key: self.key(cx),
+            }),
+            _ => Rc::new(SqlCompletion {
+                hub: self.hub.clone(),
+                key: self.key(cx),
+            }),
         };
-        self.editor.update(cx, |editor, _| {
-            editor.set_completion_source(Rc::new(source))
-        });
+        self.editor
+            .update(cx, |editor, _| editor.set_completion_source(source));
     }
 
     pub fn key(&self, cx: &App) -> SessionKey {
@@ -487,7 +497,7 @@ impl SqlTab {
         self.notice = None;
         self.editor
             .update(cx, |editor, cx| editor.set_error(None, None, cx));
-        if self.engine(cx).capabilities().language == QueryLanguage::Sql {
+        if completes(self.engine(cx).capabilities().language) {
             self.install_completion(cx);
         }
         self.activate(window, cx);
