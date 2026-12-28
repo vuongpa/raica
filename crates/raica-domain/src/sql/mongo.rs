@@ -2,7 +2,7 @@ use std::{ops::Range, str::FromStr};
 
 use serde_json::{Map, Value};
 
-const FIND_KEYS: [&str; 6] = [
+pub const FIND_KEYS: [&str; 6] = [
     "collection",
     "filter",
     "projection",
@@ -11,9 +11,9 @@ const FIND_KEYS: [&str; 6] = [
     "skip",
 ];
 
-const AGGREGATE_KEYS: [&str; 2] = ["collection", "pipeline"];
+pub const AGGREGATE_KEYS: [&str; 2] = ["collection", "pipeline"];
 
-const READ_STAGES: [&str; 27] = [
+pub const READ_STAGES: [&str; 27] = [
     "$match",
     "$project",
     "$group",
@@ -41,6 +41,29 @@ const READ_STAGES: [&str; 27] = [
     "$documents",
     "$unionWith",
     "$graphLookup",
+];
+
+pub const FILTER_OPERATORS: [&str; 20] = [
+    "$eq",
+    "$ne",
+    "$gt",
+    "$gte",
+    "$lt",
+    "$lte",
+    "$in",
+    "$nin",
+    "$all",
+    "$elemMatch",
+    "$exists",
+    "$type",
+    "$size",
+    "$mod",
+    "$regex",
+    "$not",
+    "$and",
+    "$or",
+    "$nor",
+    "$expr",
 ];
 
 const BLOCKED_KEYS: [&str; 10] = [
@@ -261,6 +284,20 @@ mod tests {
             r#"{"collection":"orders","pipeline":[{"$redact":"$$KEEP"},{"$documents":[{"a":1}]}]}"#,
         ] {
             assert!(mongo_reads(statement), "{statement}");
+        }
+    }
+
+    #[test]
+    fn the_suggested_vocabulary_is_vocabulary_the_guard_allows() {
+        for stage in READ_STAGES {
+            let mut body = Map::new();
+            body.insert(stage.to_string(), Value::Object(Map::new()));
+            assert!(stage_ok(&Value::Object(body)), "{stage}");
+        }
+        for operator in FILTER_OPERATORS {
+            let statement = format!(r#"{{"collection":"c","filter":{{"{operator}":1}}}}"#);
+            assert!(!BLOCKED_KEYS.contains(&operator), "{operator}");
+            assert!(mongo_reads(&statement), "{statement}");
         }
     }
 
