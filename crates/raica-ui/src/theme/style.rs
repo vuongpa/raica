@@ -96,11 +96,16 @@ pub struct SyntaxColors {
 #[derive(Clone, Copy)]
 pub struct Shape {
     pub radius: Pixels,
+    pub button_radius: Pixels,
+    pub input_radius: Pixels,
+    pub checkbox_radius: Pixels,
     pub menu_radius: Pixels,
     pub menu_padding: Pixels,
     pub tab_radius: Pixels,
     pub row_radius: Pixels,
     pub row_inset: Pixels,
+    pub dialog_radius: Pixels,
+    pub card_radius: Pixels,
     pub panel_radius: Pixels,
     pub panel_gap: Pixels,
     pub panel_border: Pixels,

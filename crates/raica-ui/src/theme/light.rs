@@ -33,13 +33,20 @@ fn tone(solid: u32, soft: u32, soft_text: u32, tint: u32) -> ToneColors {
 }
 
 pub(super) fn shape(radius: f32) -> Shape {
+    let scale = radius / rules::radius::CONTROL;
+    let r = |base: f32| px((base * scale).round());
     Shape {
-        radius: px(radius),
-        menu_radius: px(radius + 2.),
+        radius: r(rules::radius::CONTROL),
+        button_radius: r(rules::radius::BUTTON),
+        input_radius: r(rules::radius::INPUT),
+        checkbox_radius: r(rules::radius::CHECKBOX),
+        menu_radius: r(rules::radius::MENU),
         menu_padding: px(4.),
-        tab_radius: px(radius),
-        row_radius: px(radius),
+        tab_radius: r(rules::radius::CONTROL),
+        row_radius: r(rules::radius::ROW),
         row_inset: px(4.),
+        dialog_radius: r(rules::radius::DIALOG),
+        card_radius: r(rules::radius::CARD),
         panel_radius: px(0.),
         panel_gap: px(0.),
         panel_border: px(0.),
