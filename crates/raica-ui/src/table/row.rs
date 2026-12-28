@@ -66,10 +66,9 @@ impl<S: TableSource> DataTable<S> {
                     .px(size::CELL_PADDING)
                     .bg(header.background)
                     .border_r_1()
-                    .when(
-                        theme.settings.grid.lines != GridLines::None,
-                        |this| this.border_b_1(),
-                    )
+                    .when(theme.settings.grid.lines != GridLines::None, |this| {
+                        this.border_b_1()
+                    })
                     .border_color(header.border)
                     .text_color(header.text)
                     .when(selected_row, |this| this.bg(theme.palette.cell_range))
@@ -186,11 +185,34 @@ impl<S: TableSource> DataTable<S> {
                 )
                 .into_any_element()
         });
-        let (leading, trailing) = if numeric {
-            (link_icon, None)
+        let tag = cell.tag.filter(|_| !null).map(|tag| {
+            div()
+                .flex_none()
+                .text_size(size::grid_small_font(cx))
+                .text_color(palette.hint)
+                .child(tag)
+                .into_any_element()
+        });
+        let has_icon = link_icon.is_some();
+        let mut leading: Vec<AnyElement> = Vec::new();
+        let mut trailing: Vec<AnyElement> = Vec::new();
+        if numeric {
+            if let Some(icon) = link_icon {
+                leading.push(icon);
+            }
+            leading.extend(tag);
+            if has_icon {
+                leading.push(div().flex_1().into_any_element());
+            }
         } else {
-            (None, link_icon)
-        };
+            if has_icon {
+                trailing.push(div().flex_1().into_any_element());
+            }
+            trailing.extend(tag);
+            if let Some(icon) = link_icon {
+                trailing.push(icon);
+            }
+        }
 
         div()
             .id(("table-cell", column))
@@ -212,12 +234,7 @@ impl<S: TableSource> DataTable<S> {
             .border_color(palette.grid_line)
             .when_some(background, |this, background| this.bg(background))
             .when(numeric, |this| this.justify_end())
-            .children(
-                leading
-                    .map(|icon| [icon, div().flex_1().into_any_element()])
-                    .into_iter()
-                    .flatten(),
-            )
+            .children(leading)
             .child(
                 div()
                     .min_w_0()
@@ -228,12 +245,7 @@ impl<S: TableSource> DataTable<S> {
                     })
                     .child(text),
             )
-            .children(
-                trailing
-                    .map(|icon| [div().flex_1().into_any_element(), icon])
-                    .into_iter()
-                    .flatten(),
-            )
+            .children(trailing)
             .when(current, |this| {
                 this.child(
                     div()
