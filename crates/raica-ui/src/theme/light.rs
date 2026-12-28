@@ -288,17 +288,11 @@ pub(super) fn kiki_style(chosen: Accent) -> kiki_ui::Style {
 pub(super) fn icon_colors(icon: IconName) -> Option<IconColors> {
     use IconName::*;
     let k = kiki_style::LIGHT;
-    let amber = k.amber.mix(Color::BLACK, 0.2);
-    let green = k.green.mix(Color::BLACK, 0.15);
-    let (stroke, filled) = match icon {
-        Unplug | Remove | Trash => (k.red, k.del_soft),
-        Play | PlayScript | Plug | Plus | Commit => (green, k.add_soft),
-        Lock | Key => (amber, amber.mix(Color::WHITE, 0.8)),
-        Rollback => (k.orange, k.warn_soft),
-        _ => return None,
-    };
-    Some(IconColors {
-        stroke: color(stroke.0),
-        fill: Some(color(filled.0)),
-    })
+    match icon {
+        Unplug | Remove | Trash => Some(IconColors {
+            stroke: color(k.red.0),
+            fill: Some(color(k.del_soft.0)),
+        }),
+        _ => None,
+    }
 }

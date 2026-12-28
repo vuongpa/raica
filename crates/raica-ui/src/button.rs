@@ -183,36 +183,41 @@ impl Button {
         self
     }
 
+    fn bare(&self) -> bool {
+        self.label.is_none() && self.icon.is_some() && self.kind == ButtonKind::Default
+    }
+
     fn look(&self, cx: &App) -> Look {
         let theme = Theme::of(cx);
         let surface = theme.surface(self.surface);
+        if self.kind == ButtonKind::Ghost || self.bare() {
+            let on = surface.selected;
+            let hover = if self.selected {
+                on
+            } else {
+                solid_background(surface.hover)
+            };
+            return Look {
+                background: if self.selected {
+                    on
+                } else {
+                    solid_background(transparent_black())
+                },
+                hover,
+                press: hover,
+                text: if self.selected {
+                    theme.palette.accent
+                } else {
+                    surface.text
+                },
+                border: transparent_black(),
+            };
+        }
         let kind = match self.kind {
             ButtonKind::Default => ControlKind::Default,
             ButtonKind::Primary => ControlKind::Primary,
             ButtonKind::Danger => ControlKind::Danger,
-            ButtonKind::Ghost => {
-                let on = surface.selected;
-                let hover = if self.selected {
-                    on
-                } else {
-                    solid_background(surface.hover)
-                };
-                return Look {
-                    background: if self.selected {
-                        on
-                    } else {
-                        solid_background(transparent_black())
-                    },
-                    hover,
-                    press: hover,
-                    text: if self.selected {
-                        theme.palette.accent
-                    } else {
-                        surface.text
-                    },
-                    border: transparent_black(),
-                };
-            }
+            ButtonKind::Ghost => ControlKind::Default,
         };
         let control = theme.palette.control(kind);
         Look {
@@ -229,6 +234,7 @@ impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let disabled = self.disabled || self.loading;
         let look = self.look(cx);
+        let bare = self.bare();
         let theme = Theme::of(cx);
         let radius = theme.shape.button_radius;
         let monochrome = self.monochrome
@@ -254,7 +260,7 @@ impl RenderOnce for Button {
         } else {
             size::control(cx)
         };
-        let padding = if self.kind == ButtonKind::Ghost {
+        let padding = if self.kind == ButtonKind::Ghost || bare {
             size::GHOST_PADDING
         } else {
             size::PADDING
@@ -275,7 +281,7 @@ impl RenderOnce for Button {
         let leading = self.leading;
         let reachable = window.has_dialog(cx);
         let enter_presses = self.kind != ButtonKind::Danger;
-        let unfilled = self.kind == ButtonKind::Ghost;
+        let unfilled = self.kind == ButtonKind::Ghost || bare;
 
         gpui_base::Button::new(self.id)
             .disabled(disabled)

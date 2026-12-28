@@ -241,15 +241,11 @@ pub(super) fn kiki_style(accent: Accent) -> kiki_ui::Style {
 
 pub(super) fn icon_colors(icon: IconName) -> Option<IconColors> {
     use IconName::*;
-    let (stroke, filled) = match icon {
-        Unplug | Remove | Trash => (0xf08a8b, 0x4a2325),
-        Play | PlayScript | Plug | Plus | Commit => (0x5fd08c, 0x1c4a30),
-        Lock | Key => (0xe8b44a, 0x5a4010),
-        Rollback => (0xf0a050, 0x523516),
-        _ => return None,
-    };
-    Some(IconColors {
-        stroke: color(stroke),
-        fill: Some(color(filled)),
-    })
+    match icon {
+        Unplug | Remove | Trash => Some(IconColors {
+            stroke: color(0xf08a8b),
+            fill: Some(color(0x4a2325)),
+        }),
+        _ => None,
+    }
 }

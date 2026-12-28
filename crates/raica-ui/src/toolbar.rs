@@ -40,7 +40,7 @@ impl RenderOnce for Toolbar {
             Surface::Toolbar => size::toolbar(cx),
             _ => size::sub_bar(cx),
         };
-        let footer = self.surface == Surface::Footer;
+        let above = matches!(self.surface, Surface::Footer | Surface::StatusBar);
         div()
             .flex()
             .flex_none()
@@ -53,9 +53,9 @@ impl RenderOnce for Toolbar {
             .overflow_hidden()
             .whitespace_nowrap()
             .bg(surface.background)
-            .border_color(surface.border)
-            .when(footer, |this| this.border_t_1())
-            .when(!footer, |this| this.border_b_1())
+            .border_color(surface.field_border)
+            .when(above, |this| this.border_t_1())
+            .when(!above, |this| this.border_b_1())
             .text_color(surface.text)
             .children(self.children)
             .when(!self.end.is_empty(), |this| {

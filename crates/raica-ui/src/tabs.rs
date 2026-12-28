@@ -329,7 +329,7 @@ impl RenderOnce for TabStrip {
                     .right_0()
                     .bottom_0()
                     .h(size::BORDER)
-                    .bg(bar.border),
+                    .bg(bar.field_border),
             )
             .child(
                 div()

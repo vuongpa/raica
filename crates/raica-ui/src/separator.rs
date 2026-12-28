@@ -27,6 +27,6 @@ impl RenderOnce for Separator {
             .w(size::BORDER)
             .h(size::separator(cx))
             .mx(size::SEPARATOR_MARGIN)
-            .bg(Theme::of(cx).surface(self.surface).border)
+            .bg(Theme::of(cx).surface(self.surface).field_border)
     }
 }
