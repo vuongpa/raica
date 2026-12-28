@@ -3,8 +3,8 @@ use gpui::{
     Render, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
 };
 use raica_domain::{
-    Address, ConnectionProfile, ConnectionUrl, Engine, Environment, Error, Feature, PasswordHome,
-    PasswordUpdate, ReadOnly, Result, SslMode, looks_like_url, url_example,
+    Address, ConnectionProfile, ConnectionUrl, Dialect, Engine, Environment, Error, Feature,
+    PasswordHome, PasswordUpdate, ReadOnly, Result, SslMode, looks_like_url, url_example,
 };
 use raica_ui::{
     Badge, Button, Checkbox, Dialog, Form, InputEvent, InputState, PasswordField, Segmented,
@@ -817,7 +817,7 @@ impl Render for ConnectionForm {
                     strings.password(),
                     PasswordField::new(&self.password).revealable(!self.secret_from_url),
                 );
-            if engine == Engine::Mongo {
+            if engine.capabilities().dialect == Dialect::Mongo {
                 fields = fields
                     .row("Auth source", TextField::new(&self.auth_source))
                     .row("Replica set", TextField::new(&self.replica_set));

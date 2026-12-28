@@ -1,6 +1,6 @@
 use raica_domain::{
-    ConnectionId, ConnectionProfile, ConnectionUrl, Engine, Environment, Feature, PasswordUpdate,
-    SshFault, SshTunnel, SslMode,
+    ConnectionId, ConnectionProfile, ConnectionUrl, Dialect, Engine, Environment, Feature,
+    PasswordUpdate, SshFault, SshTunnel, SslMode,
 };
 
 pub const DEFAULT_HOST: &str = "localhost";
@@ -130,7 +130,7 @@ impl ProfileDraft {
     pub fn build(&self) -> Result<ConnectionProfile, DraftError> {
         let networked = self.engine.capabilities().on_a_server();
         let database = self.database.trim();
-        let mongo = self.engine == Engine::Mongo;
+        let mongo = self.engine.capabilities().dialect == Dialect::Mongo;
         let auth_source = if mongo { self.auth_source.trim() } else { "" };
         let replica_set = if mongo { self.replica_set.trim() } else { "" };
         let host = match self.host.trim() {
