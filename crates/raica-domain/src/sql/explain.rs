@@ -25,7 +25,14 @@ const PG_NAMED: [&str; 16] = [
     "Disabled",
 ];
 
-const MYSQL_NAMED: [&str; 4] = ["table_name", "access_type", "key", "rows_examined_per_scan"];
+const MYSQL_NAMED: [&str; 6] = [
+    "table_name",
+    "access_type",
+    "key",
+    "rows_examined_per_scan",
+    "rows",
+    "cost",
+];
 
 fn prefix(dialect: Dialect) -> &'static str {
     match dialect {
@@ -217,11 +224,12 @@ fn mysql(name: &str, value: &Value, depth: usize, nodes: &mut Vec<Node>) {
             };
             let cost = object
                 .get("cost_info")
-                .and_then(|costs| costs.get("query_cost").or_else(|| costs.get("prefix_cost")));
+                .and_then(|costs| costs.get("query_cost").or_else(|| costs.get("prefix_cost")))
+                .or_else(|| object.get("cost"));
             nodes.push(Node {
                 depth,
                 label,
-                rows: number(object.get("rows_examined_per_scan")),
+                rows: number(object.get("rows_examined_per_scan").or_else(|| object.get("rows"))),
                 cost: number(cost),
                 details: details(object, &MYSQL_NAMED),
             });
@@ -376,6 +384,31 @@ mod tests {
             ]
         );
         assert_eq!(column(&plan, 2), ["4.50", "-", "1.25", "-"]);
+    }
+
+    #[test]
+    fn reads_a_mariadb_plan_with_rows_and_cost() {
+        let json = r#"{"query_block":{"select_id":1,"nested_loop":[
+            {"table":{"table_name":"o","access_type":"ALL","rows":10,"filtered":100,
+            "attached_condition":"o.customer_id = 5","cost":4.55}},
+            {"table":{"table_name":"c","access_type":"eq_ref","key":"PRIMARY",
+            "rows":1,"filtered":100,"cost":1.25}}]}}"#;
+        let plan = plan_of(Dialect::Mysql, &raw(&[&[json]])).unwrap();
+        assert_eq!(
+            column(&plan, 0),
+            [
+                "query block",
+                "└─ nested loop",
+                "      └─ table o (ALL)",
+                "      └─ table c (eq_ref) using PRIMARY"
+            ]
+        );
+        assert_eq!(column(&plan, 1), ["-", "-", "10", "1"]);
+        assert_eq!(column(&plan, 2), ["-", "-", "4.55", "1.25"]);
+        let details = column(&plan, 3);
+        assert!(details[2].contains("attached_condition"));
+        assert!(!details[2].contains("rows:"));
+        assert!(!details[2].contains("cost:"));
     }
 
     #[test]

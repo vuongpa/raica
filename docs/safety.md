@@ -70,6 +70,7 @@ A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, c
 | A stopped data compare shows no result | `a_stopped_data_compare_reports_no_result` |
 | More than 10,000 differences give counts and no script | `more_than_ten_thousand_changes_get_a_count_and_no_script` |
 | Slow queries enables nothing on the server | `postgres_slow_queries_say_what_is_missing_and_enable_nothing` |
+| On MariaDB, EXPLAIN shows the plan without running the statement, and Raica never proposes `ANALYZE`, which would run it | `reads_a_mariadb_plan_with_rows_and_cost`, `explains_only_what_a_planner_takes_and_never_runs_it` |
 | A data script changes the rows it names, whatever the time zone, character set or quoting rules of the session that runs it | `postgres_data_script_changes_the_rows_it_names_whatever_the_session_settings`, `mysql_data_script_changes_the_rows_it_names_whatever_the_session_settings` |
 | A data script run as a whole that stops midway leaves the session time zone, `sql_mode`, and character set as they were | `a_mysql_data_script_that_fails_midway_leaves_the_session_as_it_began`, `a_postgres_data_script_that_fails_midway_leaves_the_session_as_it_began`; the editor's own loop by hand |
 | A SQLite compare stops at text that could not be written back as it is | `sqlite_data_compare_refuses_text_it_could_not_write_back` |

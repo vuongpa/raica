@@ -195,10 +195,10 @@ const MARIADB: Capabilities = Capabilities {
         import: true,
     }),
     sessions: true,
-    explain: false,
+    explain: true,
     schema_compare: true,
     data_compare: true,
-    slow_queries: false,
+    slow_queries: true,
 };
 
 const TIDB: Capabilities = Capabilities {
