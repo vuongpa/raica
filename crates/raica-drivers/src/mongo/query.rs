@@ -7,13 +7,14 @@ use serde_json::{Map, Value};
 
 use super::values::document_from_value;
 
-const FIND_KEYS: [&str; 6] = [
+const FIND_KEYS: [&str; 7] = [
     "collection",
     "filter",
     "projection",
     "sort",
     "limit",
     "skip",
+    "maxTimeMS",
 ];
 
 pub(super) struct FindQuery {
@@ -23,11 +24,13 @@ pub(super) struct FindQuery {
     pub(super) sort: Option<Document>,
     pub(super) limit: Option<u32>,
     pub(super) skip: Option<u32>,
+    pub(super) max_time: Option<u32>,
 }
 
 pub(super) struct AggregateQuery {
     pub(super) collection: String,
     pub(super) pipeline: Vec<Document>,
+    pub(super) max_time: Option<u32>,
 }
 
 pub(super) enum Query {
@@ -103,6 +106,7 @@ fn parse_find(object: &Map<String, Value>, collection: String) -> Result<Query> 
     let sort = object_option(object, "sort")?.filter(|document| !document.is_empty());
     let limit = count_option(object, "limit")?;
     let skip = count_option(object, "skip")?;
+    let max_time = count_option(object, "maxTimeMS")?;
     Ok(Query::Find(Box::new(FindQuery {
         collection,
         filter,
@@ -110,13 +114,14 @@ fn parse_find(object: &Map<String, Value>, collection: String) -> Result<Query> 
         sort,
         limit,
         skip,
+        max_time,
     })))
 }
 
 fn parse_aggregate(object: &Map<String, Value>, collection: String) -> Result<Query> {
     if object
         .keys()
-        .any(|key| key != "collection" && key != "pipeline")
+        .any(|key| key != "collection" && key != "pipeline" && key != "maxTimeMS")
     {
         return Err(query_error(
             "An aggregate query cannot mix pipeline with find options",
@@ -142,9 +147,11 @@ fn parse_aggregate(object: &Map<String, Value>, collection: String) -> Result<Qu
         }
         pipeline.push(document_from_value(stage)?);
     }
+    let max_time = count_option(object, "maxTimeMS")?;
     Ok(Query::Aggregate(AggregateQuery {
         collection,
         pipeline,
+        max_time,
     }))
 }
 

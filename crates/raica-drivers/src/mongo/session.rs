@@ -11,7 +11,7 @@ use futures_util::TryStreamExt;
 use mongodb::{
     Client, Collection, Cursor,
     bson::{Bson, Document, doc},
-    options::FindOptions,
+    options::{AggregateOptions, FindOptions},
     results::CollectionType,
 };
 use raica_domain::{
@@ -181,6 +181,7 @@ impl MongoSession {
         }
         options.projection = query.projection;
         options.sort = query.sort;
+        options.max_time = query.max_time.map(|ms| Duration::from_millis(ms as u64));
         self.check_cancel()?;
         let cursor = self
             .collection(database, &query.collection)
@@ -198,10 +199,13 @@ impl MongoSession {
         query: AggregateQuery,
         max_rows: usize,
     ) -> Result<ResultSet> {
+        let mut options = AggregateOptions::default();
+        options.max_time = query.max_time.map(|ms| Duration::from_millis(ms as u64));
         self.check_cancel()?;
         let cursor = self
             .collection(database, &query.collection)
             .aggregate(query.pipeline)
+            .with_options(options)
             .await
             .map_err(map_query_error)?;
         let docs = self.collect(cursor, max_rows.saturating_add(1)).await?;

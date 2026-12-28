@@ -395,7 +395,7 @@ mod tests {
     #[test]
     fn parses_find_and_aggregate_queries() {
         let Query::Find(query) = parse_query(
-            r#"{"collection":"users","filter":{"a":1},"projection":{"_id":0},"sort":{"a":-1},"limit":10,"skip":5}"#,
+            r#"{"collection":"users","filter":{"a":1},"projection":{"_id":0},"sort":{"a":-1},"limit":10,"skip":5,"maxTimeMS":250}"#,
         )
         .unwrap()
         else {
@@ -407,9 +407,15 @@ mod tests {
         assert_eq!(query.sort, Some(doc! {"a": -1i64}));
         assert_eq!(query.limit, Some(10));
         assert_eq!(query.skip, Some(5));
+        assert_eq!(query.max_time, Some(250));
+
+        let Query::Find(query) = parse_query(r#"{"collection":"users"}"#).unwrap() else {
+            panic!("expected find");
+        };
+        assert_eq!(query.max_time, None);
 
         let Query::Aggregate(query) = parse_query(
-            r#"{"collection":"orders","pipeline":[{"$match":{"customer":"alice"}},{"$sort":{"amount":-1}}]}"#,
+            r#"{"collection":"orders","pipeline":[{"$match":{"customer":"alice"}},{"$sort":{"amount":-1}}],"maxTimeMS":500}"#,
         )
         .unwrap()
         else {
@@ -423,6 +429,7 @@ mod tests {
                 doc! {"$sort": {"amount": -1i64}}
             ]
         );
+        assert_eq!(query.max_time, Some(500));
     }
 
     #[test]
@@ -436,6 +443,10 @@ mod tests {
             r#"{"collection":"c","limit":1.5}"#,
             r#"{"collection":"c","skip":"1"}"#,
             r#"{"collection":"c","limit":4294967296}"#,
+            r#"{"collection":"c","maxTimeMS":-1}"#,
+            r#"{"collection":"c","maxTimeMS":"100"}"#,
+            r#"{"collection":"c","maxTimeMS":1.5}"#,
+            r#"{"collection":"c","maxTimeMS":4294967296}"#,
             r#"{"collection":"c","unknown":1}"#,
             r#"{"collection":"c","pipeline":[],"filter":{}}"#,
             r#"{"collection":"c","pipeline":{}}"#,

@@ -373,6 +373,20 @@ async fn run_against_mongo() {
     assert_eq!(result.rows[0][1].as_text(), Some("20"));
     assert!(!result.truncated);
 
+    let outcome = session
+        .execute(
+            None,
+            r#"{"collection":"orders","filter":{"customer":"bob"},"maxTimeMS":5000}"#,
+            10,
+        )
+        .await
+        .unwrap();
+    let Outcome::Rows(result) = outcome.outcome else {
+        panic!("expected rows");
+    };
+    assert_eq!(result.rows.len(), 1);
+    assert!(!result.truncated);
+
     let outcome = session.execute(
         None,
         r#"{"collection":"orders","pipeline":[{"$group":{"_id":"$customer","total":{"$sum":"$amount"}}},{"$sort":{"_id":1}}]}"#,
@@ -406,6 +420,19 @@ async fn run_against_mongo() {
             ("carol".to_string(), "20".to_string()),
         ]
     );
+
+    let outcome = session
+        .execute(
+            None,
+            r#"{"collection":"orders","pipeline":[{"$match":{"customer":"bob"}}],"maxTimeMS":5000}"#,
+            10,
+        )
+        .await
+        .unwrap();
+    let Outcome::Rows(result) = outcome.outcome else {
+        panic!("expected rows");
+    };
+    assert_eq!(result.rows.len(), 1);
 
     let outcome = session
         .execute(None, r#"{"collection":"orders","sort":{"_id":1}}"#, 2)

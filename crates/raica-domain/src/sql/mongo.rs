@@ -2,16 +2,17 @@ use std::{ops::Range, str::FromStr};
 
 use serde_json::{Map, Value};
 
-const FIND_KEYS: [&str; 6] = [
+const FIND_KEYS: [&str; 7] = [
     "collection",
     "filter",
     "projection",
     "sort",
     "limit",
     "skip",
+    "maxTimeMS",
 ];
 
-const AGGREGATE_KEYS: [&str; 2] = ["collection", "pipeline"];
+const AGGREGATE_KEYS: [&str; 3] = ["collection", "pipeline", "maxTimeMS"];
 
 const READ_STAGES: [&str; 27] = [
     "$match",
@@ -174,6 +175,16 @@ fn collection_ok(object: &Map<String, Value>) -> bool {
         .is_some_and(|name| !name.trim().is_empty())
 }
 
+fn bounded_count(object: &Map<String, Value>, key: &str) -> bool {
+    match object.get(key) {
+        None => true,
+        Some(Value::Number(number)) => number
+            .as_u64()
+            .is_some_and(|value| value <= u32::MAX as u64),
+        Some(_) => false,
+    }
+}
+
 fn find_ok(object: &Map<String, Value>) -> bool {
     if !collection_ok(object) {
         return false;
@@ -184,13 +195,9 @@ fn find_ok(object: &Map<String, Value>) -> bool {
     ["filter", "projection", "sort"]
         .iter()
         .all(|key| object.get(*key).is_none_or(|value| value.is_object()))
-        && ["limit", "skip"].iter().all(|key| match object.get(*key) {
-            None => true,
-            Some(Value::Number(number)) => number
-                .as_u64()
-                .is_some_and(|value| value <= u32::MAX as u64),
-            Some(_) => false,
-        })
+        && ["limit", "skip", "maxTimeMS"]
+            .iter()
+            .all(|key| bounded_count(object, key))
 }
 
 fn aggregate_ok(object: &Map<String, Value>) -> bool {
@@ -203,7 +210,7 @@ fn aggregate_ok(object: &Map<String, Value>) -> bool {
     {
         return false;
     }
-    object.get("pipeline").is_some_and(pipeline_value_ok)
+    object.get("pipeline").is_some_and(pipeline_value_ok) && bounded_count(object, "maxTimeMS")
 }
 
 fn pipeline_value_ok(value: &Value) -> bool {
@@ -254,6 +261,9 @@ mod tests {
             r#"{"collection":"users"}"#,
             r#"{"collection":"users","filter":{"name":"a"}}"#,
             r#"{"collection":"users","filter":{"$expr":{"$gt":["$a",1]}},"projection":{"_id":0},"sort":{"a":-1},"limit":10,"skip":5}"#,
+            r#"{"collection":"users","maxTimeMS":100}"#,
+            r#"{"collection":"users","filter":{"a":1},"maxTimeMS":4294967295}"#,
+            r#"{"collection":"orders","pipeline":[{"$match":{"x":1}}],"maxTimeMS":250}"#,
             r#"{"collection":"orders","pipeline":[{"$match":{"x":1}},{"$group":{"_id":"$k","n":{"$sum":1}}}]}"#,
             r#"{"collection":"orders","pipeline":[{"$lookup":{"from":"users","localField":"u","foreignField":"_id","as":"user","pipeline":[{"$match":{"ok":true}}]}}]}"#,
             r#"{"collection":"orders","pipeline":[{"$facet":{"a":[{"$match":{"x":1}}],"b":[{"$count":"n"}]}}]}"#,
@@ -278,6 +288,10 @@ mod tests {
             r#"{"collection":"c","limit":-1}"#,
             r#"{"collection":"c","limit":"1"}"#,
             r#"{"collection":"c","skip":1.5}"#,
+            r#"{"collection":"c","maxTimeMS":-1}"#,
+            r#"{"collection":"c","maxTimeMS":"100"}"#,
+            r#"{"collection":"c","maxTimeMS":1.5}"#,
+            r#"{"collection":"c","pipeline":[{"$match":{}}],"maxTimeMS":-1}"#,
             r#"{"collection":"c","update":{"$set":{"a":1}}}"#,
             r#"{"collection":"c","delete":{}}"#,
             r#"{"collection":"c","command":"ping"}"#,
