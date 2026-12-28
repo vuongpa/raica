@@ -6,6 +6,24 @@ use crate::icon::IconName;
 
 pub struct Assets;
 
+fn kiki_icons() -> impl Iterator<Item = (&'static str, &'static [u8])> {
+    [
+        (
+            "icons/check",
+            include_bytes!("../assets/icons/check.svg").as_slice(),
+        ),
+        (
+            "icons/ring",
+            include_bytes!("../assets/icons/loader-circle.svg").as_slice(),
+        ),
+        (
+            "icons/arc",
+            include_bytes!("../assets/icons/loader-circle.svg").as_slice(),
+        ),
+    ]
+    .into_iter()
+}
+
 fn entries() -> impl Iterator<Item = (&'static str, &'static [u8])> {
     IconName::ALL
         .iter()
@@ -15,6 +33,7 @@ fn entries() -> impl Iterator<Item = (&'static str, &'static [u8])> {
                 .iter()
                 .map(|(_, path, bytes)| (*path, *bytes)),
         )
+        .chain(kiki_icons())
 }
 
 impl AssetSource for Assets {

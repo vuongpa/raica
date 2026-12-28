@@ -6,12 +6,7 @@ use gpui::{
 };
 use kiki_style::rules;
 
-use crate::{
-    focus::tab_stop,
-    icon::{Icon, IconName},
-    theme::{Surface, Theme, size},
-    window_ext::WindowExt as _,
-};
+use crate::{focus::tab_stop, theme::size, window_ext::WindowExt as _};
 
 type Change = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
@@ -59,16 +54,8 @@ impl Checkbox {
 impl RenderOnce for Checkbox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let reachable = window.has_dialog(cx) && !self.disabled;
-        let theme = Theme::of(cx);
-        let content = theme.surface(Surface::Content);
         let checked = self.checked;
         let change = self.on_change.filter(|_| !self.disabled);
-        let border = if checked {
-            theme.palette.accent
-        } else {
-            content.field_border
-        };
-        let mark = theme.palette.accent;
         div()
             .id(self.id)
             .flex()
@@ -77,21 +64,7 @@ impl RenderOnce for Checkbox {
             .gap(size::GAP)
             .h(size::control(cx))
             .when(self.disabled, |this| this.opacity(rules::DISABLED_OPACITY))
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .size(size::check(cx))
-                    .bg(content.field)
-                    .border_1()
-                    .border_color(border)
-                    .rounded(theme.shape.checkbox_radius)
-                    .when(checked, |this| {
-                        this.child(Icon::new(IconName::Check).small().color(mark))
-                    }),
-            )
+            .child(kiki_ui::checkbox(checked))
             .children(self.label)
             .when(reachable, |this| tab_stop(this, true, cx))
             .when_some(change, |this, change| {
