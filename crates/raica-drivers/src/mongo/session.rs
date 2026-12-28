@@ -444,10 +444,18 @@ impl Session for MongoSession {
         let database = self.schema_database(&request.table.schema)?;
         let filter = page_filter(request.filter.as_deref())?;
         self.check_cancel()?;
-        self.collection(&database, &request.table.name)
-            .count_documents(filter)
-            .await
-            .map_err(map_query_error)
+        let collection = self.collection(&database, &request.table.name);
+        if filter.is_empty() {
+            collection
+                .estimated_document_count()
+                .await
+                .map_err(map_query_error)
+        } else {
+            collection
+                .count_documents(filter)
+                .await
+                .map_err(map_query_error)
+        }
     }
 
     async fn apply_reporting(
