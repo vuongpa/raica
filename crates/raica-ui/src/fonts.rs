@@ -4,10 +4,23 @@ use gpui::{App, SharedString, font, px};
 
 pub(crate) const CODE_FONT: &str = "Meslo Wide 105";
 
-#[cfg(not(target_os = "macos"))]
-pub(crate) const UI_FONT: &str = "Ubuntu Sans derivative Raica";
 #[cfg(target_os = "macos")]
-pub(crate) const UI_FONT: &str = ".SystemUIFont";
+pub(crate) fn ui_font(cx: &App) -> &'static str {
+    let names = cx.text_system().all_font_names();
+    if names
+        .iter()
+        .any(|name| name == "Lucida Grande" || name == "LucidaGrande")
+    {
+        "Lucida Grande"
+    } else {
+        ".SystemUIFont"
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn ui_font(_cx: &App) -> &'static str {
+    "Ubuntu Sans derivative Raica"
+}
 
 const FILES: [&[u8]; 4] = [
     include_bytes!("../assets/fonts/MesloWide105-Regular.ttf"),
@@ -25,7 +38,7 @@ fn installed(cx: &App, bundled: &str) -> Vec<SharedString> {
 }
 
 pub fn interface_families(cx: &App) -> Vec<SharedString> {
-    installed(cx, UI_FONT)
+    installed(cx, ui_font(cx))
 }
 
 pub fn code_families(cx: &App) -> Vec<SharedString> {
