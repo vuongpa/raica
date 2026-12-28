@@ -72,6 +72,10 @@ fn editor_text(cx: &App) -> f32 {
     f32::from(settings(cx).editor.font_size)
 }
 
+fn code_text(cx: &App) -> f32 {
+    text(cx) - (rules::text::UI - rules::text::CODE)
+}
+
 fn leading(size: f32) -> Pixels {
     px((size * 1.4).round())
 }
@@ -107,6 +111,14 @@ pub fn small_font(cx: &App) -> Pixels {
 
 pub fn line(cx: &App) -> Pixels {
     leading(text(cx))
+}
+
+pub fn code_font(cx: &App) -> Pixels {
+    px(code_text(cx))
+}
+
+pub fn code_line(cx: &App) -> Pixels {
+    px((code_text(cx) * 1.36).round())
 }
 
 pub fn row(cx: &App) -> Pixels {
