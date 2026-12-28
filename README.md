@@ -96,7 +96,6 @@ Bundled assets keep their own licenses:
 |---|---|
 | [Lucide icons](https://lucide.dev) | [ISC](crates/raica-ui/assets/LICENSE-LUCIDE) |
 | Meslo Wide 105 and Ubuntu Sans derivative fonts | [License files](crates/raica-ui/assets/fonts) |
-| Otter artwork from [Noto Emoji](https://github.com/googlefonts/noto-emoji) | [Apache 2.0](design/logo/sources/noto-LICENSE) |
 
 Every package also carries `crate-licenses.txt`, which lists the Rust crates built into Raica with their license texts.
 

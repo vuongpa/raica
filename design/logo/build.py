@@ -3,7 +3,11 @@ from base64 import b64encode
 from pathlib import Path
 
 FOLDER = Path(__file__).parent
-WAVE = '<path d="M0 182 q32 -16 64 0 t64 0 t64 0 t64 0 V256 H0Z" fill="#fff" opacity=".28"/>'
+CLOUDS = (
+    '<g fill="#fff" opacity=".45">'
+    '<ellipse cx="206" cy="46" rx="34" ry="14"/><ellipse cx="176" cy="54" rx="22" ry="10"/>'
+    '<ellipse cx="44" cy="30" rx="24" ry="10"/><ellipse cx="66" cy="37" rx="15" ry="7"/></g>'
+)
 DATABASE = (
     '<g transform="translate(160 164)">'
     '<path d="M0 14 v48 c0 19 80 19 80 0 V14" fill="#ffc93c" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>'
@@ -27,9 +31,9 @@ def square(name, start, end, body):
 
 
 def build():
-    body = WAVE + picture("noto-otter.svg", "image/svg+xml", 4, 2, 232) + DATABASE
+    body = CLOUDS + picture("kiki-cat.svg", "image/svg+xml", 4, 2, 232) + DATABASE
     svg = FOLDER / "raica.svg"
-    svg.write_text(square("water", "#a9dcff", "#3d7fd0", body) + "\n", encoding="utf-8")
+    svg.write_text(square("sky", "#a9dcff", "#3d7fd0", body) + "\n", encoding="utf-8")
     subprocess.run(["google-chrome", "--headless=new", "--disable-gpu", "--default-background-color=00000000", "--window-size=1024,1024", f"--screenshot={FOLDER / 'raica.png'}", svg.as_uri()], check=True, capture_output=True)
 
 
