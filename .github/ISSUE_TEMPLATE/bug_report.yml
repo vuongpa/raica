@@ -21,7 +21,12 @@ body:
         - PostgreSQL
         - MySQL
         - MariaDB
+        - CockroachDB
+        - TiDB
         - SQLite
+        - MongoDB
+        - Redis
+        - Oracle
         - Not about a database
     validations:
       required: true

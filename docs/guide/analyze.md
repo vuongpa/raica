@@ -1,6 +1,8 @@
-# Compare and analyze (Pro)
+# Compare and analyze
 
-Three features are **Pro**: schema compare, data compare, and slow queries from the server. Compare works with PostgreSQL, MySQL, MariaDB, and SQLite, and slow queries with PostgreSQL and MySQL. They are free during the beta. Later versions will need a paid account for them. The price and the date are not decided, and they will be written in the release notes before anything changes. Everything else stays free, including Safe run, undo, read-only connections, and the confirmation before destructive statements.
+Three tools: schema compare, data compare, and slow queries from the server. Compare works with PostgreSQL, MySQL, MariaDB, and SQLite. Slow queries work with PostgreSQL, MySQL, and, from the next release, MariaDB.
+
+Version 0.5.0 still shows a **Pro** label on these tools. They are free, and the next release drops the label.
 
 Open them from **Analyze** in the toolbar. Each one opens in its own tab, on its own read-only connections, so a connection without a saved password asks for it again. These tabs do not come back after a restart.
 
@@ -41,11 +43,7 @@ Choose a connection. The list shows calls, total time, average time, and rows fo
 | Server | Source | What it needs |
 |---|---|---|
 | PostgreSQL | `pg_stat_statements` | `shared_preload_libraries` and `CREATE EXTENSION` in the database. To see other users' statements, `pg_read_all_stats`. |
-| MySQL | `performance_schema` | `performance_schema = ON` and `SELECT` on `performance_schema`. |
+| MySQL, MariaDB | `performance_schema` | `performance_schema = ON` and `SELECT` on `performance_schema`. MariaDB ships with it off. |
 | SQLite | none | SQLite keeps no statistics. |
 
 When something is missing, the tab says what and shows the command. Raica does not run it and has no button to reset the statistics.
-
-## License
-
-The source of these three features is in `crates/raica-app/src/pro` under the [Elastic License 2.0](../../crates/raica-app/src/pro/LICENSE). You can read it, but it is not an open source license. The rest of Raica is open source under [Apache 2.0](../../LICENSE).

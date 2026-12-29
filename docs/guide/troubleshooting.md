@@ -70,7 +70,9 @@ RAICA_CONFIG_DIR=/tmp/raica-test raica
 
 ## Which systems are tested
 
-The packages were tried in Ubuntu 22.04 and 24.04 containers. Fedora, Arch, and Debian have not been tried. The checks ran under X11, not Wayland. The macOS build has never been run on a Mac. The main automated tests use PostgreSQL 17, MySQL 8.4, and SQLite. MariaDB 11.8, CockroachDB 26.4, and TiDB 8.5 have their own tests, run separately. There is no Windows version.
+The Linux packages were tried in Ubuntu 22.04 and 24.04 containers and used on Ubuntu 26.04. Raica is also used on macOS with Apple Silicon. Windows has not been tested and has no package. Fedora, Arch, and Debian have not been tried. The checks ran under X11, not Wayland.
+
+The automated tests run on Linux. The main ones use PostgreSQL 17, MySQL 8.4, and SQLite. MariaDB 11.8, CockroachDB 26.4, TiDB 8.5, MongoDB, and Redis have their own tests, run separately. Oracle has not been tested against a real server.
 
 ## Report a bug
 

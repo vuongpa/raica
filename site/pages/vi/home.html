@@ -1,18 +1,18 @@
 <section class="intro">
 <div class="pitch">
 <h1>Chương trình database chạy native trên Linux và macOS, khiến bạn khó lỡ tay phá production.</h1>
-<p>Dùng cho PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB và SQLite. Với kết nối đánh dấu là production, câu lệnh ghi chạy trong một transaction trước. Bạn thấy mỗi bảng bị đụng bao nhiêu dòng, ai đang phải chờ mình, rồi mới chọn <b>Commit</b> hay <b>Rollback</b>.</p>
-<p>Viết bằng Rust. Không gửi dữ liệu sử dụng. Phần miễn phí là mã nguồn mở theo Apache 2.0 và không cần tài khoản. <a href="@docs/guide/vi/pro.md">So sánh schema, so sánh dữ liệu và thống kê query chậm là Pro</a>: miễn phí trong giai đoạn beta, cho xem mã nguồn theo Elastic License 2.0, không phải mã nguồn mở.</p>
+<p>Dùng cho PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB và SQLite, và bản kế tiếp thêm <a href="@docs/guide/vi/connect.md#mongodb-redis-và-oracle">MongoDB, Redis, Oracle ở chế độ chỉ đọc</a>. Với kết nối đánh dấu là production, câu lệnh ghi chạy trong một transaction trước. Bạn thấy mỗi bảng bị đụng bao nhiêu dòng, ai đang phải chờ mình, rồi mới chọn <b>Commit</b> hay <b>Rollback</b>.</p>
+<p>Viết bằng Rust. Miễn phí và mã nguồn mở theo Apache 2.0, không có gói trả phí, không cần tài khoản, không gửi dữ liệu sử dụng. Riêng bản 0.5.0 vẫn phát hành so sánh schema, so sánh dữ liệu và query chậm theo Elastic License 2.0.</p>
 </div>
 <div class="panel downloads">
 <h2>Tải về</h2>
 <div class="panel-body">
 <a class="button primary" href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.deb"><b>Debian, Ubuntu</b><span>.deb, x86_64</span></a>
 <a class="button" href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.tar.gz"><b>Linux khác</b><span>.tar.gz, x86_64</span></a>
-<a class="button" href="https://github.com/vuongpa/raica/releases/latest/download/raica-macos-arm64.dmg"><b>macOS</b><span>.dmg, Apple Silicon, chưa chạy thử</span></a>
+<a class="button" href="https://github.com/vuongpa/raica/releases/latest/download/raica-macos-arm64.dmg"><b>macOS</b><span>.dmg, Apple Silicon, chưa ký</span></a>
 <p>Hoặc một lệnh trên Linux:</p>
 <pre class="command"><code>curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>vuongpa/raica/<wbr>main/scripts/<wbr>get.sh | sh</code></pre>
-<p><a href="@site/pages/vi/download.html">Yêu cầu máy, checksum và những gì chưa kiểm</a></p>
+<p><a href="@site/pages/vi/download.html">Yêu cầu máy, checksum và những gì đã kiểm</a></p>
 </div>
 </div>
 </section>
@@ -83,7 +83,7 @@
 <tr><th>Kết nối</th><td>TLS có kiểm chứng chỉ, SSH tunnel, keyring của hệ điều hành, URL kết nối, nhập từ DBeaver và <code>.pgpass</code>, tự nối lại sau khi máy ngủ</td></tr>
 <tr><th>Khung SQL</th><td>Gợi ý có join theo khoá ngoại, bung dấu <code>*</code>, tìm và thay thế, tham số <code>:name</code>, định dạng câu lệnh, thông báo và cảnh báo từ server, kế hoạch truy vấn dạng cây, lưu script, lịch sử</td></tr>
 <tr><th>Dữ liệu</th><td>Sửa ngay trên bảng, lọc, sắp xếp, tìm, đi theo khoá ngoại, nhập CSV, xuất CSV hoặc JSON</td></tr>
-<tr><th>So sánh và phân tích (Pro)</th><td>So sánh schema, so sánh dữ liệu, query chậm từ server. Miễn phí trong giai đoạn beta, <a href="@docs/guide/vi/pro.md">các bản sau sẽ cần tài khoản trả phí</a></td></tr>
+<tr><th>So sánh và phân tích</th><td><a href="@docs/guide/vi/analyze.md">So sánh schema, so sánh dữ liệu, query chậm từ server</a></td></tr>
 <tr><th>Cây đối tượng</th><td>Bảng, view, hàm, sequence, trigger, kiểu dữ liệu, tìm bảng theo tên, viết sẵn câu đổi tên, truncate hoặc xoá bảng</td></tr>
 <tr><th>Phiên và khoá</th><td>Với PostgreSQL, MySQL và MariaDB: xem ai đang chặn ai, huỷ câu đang chạy, kết thúc phiên</td></tr>
 <tr><th>Công cụ AI</th><td><code>raica mcp</code> cho Claude, Cursor và công cụ tương tự <a href="@docs/guide/vi/ai-tools.md">đọc database</a>, tắt cho tới khi bạn bật ở từng kết nối</td></tr>
@@ -111,6 +111,7 @@
 <li>Safe run không phải hệ thống phân quyền. Muốn chắc chắn không ghi được thì dùng tài khoản database không có quyền ghi.</li>
 <li>CockroachDB và TiDB chưa có hoàn tác, danh sách phiên, kế hoạch thực thi, so sánh và query chậm. TiDB còn không có công cụ AI và không tự chặn ghi được. <a href="@docs/guide/vi/connect.md#cockroachdb-khác-gì">Khác nhau ở đâu</a></li>
 <li>Hoàn tác chỉ áp dụng cho một câu <code>UPDATE</code> hoặc <code>DELETE</code> đơn giản, hoặc một lần lưu trên bảng, ở một bảng.</li>
-<li>Chỉ có bản cho Linux x86_64 và Mac chip Apple Silicon. Không có bản Windows.</li>
-<li>Bản macOS chưa từng chạy trên máy Mac.</li>
+<li>MongoDB, Redis và Oracle chỉ đọc, chưa có TLS, và chưa có trong bản 0.5.0. Oracle chưa được thử với server thật.</li>
+<li>Có bản cho Linux x86_64 và Mac chip Apple Silicon. Bản macOS chưa được ký và chưa notarize.</li>
+<li>Không có gói cho Windows, và Raica chưa được thử trên Windows.</li>
 </ul>

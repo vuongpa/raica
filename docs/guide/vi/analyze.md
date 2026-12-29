@@ -1,6 +1,8 @@
-# So sánh và phân tích (Pro)
+# So sánh và phân tích
 
-Ba tính năng là **Pro**: so sánh schema, so sánh dữ liệu và thống kê query chậm từ server. So sánh dùng được với PostgreSQL, MySQL, MariaDB và SQLite, còn query chậm với PostgreSQL và MySQL. Chúng miễn phí trong giai đoạn beta. Các bản sau sẽ cần tài khoản trả phí để dùng. Giá và thời điểm chưa chốt, và sẽ được ghi trong ghi chú phát hành trước khi có thay đổi. Phần còn lại vẫn miễn phí, gồm cả Safe run, hoàn tác, kết nối chỉ đọc và hộp xác nhận trước câu lệnh phá huỷ.
+Có ba công cụ: so sánh schema, so sánh dữ liệu và thống kê query chậm từ server. So sánh dùng được với PostgreSQL, MySQL, MariaDB và SQLite. Query chậm dùng được với PostgreSQL, MySQL và, từ bản kế tiếp, MariaDB.
+
+Bản 0.5.0 còn hiện nhãn **Pro** ở các công cụ này. Chúng miễn phí, và bản kế tiếp bỏ nhãn đó.
 
 Mở chúng từ nút **Phân tích** trên thanh công cụ. Mỗi tính năng mở ở một tab riêng, dùng kết nối chỉ đọc riêng, nên kết nối không lưu mật khẩu sẽ hỏi lại. Các tab này không được mở lại sau khi khởi động lại.
 
@@ -41,11 +43,7 @@ Chọn một kết nối. Danh sách cho thấy số lần gọi, tổng thời 
 | Server | Lấy từ | Cần gì |
 |---|---|---|
 | PostgreSQL | `pg_stat_statements` | `shared_preload_libraries` và `CREATE EXTENSION` trong database. Muốn thấy câu lệnh của user khác thì cần `pg_read_all_stats`. |
-| MySQL | `performance_schema` | `performance_schema = ON` và quyền `SELECT` trên `performance_schema`. |
+| MySQL, MariaDB | `performance_schema` | `performance_schema = ON` và quyền `SELECT` trên `performance_schema`. MariaDB tắt sẵn mục này. |
 | SQLite | không có | SQLite không lưu thống kê. |
 
 Khi thiếu gì, tab nói rõ thiếu gì và hiện lệnh. Raica không tự chạy lệnh đó và không có nút xoá thống kê.
-
-## Giấy phép
-
-Mã nguồn của ba tính năng này nằm trong `crates/raica-app/src/pro`, theo [Elastic License 2.0](../../../crates/raica-app/src/pro/LICENSE). Bạn xem được mã nguồn, nhưng đây không phải giấy phép mã nguồn mở. Phần còn lại của Raica là mã nguồn mở theo [Apache 2.0](../../../LICENSE).

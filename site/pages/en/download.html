@@ -28,12 +28,17 @@
 
 <h2 class="band">macOS</h2>
 
-<p class="warning">The macOS build has never been run on a Mac. It is not signed with an Apple developer certificate and is not notarized.</p>
+<p class="warning">The app is not signed with an Apple developer certificate and is not notarized.</p>
+<p>Raica is used on macOS with Apple Silicon. The automated tests run only on Linux.</p>
 <ol>
 <li>Open the <code>.dmg</code> and drag Raica to <b>Applications</b>.</li>
 <li>Open Raica. macOS blocks it the first time.</li>
 <li>Open <b>System Settings &gt; Privacy &amp; Security</b> and choose <b>Open Anyway</b>.</li>
 </ol>
+
+<h2 class="band">Windows</h2>
+
+<p>There is no Windows package, and Raica has not been tested on Windows.</p>
 
 <h2 class="band">Check a download</h2>
 
@@ -47,9 +52,9 @@
 <table>
 <thead><tr><th></th><th>Checked</th><th>Not checked</th></tr></thead>
 <tbody>
-<tr><th>Systems</th><td>Ubuntu 22.04 and 24.04 containers</td><td>Fedora, Arch, Debian, macOS</td></tr>
+<tr><th>Systems</th><td>Ubuntu 22.04 and 24.04 containers, Ubuntu 26.04, macOS on Apple Silicon (by hand)</td><td>Windows, Fedora, Arch, Debian</td></tr>
 <tr><th>Display</th><td>X11</td><td>Wayland</td></tr>
-<tr><th>Databases</th><td>PostgreSQL 17, MySQL 8.4, MariaDB 11.8, CockroachDB 26.4, TiDB 8.5, SQLite in automated tests</td><td>Other versions</td></tr>
+<tr><th>Databases</th><td>PostgreSQL 17, MySQL 8.4, MariaDB 11.8, CockroachDB 26.4, TiDB 8.5, SQLite, MongoDB 8, Redis 7 in automated tests</td><td>Oracle, Valkey, other versions</td></tr>
 </tbody>
 </table>
 </div>

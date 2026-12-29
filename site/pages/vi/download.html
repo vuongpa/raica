@@ -28,12 +28,17 @@
 
 <h2 class="band">macOS</h2>
 
-<p class="warning">Bản macOS chưa từng chạy trên máy Mac. Bản này không được ký bằng chứng chỉ Apple developer và chưa notarize.</p>
+<p class="warning">Bản này không được ký bằng chứng chỉ Apple developer và chưa notarize.</p>
+<p>Raica đang được dùng trên macOS chip Apple Silicon. Test tự động chỉ chạy trên Linux.</p>
 <ol>
 <li>Mở file <code>.dmg</code>, kéo Raica vào <b>Applications</b>.</li>
 <li>Mở Raica. Lần đầu macOS sẽ chặn.</li>
 <li>Vào <b>System Settings &gt; Privacy &amp; Security</b>, chọn <b>Open Anyway</b>.</li>
 </ol>
+
+<h2 class="band">Windows</h2>
+
+<p>Không có gói cho Windows, và Raica chưa được thử trên Windows.</p>
 
 <h2 class="band">Kiểm file tải về</h2>
 
@@ -47,9 +52,9 @@
 <table>
 <thead><tr><th></th><th>Đã kiểm</th><th>Chưa kiểm</th></tr></thead>
 <tbody>
-<tr><th>Hệ điều hành</th><td>Container Ubuntu 22.04 và 24.04</td><td>Fedora, Arch, Debian, macOS</td></tr>
+<tr><th>Hệ điều hành</th><td>Container Ubuntu 22.04 và 24.04, Ubuntu 26.04, macOS chip Apple Silicon (dùng tay)</td><td>Windows, Fedora, Arch, Debian</td></tr>
 <tr><th>Màn hình</th><td>X11</td><td>Wayland</td></tr>
-<tr><th>Database</th><td>PostgreSQL 17, MySQL 8.4, MariaDB 11.8, CockroachDB 26.4, TiDB 8.5, SQLite trong test tự động</td><td>Các phiên bản khác</td></tr>
+<tr><th>Database</th><td>PostgreSQL 17, MySQL 8.4, MariaDB 11.8, CockroachDB 26.4, TiDB 8.5, SQLite, MongoDB 8, Redis 7 trong test tự động</td><td>Oracle, Valkey, các phiên bản khác</td></tr>
 </tbody>
 </table>
 </div>

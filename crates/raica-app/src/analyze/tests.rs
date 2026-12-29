@@ -877,7 +877,7 @@ fn mysql_slow_queries_list_statements_or_name_the_missing_grant() {
         vec![format!("DROP USER IF EXISTS '{user}'@'%'")],
     );
     let session = reader(mysql());
-    run(&writer, "SELECT 'raica pro slow query probe'");
+    run(&writer, "SELECT 'raica slow query probe'");
     for measure in [Measure::Calls, Measure::Total, Measure::Mean, Measure::Rows] {
         let listed = block_on(slow::read(session.as_ref(), measure)).expect("report");
         let Report::Listed { statements, .. } = listed else {

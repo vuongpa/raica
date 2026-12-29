@@ -44,7 +44,7 @@ tar -xzf raica-linux-x86_64.tar.gz
 
 ## macOS
 
-You need a Mac with Apple Silicon. The macOS build has never been run on a Mac, so expect problems and please report them.
+You need a Mac with Apple Silicon. Raica is used on macOS, but the automated tests run only on Linux, so please report what breaks.
 
 1. Download [raica-macos-arm64.dmg](https://github.com/vuongpa/raica/releases/latest/download/raica-macos-arm64.dmg).
 2. Open it and drag Raica to **Applications**.
@@ -56,6 +56,10 @@ You can also remove the download mark in Terminal:
 ```sh
 xattr -dr com.apple.quarantine /Applications/Raica.app
 ```
+
+## Windows
+
+There is no Windows package, and Raica has not been tested on Windows.
 
 ## Check a download
 
@@ -72,6 +76,8 @@ On macOS use `shasum -a 256 -c raica-macos-arm64.dmg.sha256`.
 Raica does not update itself and does not check for updates in the background. **Help > Check for updates on GitHub** opens the releases page. Install the new package over the old one.
 
 If you come from 0.2, your passwords move from `secrets.json` into the system keyring on the first launch. Going back to 0.2 means typing them again.
+
+If you go from 0.5.0 to the next release, read **Before you update** in the [changelog](../../CHANGELOG.md#unreleased): 0.5.0 cannot open the connection file that the next release saves.
 
 ## Uninstall
 

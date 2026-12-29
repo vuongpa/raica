@@ -2,7 +2,7 @@
 
 Raica is built so that damaging production data by accident is hard. It is not a permission system. The only thing that reliably stops a write is a database account that is not allowed to make it.
 
-Every promise below names the test that proves it. `cargo test --workspace` runs them against real PostgreSQL, MySQL and SQLite, as described in [Build and develop Raica](develop.md#run-the-tests). The tests whose names start with `mariadb_`, `cockroach_` or `tidb_` need those servers and [run separately](develop.md#test-compatible-servers). Promises marked "by hand" have no automated test and were checked on screen.
+Every promise below names the test that proves it. `cargo test --workspace` runs them against real PostgreSQL, MySQL and SQLite, as described in [Build and develop Raica](develop.md#run-the-tests). The tests in `compatible.rs` need MariaDB, CockroachDB or TiDB and [run separately](develop.md#test-compatible-servers). So do the server tests for MongoDB, Redis, and Oracle. The Oracle one has not been run yet. Promises marked "by hand" have no automated test and were checked on screen.
 
 ## Production writes
 
@@ -60,7 +60,7 @@ A safe run of one plain `UPDATE` or `DELETE`, or of a save from the data grid, c
 | The old rows are in files only your account can read, deleted after 7 days or with their connection | `keeps_undo_data_private_and_shrinks_it_in_place`, `deletes_undo_data_after_seven_days`, `deleting_a_connection_deletes_its_undo_data` |
 | The old rows are saved before Commit is possible, and dropped when nothing was committed | by hand |
 
-## Compare and analyze (Pro)
+## Compare and analyze
 
 | Promise | Proof |
 |---|---|
@@ -173,7 +173,7 @@ MariaDB has its own choice and can also be reached through the MySQL choice. Coc
 | MongoDB runs only through the text check: one JSON find or read-only aggregation, with `$where`, `$function`, `$accumulator`, `$eval`, `$out`, `$merge` and unknown stages rejected at every depth | `mongo_reads_accepts_one_find_or_read_pipeline`, `mongo_reads_rejects_raw_commands_arrays_and_writes`, `mongo_reads_checks_keys_at_every_depth`, `mongo_pipeline_reads_accepts_only_read_stages`, `mongo_filter_reads_accepts_empty_and_plain_objects_only` |
 | MongoDB is read-only for now: writes, editing, undo, import, sessions, explain, compare and AI tools are refused | `mongo_reads_and_refuses_writes`, `tools_cannot_run_queries_on_mongo`, `refuses_unsafe_queries_and_unsupported_features` |
 | Redis runs only through an allowlist of read commands, default-deny, with every command checked against the server's `COMMAND INFO` read-only flag | `redis_reads_accepts_only_allowlisted_single_commands`, `redis_reads_rejects_every_write_admin_and_multi_command_form`, `denies_dangerous_commands_even_if_readonly`, `rejects_write_admin_blocking_and_unknown_commands` |
-| Redis is read-only for now: writes, editing, undo, import, sessions, explain, compare and AI tools are refused, and `SELECT` only switches database | `redis_reads_and_refuses_writes`, `tools_cannot_run_queries_on_redis`, `redis_switches_database_only_with_one_non_negative_select` |
+| Redis is read-only for now: writes, editing, undo, import, sessions, explain, compare and AI tools are refused, and so is `SELECT` | `redis_reads_and_refuses_writes`, `tools_cannot_run_queries_on_redis`, `redis_reads_rejects_every_write_admin_and_multi_command_form` |
 | Writes on TiDB are tried in a Safe run before they are committed | `tidb_tries_writes_before_committing_them`, `tidb_browses_edits_imports_and_exports` |
 | TiDB `BATCH` statements, which commit as they go, ask first and never run in a Safe run | `tidb_batch_dml_needs_confirming`, `dml_split_into_transactions_of_its_own_is_destructive` |
 | Stop on TiDB ends only your own statement | `tidb_cancel_stops_only_its_own_statement` |
@@ -236,7 +236,7 @@ An `ssh` left behind by a killed app is closed at the next launch. This was chec
 | Deleting a connection deletes its password | `saves_updates_and_deletes_profiles_with_private_secrets`, `a_password_deleted_while_the_keyring_was_locked_is_removed_later` |
 | Settings from a newer version are not overwritten; older ones are backed up before upgrading | `refuses_to_touch_files_written_by_a_newer_version`, `backs_up_files_of_an_older_version_before_upgrading_them` |
 
-The Linux keyring is also tested against a real, private `gnome-keyring-daemon` with `./scripts/keyring-test.sh`. The macOS Keychain code has never been run.
+The Linux keyring is also tested against a real, private `gnome-keyring-daemon` with `./scripts/keyring-test.sh`. The macOS Keychain code has no automated test.
 
 ## AI tools
 

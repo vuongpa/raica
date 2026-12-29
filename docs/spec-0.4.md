@@ -1,5 +1,7 @@
 # Raica 0.4: nhiều hơn cho bản miễn phí, ba tính năng Pro
 
+Cập nhật 29/12/2026: bỏ gói Pro. Mọi tính năng miễn phí và toàn bộ mã theo Apache 2.0. Phần Free/Pro dưới đây chỉ còn là lịch sử.
+
 Bổ sung cho `spec.md`, `spec-ui-0.2.md`, `spec-0.3.md`. Chỗ lệch nhau thì theo tài liệu này.
 
 ## Mục tiêu

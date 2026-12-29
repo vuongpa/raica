@@ -14,6 +14,9 @@ Choose **Paste URL** and paste the URL. Raica fills in the form. You can also pa
 | `cockroachdb://`, `cockroach://` | CockroachDB |
 | `tidb://` | TiDB |
 | `sqlite:` followed by a file path | SQLite |
+| `mongodb://` | MongoDB, next release |
+| `redis://`, `valkey://` | Redis, next release |
+| `oracle://` | Oracle, next release |
 
 Raica reads the user, password, host, port, database, and the parameters `sslmode`, `ssl`, `sslrootcert`, and `ssl-ca`. It names the parameters it did not apply. It never lowers the TLS level a URL asks for, and it refuses a value it cannot honour, such as `sslmode=allow`.
 
@@ -21,7 +24,7 @@ If the password contains `#`, `?`, or `/`, write it percent-encoded, for example
 
 ## Fill in the form
 
-1. Choose the **Database type**: PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, or SQLite.
+1. Choose the **Database type**: PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, or SQLite. The next release adds MongoDB, Redis, and Oracle.
 2. For a server, enter **Host**, **Port**, **Database**, **Username**, and **Password**. An empty host means `localhost`, and an empty port means the default port. For SQLite, choose the database file.
 3. Enter a **Connection name**, or leave it empty to use the host and database.
 4. Choose the **Connection type**. You cannot save a connection without it.
@@ -29,7 +32,7 @@ If the password contains `#`, `?`, or `/`, write it percent-encoded, for example
 
 ## What MariaDB does differently
 
-Choose **MariaDB** to browse, run, use Safe run and undo, edit rows, import CSV, watch sessions, compare schemas and data, and open the connection to AI tools. Explain plans and slow queries are not available for MariaDB yet.
+Choose **MariaDB** to browse, run, use Safe run and undo, edit rows, import CSV, watch sessions, compare schemas and data, and open the connection to AI tools. Explain plans and slow queries come with the next release.
 
 A connection saved as **MySQL** that reaches a MariaDB server keeps working, and the status bar says MariaDB.
 
@@ -67,6 +70,50 @@ A connection saved as **MySQL** or **MariaDB** that reaches TiDB is now refused.
 - With changes waiting, statements such as `FLASHBACK` and `EXECUTE` are refused, because they can commit them.
 - A plain `SET` cannot change a setting of the whole server. SQL inside `/*T! … */` counts, because TiDB runs it.
 
+## MongoDB, Redis, and Oracle
+
+These three are new in the next release. Version 0.5.0 does not have them.
+
+All three are read-only: you can browse, run reading queries, and export. There is no editing, import, Safe run, undo, session list, explain plan, compare, slow queries, or AI tools.
+
+Raica cannot make these servers refuse a write, so it checks each query as text before it sends it. Use an account that cannot write.
+
+TLS is not supported for them yet, and the connection is not encrypted. A new connection to another machine starts at `require`, which they refuse. On **Driver properties**, set the SSL mode to `prefer` or `disable`. On a network you do not trust, use an SSH tunnel.
+
+### MongoDB
+
+The default port is 27017 and the default database `admin`. **Auth source** and **Replica set** are optional fields of the connection. `mongodb+srv` URLs and URLs with several hosts are not supported.
+
+A query is one JSON object. A find takes `collection`, and optionally `filter`, `projection`, `sort`, `limit`, `skip`, and `maxTimeMS`:
+
+```json
+{"collection": "orders", "filter": {"status": "paid"}, "sort": {"total": -1}, "limit": 50}
+```
+
+An aggregation takes `collection`, `pipeline`, and optionally `maxTimeMS`:
+
+```json
+{"collection": "orders", "pipeline": [{"$match": {"status": "paid"}}, {"$group": {"_id": "$city", "orders": {"$sum": 1}}}]}
+```
+
+Raica refuses stages that write, such as `$out` and `$merge`, stages it does not know, and server-side JavaScript such as `$where` and `$function`.
+
+### Redis
+
+The default port is 6379 and the default user `default`. **Database** is a number, and empty means 0. The tree lists the databases that hold keys, and up to 10,000 keys in each.
+
+A query is one command, such as `HGETALL cart:42` or `SCAN 0 MATCH user:*`. Raica sends only commands on its list of reading commands that the server also marks as read-only. `SELECT` is refused. To use another database, choose it in the toolbar. `rediss://` URLs ask for TLS, so they do not connect yet. Raica has not been tested against Valkey.
+
+### Oracle
+
+The default port is 1521 and the default user `system`. Put the service name, for example `FREEPDB1`, in **Database**.
+
+Install Oracle Instant Client first. Raica does not include it. The system has to find its library, or it has to be in `$ORACLE_HOME/lib`.
+
+A query is one `SELECT` or `WITH` statement. PL/SQL, `FOR UPDATE`, database links, and sequences are refused.
+
+Oracle support has not been tested against a real server yet.
+
 ## Choose the connection type
 
 The type decides how much Raica protects you. It is your answer, so choose the one that matches the data.
@@ -79,7 +126,7 @@ The type decides how much Raica protects you. It is your answer, so choose the o
 
 If you mark a server on another machine, or one behind an SSH tunnel, as **Local**, Raica asks you to confirm.
 
-Tick **Read-only** to block every write at session level, whatever the type. TiDB is the exception, described above.
+Tick **Read-only** to block every write at session level, whatever the type. TiDB is the exception, described above. MongoDB, Redis, and Oracle are always read-only, and the text check is what holds them to it.
 
 ## Import from DBeaver or .pgpass
 

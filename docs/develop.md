@@ -4,9 +4,12 @@
 
 You need Rust stable 1.100 or newer.
 
+`main` also needs the `kiki-style` package checked out next to the `raica` folder. It is not published yet, so a fresh clone of `main` does not build, and the CI of `main` fails for the same reason. The steps below build the latest release.
+
 ```bash
 git clone https://github.com/vuongpa/raica.git
 cd raica
+git checkout v0.5.0
 ./scripts/linux-deps.sh
 ./scripts/install.sh
 ```
@@ -56,7 +59,7 @@ The Redis and MongoDB tests need Redis on `127.0.0.1:6379` and MongoDB on `127.0
 ```bash
 docker run -d --rm --name raica-redis -p 127.0.0.1:6379:6379 redis:8
 docker run -d --rm --name raica-mongo -p 127.0.0.1:27017:27017 mongo:8 --wiredTigerCacheSizeGB 0.25
-cargo test -p raica-drivers --test redis -- --include-ignored redis_reads_and_refuses_writes
+cargo test -p raica-drivers --test redis -- --include-ignored redis_
 cargo test -p raica-drivers --test mongo -- --include-ignored mongo_reads_and_refuses_writes
 ```
 

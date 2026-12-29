@@ -24,7 +24,7 @@ grep AF_INET raica.connect
 | Where | What |
 |---|---|
 | Linux | A lasting collection of the Secret Service (GNOME Keyring, KWallet) |
-| macOS | One Keychain item. The macOS build has not been tested yet |
+| macOS | One Keychain item |
 | No keyring available | `~/.config/raica/secrets.json`, mode `0600`, not encrypted. The connection dialog says so |
 | "Ask every time" | Nowhere |
 

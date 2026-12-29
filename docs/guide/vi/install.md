@@ -44,7 +44,7 @@ tar -xzf raica-linux-x86_64.tar.gz
 
 ## macOS
 
-Bạn cần máy Mac chip Apple Silicon. Bản macOS chưa từng được chạy thử trên máy Mac nào, nên có thể gặp lỗi. Gặp thì báo lại giúp.
+Bạn cần máy Mac chip Apple Silicon. Raica đang được dùng trên macOS, nhưng test tự động chỉ chạy trên Linux, nên gặp lỗi thì báo lại giúp.
 
 1. Tải [raica-macos-arm64.dmg](https://github.com/vuongpa/raica/releases/latest/download/raica-macos-arm64.dmg).
 2. Mở file rồi kéo Raica vào **Applications**.
@@ -56,6 +56,10 @@ Bạn cũng có thể gỡ dấu tải về bằng Terminal:
 ```sh
 xattr -dr com.apple.quarantine /Applications/Raica.app
 ```
+
+## Windows
+
+Không có gói cho Windows, và Raica chưa được thử trên Windows.
 
 ## Kiểm file tải về
 
@@ -72,6 +76,8 @@ Trên macOS dùng `shasum -a 256 -c raica-macos-arm64.dmg.sha256`.
 Raica không tự cập nhật và không tự kiểm tra bản mới. Mục **Xem bản mới trên GitHub** trong menu **Trợ giúp** mở trang phát hành. Cài gói mới đè lên bản cũ là xong.
 
 Nếu bạn đang dùng 0.2, lần mở đầu tiên mật khẩu được chuyển từ `secrets.json` sang keyring của hệ điều hành. Muốn quay về 0.2 thì phải gõ lại mật khẩu.
+
+Khi lên từ 0.5.0 sang bản kế tiếp, lưu ý: bản 0.5.0 không mở được file kết nối do bản mới lưu. Bản cũ của file được giữ lại là `connections.json.v6.bak`, xem [lịch sử thay đổi](../../../CHANGELOG.md#unreleased) (tiếng Anh).
 
 ## Gỡ cài đặt
 

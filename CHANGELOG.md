@@ -2,9 +2,22 @@
 
 ## Unreleased
 
+Raica is free:
+
+- There is no Pro tier any more. Schema compare, data compare and slow queries lose their Pro label, and there is no paid account to come.
+- All code is open source under Apache 2.0. The compare and slow query code, under Elastic License 2.0 until 0.5.0, is now Apache 2.0.
+
+Before you update:
+
+- Once this version saves your connections, 0.5.0 and older cannot open the file. A copy of the old file stays next to it as `connections.json.v6.bak`.
+
+Changed:
+
+- A new look for the interface, with a new logo. On macOS the interface uses the system font.
+
 New:
 
-- **MongoDB:** read-only support. Browse databases and collections, run `find` and `aggregate` queries written as JSON, view documents in a tree with type badges, autocomplete collections, fields and query operators, and export results as JSON, CSV, TSV or Markdown. A find or aggregate can carry `maxTimeMS`, and a query that skips past 10,000 documents says so before it runs. Connections take an optional auth source and replica set. Writes, raw commands and `mongodb+srv` URIs are refused by design.
+- **MongoDB:** read-only support. Browse databases and collections, run `find` and `aggregate` queries written as JSON, view documents in a tree with type badges, autocomplete collections, fields and query operators, and export results as JSON, CSV or Markdown. A find or aggregate can carry `maxTimeMS`, and a query that skips past 10,000 documents says so before it runs. Connections take an optional auth source and replica set. Writes, raw commands and `mongodb+srv` URIs are refused by design.
 - **Redis:** read-only support: browse servers, databases, keys and values.
 - **Oracle:** read-only support: browse schemas and tables and run queries.
 - **MariaDB:** explain plans and slow-query digests. Raica never proposes `EXPLAIN ANALYZE`, which would execute the statement.

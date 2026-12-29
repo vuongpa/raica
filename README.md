@@ -4,7 +4,7 @@
 
 A native database client for Linux and macOS that makes it hard to wreck production.
 
-Raica connects to PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, and SQLite. It is written in Rust and has no telemetry. The free part is [open source](#license) and needs no account. Schema compare, data compare, and slow queries are [Pro](docs/guide/pro.md): their source is available but not open source, and they are free during the beta.
+Raica connects to PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, and SQLite. The next release adds [read-only MongoDB, Redis, and Oracle](docs/guide/connect.md#mongodb-redis-and-oracle). Raica is written in Rust. It is free and [open source](#license), with no paid tier, no account, and no telemetry.
 
 [Website](https://vuongpa.github.io/raica/) · [Download](#download) · [Documentation](docs/guide/README.md) · [Tài liệu tiếng Việt](docs/guide/vi/README.md)
 
@@ -26,7 +26,9 @@ Or install on Linux with one command, without root:
 curl -fsSL https://raw.githubusercontent.com/vuongpa/raica/main/scripts/get.sh | sh
 ```
 
-Linux needs glibc 2.35 or newer, which means Ubuntu 22.04 or later. **The macOS build has never been run on a Mac**, and it is not signed, so macOS blocks the first launch. [Install](docs/guide/install.md) has the steps.
+Linux needs glibc 2.35 or newer, which means Ubuntu 22.04 or later. The macOS build is not signed or notarized, so macOS blocks the first launch. [Install](docs/guide/install.md) has the steps. There is no Windows package, and Raica has not been tested on Windows.
+
+The latest release is 0.5.0. Some of what this page describes is only on `main` and comes with the next release. The [changelog](CHANGELOG.md#unreleased) lists it.
 
 ## What is different
 
@@ -47,7 +49,7 @@ Select the image to watch an `UPDATE` being committed and undone. The data in th
 | Connecting | TLS with certificate checks, SSH tunnels through your `ssh`, passwords in the system keyring, connection URLs, import from DBeaver or `.pgpass` |
 | SQL editor | Completion with joins from foreign keys, `*` expansion, find and replace, `:name` parameters, formatting, server notices and warnings, query plans as a tree, saved scripts, history |
 | Data | Edit in the grid, filter, sort, find, follow foreign keys, import CSV, export to CSV or JSON |
-| Compare and analyze (Pro) | Schema compare and data compare that open a script for you to run, slow queries from the server |
+| Compare and analyze | Schema compare and data compare that open a script for you to run, slow queries from the server |
 | Object tree | Tables, views, functions, sequences, triggers, types, find a table by name, write a rename, truncate or drop statement |
 | Sessions and locks | On PostgreSQL, MySQL, and MariaDB, see who blocks whom, cancel a statement, terminate a session |
 | AI tools | `raica mcp` lets tools such as Claude and Cursor [read a database](docs/guide/ai-tools.md), off until you turn it on for a connection |
@@ -59,36 +61,41 @@ Select the image to watch an `UPDATE` being committed and undone. The data in th
 - [Connect to a database](docs/guide/connect.md)
 - [Safe run and undo](docs/guide/safe-run.md)
 - [Daily work](docs/guide/daily-work.md)
-- [Compare and analyze (Pro)](docs/guide/pro.md)
+- [Compare and analyze](docs/guide/analyze.md)
 - [AI tools](docs/guide/ai-tools.md)
 - [Keyboard shortcuts](docs/guide/shortcuts.md)
 - [Privacy and safety](docs/guide/privacy.md)
 - [Troubleshooting and FAQ](docs/guide/troubleshooting.md)
 - [Changelog](CHANGELOG.md) and [security policy](SECURITY.md)
 
-## Not verified yet
+## What has been tested
 
-- macOS. The code has only been type-checked for Apple Silicon from Linux, including the Keychain code. It has never been built or run on a Mac.
-- Fedora, Arch, and Debian. The packages were tried in Ubuntu 22.04 and 24.04 containers.
+| System | State |
+|---|---|
+| Ubuntu | Packages tried in 22.04 and 24.04 containers, and used on 26.04. The automated tests run on Linux |
+| macOS, Apple Silicon | Used by the author. No automated tests run there |
+| Windows | Not tested. There is no package |
+| Fedora, Arch, Debian | Not tested |
+
+Also not tested:
+
 - Wayland. The checks ran under X11.
-- MariaDB, CockroachDB, and TiDB beyond their own tests. The main test suite uses PostgreSQL 17, MySQL 8.4, and SQLite; the tests for MariaDB 11.8, CockroachDB 26.4, and TiDB 8.5 run [separately](docs/develop.md#test-compatible-servers).
+- Oracle against a real server.
+- Valkey.
 
-There is no Windows version.
+The main test suite uses PostgreSQL 17, MySQL 8.4, and SQLite. The tests for MariaDB 11.8, CockroachDB 26.4, TiDB 8.5, MongoDB, and Redis run [separately](docs/develop.md#test-compatible-servers).
 
 ## Build from source
 
 [Build and develop Raica](docs/develop.md) covers the build, the tests, and the measured startup time and memory use.
 
+`main` does not build from a fresh clone: it depends on a style package that is not published yet. To build from source, check out the latest release, `git checkout v0.5.0`.
+
 ## License
 
-Raica has two licenses.
+Raica is free. All of its code is open source under [Apache 2.0](LICENSE).
 
-| Part | License |
-|---|---|
-| Everything except the Pro features | [Apache 2.0](LICENSE), open source |
-| Pro features, in [`crates/raica-app/src/pro`](crates/raica-app/src/pro) | [Elastic License 2.0](crates/raica-app/src/pro/LICENSE), source-available, not open source |
-
-Pro is free during the beta. Later versions will need a paid account for it. The price and the date are not decided, and they will be written in the release notes before anything changes.
+Releases up to 0.5.0 label schema compare, data compare, and slow queries as Pro and ship them under Elastic License 2.0. Those features are free, and from the next release they are Apache 2.0 like the rest.
 
 Bundled assets keep their own licenses:
 

@@ -18,7 +18,7 @@ GUIDE = ROOT / "docs" / "guide"
 FONTS = ROOT / "crates" / "raica-ui" / "assets" / "fonts"
 REPO = "https://github.com/vuongpa/raica"
 LOGO = ROOT / "design" / "logo" / "raica.svg"
-GUIDE_PAGES = ["README", "install", "connect", "safe-run", "daily-work", "ai-tools", "pro", "shortcuts", "privacy", "troubleshooting"]
+GUIDE_PAGES = ["README", "install", "connect", "safe-run", "daily-work", "ai-tools", "analyze", "shortcuts", "privacy", "troubleshooting"]
 TEXT = {
     "en": {
         "home": "Home",
@@ -31,9 +31,8 @@ TEXT = {
         "switch": "Language",
         "security": "Security",
         "license": "Apache 2.0 license",
-        "license_pro": "Pro: Elastic License 2.0",
         "affiliation": "Not affiliated with DBeaver",
-        "description": "A native database client for PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB and SQLite on Linux and macOS that makes it hard to wreck production.",
+        "description": "A free, open source native database client for PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB and SQLite on Linux and macOS that makes it hard to wreck production.",
     },
     "vi": {
         "home": "Trang chủ",
@@ -46,9 +45,8 @@ TEXT = {
         "switch": "Ngôn ngữ",
         "security": "Bảo mật",
         "license": "Giấy phép Apache 2.0",
-        "license_pro": "Pro: Elastic License 2.0",
         "affiliation": "Không liên quan tới DBeaver",
-        "description": "Chương trình database native cho PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.",
+        "description": "Chương trình database native miễn phí, mã nguồn mở cho PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.",
     },
 }
 
@@ -250,7 +248,6 @@ def layout(page, pages):
 </main>
 <footer>
 <a href="{REPO}/blob/main/LICENSE">{words["license"]}</a>
-<a href="{REPO}/blob/main/crates/raica-app/src/pro/LICENSE">{words["license_pro"]}</a>
 <a href="{REPO}/blob/main/SECURITY.md">{words["security"]}</a>
 <a href="{REPO}/issues">Issues</a>
 <span>{words["affiliation"]}</span>

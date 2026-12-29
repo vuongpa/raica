@@ -1,18 +1,18 @@
 <section class="intro">
 <div class="pitch">
 <h1>A native database client for Linux and macOS that makes it hard to wreck production.</h1>
-<p>For PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, and SQLite. On a connection you mark as production, a write runs in a transaction first. You see the rows it touched in each table and who is waiting on you, then you choose <b>Commit</b> or <b>Rollback</b>.</p>
-<p>Written in Rust. No telemetry. The free part is open source under Apache 2.0 and needs no account. <a href="@docs/guide/pro.md">Schema compare, data compare, and slow queries are Pro</a>: free during the beta, source-available under Elastic License 2.0, not open source.</p>
+<p>For PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, and SQLite, with <a href="@docs/guide/connect.md#mongodb-redis-and-oracle">read-only MongoDB, Redis, and Oracle</a> in the next release. On a connection you mark as production, a write runs in a transaction first. You see the rows it touched in each table and who is waiting on you, then you choose <b>Commit</b> or <b>Rollback</b>.</p>
+<p>Written in Rust. Free and open source under Apache 2.0, with no paid tier, no account, and no telemetry. Version 0.5.0 still ships schema compare, data compare, and slow queries under Elastic License 2.0.</p>
 </div>
 <div class="panel downloads">
 <h2>Download</h2>
 <div class="panel-body">
 <a class="button primary" href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.deb"><b>Debian, Ubuntu</b><span>.deb, x86_64</span></a>
 <a class="button" href="https://github.com/vuongpa/raica/releases/latest/download/raica-linux-x86_64.tar.gz"><b>Other Linux</b><span>.tar.gz, x86_64</span></a>
-<a class="button" href="https://github.com/vuongpa/raica/releases/latest/download/raica-macos-arm64.dmg"><b>macOS</b><span>.dmg, Apple Silicon, untested</span></a>
+<a class="button" href="https://github.com/vuongpa/raica/releases/latest/download/raica-macos-arm64.dmg"><b>macOS</b><span>.dmg, Apple Silicon, not signed</span></a>
 <p>Or one command on Linux:</p>
 <pre class="command"><code>curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>vuongpa/raica/<wbr>main/scripts/<wbr>get.sh | sh</code></pre>
-<p><a href="@site/pages/en/download.html">Requirements, checksums, and what is not tested</a></p>
+<p><a href="@site/pages/en/download.html">Requirements, checksums, and what has been tested</a></p>
 </div>
 </div>
 </section>
@@ -83,7 +83,7 @@
 <tr><th>Connecting</th><td>TLS with certificate checks, SSH tunnels, system keyring, connection URLs, DBeaver and <code>.pgpass</code> import, reconnect after sleep</td></tr>
 <tr><th>SQL editor</th><td>Completion with joins from foreign keys, <code>*</code> expansion, find and replace, <code>:name</code> parameters, formatting, server notices and warnings, query plans as a tree, saved scripts, history</td></tr>
 <tr><th>Data</th><td>Edit in the grid, filter, sort, find, follow foreign keys, import CSV, export to CSV or JSON</td></tr>
-<tr><th>Compare and analyze (Pro)</th><td>Schema compare, data compare, slow queries from the server. Free during the beta, <a href="@docs/guide/pro.md">later versions will need a paid account</a></td></tr>
+<tr><th>Compare and analyze</th><td><a href="@docs/guide/analyze.md">Schema compare, data compare, slow queries from the server</a></td></tr>
 <tr><th>Object tree</th><td>Tables, views, functions, sequences, triggers, types, find a table by name, write a rename, truncate or drop statement</td></tr>
 <tr><th>Sessions and locks</th><td>On PostgreSQL, MySQL, and MariaDB, see who blocks whom, cancel a statement, terminate a session</td></tr>
 <tr><th>AI tools</th><td><code>raica mcp</code> lets tools such as Claude and Cursor <a href="@docs/guide/ai-tools.md">read a database</a>, off until you turn it on for a connection</td></tr>
@@ -111,6 +111,7 @@
 <li>Safe run is not a permission system. To rule out writes, use a database account that cannot write.</li>
 <li>CockroachDB and TiDB have no undo, session list, explain plans, compare, or slow queries. TiDB also has no AI tools and cannot enforce read-only. <a href="@docs/guide/connect.md#what-cockroachdb-does-differently">What differs</a></li>
 <li>Undo covers one plain <code>UPDATE</code> or <code>DELETE</code>, or one data grid save, on one table.</li>
-<li>Linux on x86_64 and Macs with Apple Silicon only. There is no Windows version.</li>
-<li>The macOS build has never been run on a Mac.</li>
+<li>MongoDB, Redis, and Oracle are read-only, have no TLS, and are not in 0.5.0. Oracle has not been tested against a real server.</li>
+<li>Linux on x86_64 and Macs with Apple Silicon. The macOS build is not signed or notarized.</li>
+<li>There is no Windows package, and Raica has not been tested on Windows.</li>
 </ul>
