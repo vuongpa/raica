@@ -11,7 +11,7 @@ use raica_ui::{
 };
 
 use crate::{
-    pro::{
+    analyze::{
         slow::{Blocked, Measure, Report, Statement, read},
         text::{command, tr},
     },

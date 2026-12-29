@@ -1,7 +1,7 @@
 use gpui::{App, ClipboardItem, Window};
 use raica_ui::{Button, IconName, MenuItem, Toast, WindowExt as _, theme::Surface};
 
-use crate::{diagnostics, i18n::tr, pro};
+use crate::{diagnostics, i18n::tr};
 
 const RELEASES: &str = "https://github.com/vuongpa/raica/releases";
 
@@ -17,7 +17,6 @@ pub(super) fn help_button(tooltip: &'static str) -> Button {
                         .on_select(|_, cx| cx.open_url(RELEASES)),
                 )
                 .item(MenuItem::new(tr(cx).copy_diagnostics()).on_select(copy_diagnostics))
-                .item(MenuItem::new(pro::tr(cx).free_and_pro()).on_select(pro::about))
         })
 }
 

@@ -1,5 +1,5 @@
-use super::ProStrings;
-use crate::pro::{
+use super::AnalyzeStrings;
+use crate::analyze::{
     data::{Refused, RowDifference, Skip},
     schema::{Change, Object, PartKind, Reason},
     slow::Blocked,
@@ -7,27 +7,7 @@ use crate::pro::{
 
 pub struct Vietnamese;
 
-impl ProStrings for Vietnamese {
-    fn banner(&self) -> &'static str {
-        "Tính năng Pro. Miễn phí trong giai đoạn beta. Các bản sau sẽ cần tài khoản trả phí."
-    }
-
-    fn free_and_pro(&self) -> &'static str {
-        "Miễn phí và Pro"
-    }
-
-    fn free_and_pro_lines(&self) -> [&'static str; 4] {
-        [
-            "Raica đang ở giai đoạn beta. Hiện tại mọi thứ đều miễn phí.",
-            "Ba tính năng sẽ cần tài khoản trả phí ở các bản sau: so sánh schema, so sánh dữ liệu \
-             và thống kê query chậm từ server.",
-            "Phần còn lại vẫn miễn phí, gồm cả Safe run, hoàn tác, chế độ chỉ đọc và hộp xác nhận \
-             trước câu lệnh phá huỷ.",
-            "Giá và thời điểm chưa chốt. Chúng sẽ được ghi trong ghi chú phát hành trước khi có \
-             bất kỳ thay đổi nào.",
-        ]
-    }
-
+impl AnalyzeStrings for Vietnamese {
     fn tools(&self) -> &'static str {
         "So sánh và phân tích"
     }

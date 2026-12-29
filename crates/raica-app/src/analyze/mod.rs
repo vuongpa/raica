@@ -9,4 +9,4 @@ mod view;
 mod tests;
 
 pub use text::tr;
-pub use view::{OpenScript, ProKind, ProTab, about, menu_button};
+pub use view::{AnalyzeKind, AnalyzeTab, OpenScript, menu_button};

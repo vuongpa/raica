@@ -4,7 +4,7 @@ use raica_domain::{
 };
 
 use super::{Column, Part, PartKind, Reason, Schema, Shape, Table, View, mentions, unquote};
-use crate::pro::read::{grid, value};
+use crate::analyze::read::{grid, value};
 
 struct Parsed {
     items: Vec<String>,

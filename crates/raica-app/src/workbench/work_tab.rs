@@ -3,9 +3,9 @@ use raica_domain::{ConnectionId, Engine, SavedTab, ScriptId, TableKind, TableRef
 use raica_ui::{IconName, Tab};
 
 use crate::{
+    analyze::AnalyzeTab,
     connections::{ConnectionHub, SessionKey},
     i18n::tr,
-    pro::ProTab,
     sessions::SessionsTab,
     sql::SqlTab,
     table::TableTab,
@@ -41,7 +41,7 @@ fn table_label(shown: &ShownTable, open: &[ShownTable], connection: &str) -> Str
 pub enum WorkTab {
     Sql(Entity<SqlTab>),
     Table(Entity<TableTab>),
-    Pro(Entity<ProTab>),
+    Analyze(Entity<AnalyzeTab>),
     Sessions(Entity<SessionsTab>),
 }
 
@@ -50,7 +50,7 @@ impl WorkTab {
         match self {
             WorkTab::Sql(tab) => tab.read(cx).connection,
             WorkTab::Table(tab) => tab.read(cx).connection,
-            WorkTab::Pro(tab) => tab.read(cx).connection(cx),
+            WorkTab::Analyze(tab) => tab.read(cx).connection(cx),
             WorkTab::Sessions(tab) => tab.read(cx).connection,
         }
     }
@@ -59,7 +59,7 @@ impl WorkTab {
         match self {
             WorkTab::Sql(tab) => tab.read(cx).database.clone(),
             WorkTab::Table(tab) => tab.read(cx).database.clone(),
-            WorkTab::Pro(_) => String::new(),
+            WorkTab::Analyze(_) => String::new(),
             WorkTab::Sessions(tab) => tab.read(cx).database.clone(),
         }
     }
@@ -77,7 +77,7 @@ impl WorkTab {
         match self {
             WorkTab::Sql(tab) => tab.read(cx).key(cx),
             WorkTab::Table(tab) => tab.read(cx).key(cx),
-            WorkTab::Pro(_) | WorkTab::Sessions(_) => SessionKey {
+            WorkTab::Analyze(_) | WorkTab::Sessions(_) => SessionKey {
                 connection: self.connection(cx),
                 database: self.database(cx),
             },
@@ -86,7 +86,7 @@ impl WorkTab {
 
     pub fn shows(&self, key: &SessionKey, table: &TableRef, cx: &App) -> bool {
         match self {
-            WorkTab::Sql(_) | WorkTab::Pro(_) | WorkTab::Sessions(_) => false,
+            WorkTab::Sql(_) | WorkTab::Analyze(_) | WorkTab::Sessions(_) => false,
             WorkTab::Table(tab) => tab.read(cx).key(cx) == *key && tab.read(cx).table == *table,
         }
     }
@@ -94,13 +94,13 @@ impl WorkTab {
     pub fn script(&self, cx: &App) -> Option<ScriptId> {
         match self {
             WorkTab::Sql(tab) => Some(tab.read(cx).script),
-            WorkTab::Table(_) | WorkTab::Pro(_) | WorkTab::Sessions(_) => None,
+            WorkTab::Table(_) | WorkTab::Analyze(_) | WorkTab::Sessions(_) => None,
         }
     }
 
     pub fn table(&self, cx: &App) -> Option<ShownTable> {
         match self {
-            WorkTab::Sql(_) | WorkTab::Pro(_) | WorkTab::Sessions(_) => None,
+            WorkTab::Sql(_) | WorkTab::Analyze(_) | WorkTab::Sessions(_) => None,
             WorkTab::Table(tab) => {
                 let tab = tab.read(cx);
                 Some((
@@ -115,7 +115,7 @@ impl WorkTab {
 
     pub fn pending(&self, cx: &App) -> usize {
         match self {
-            WorkTab::Sql(_) | WorkTab::Pro(_) | WorkTab::Sessions(_) => 0,
+            WorkTab::Sql(_) | WorkTab::Analyze(_) | WorkTab::Sessions(_) => 0,
             WorkTab::Table(tab) => tab.read(cx).pending(cx),
         }
     }
@@ -124,7 +124,7 @@ impl WorkTab {
         match self {
             WorkTab::Sql(tab) => tab.read(cx).totals(cx),
             WorkTab::Table(tab) => tab.read(cx).totals(cx),
-            WorkTab::Pro(_) | WorkTab::Sessions(_) => None,
+            WorkTab::Analyze(_) | WorkTab::Sessions(_) => None,
         }
     }
 
@@ -132,7 +132,7 @@ impl WorkTab {
         match self {
             WorkTab::Sql(tab) => tab.update(cx, |tab, cx| tab.save_script(cx)),
             WorkTab::Table(tab) => tab.update(cx, |tab, cx| tab.commit_edit(cx)),
-            WorkTab::Pro(_) | WorkTab::Sessions(_) => {}
+            WorkTab::Analyze(_) | WorkTab::Sessions(_) => {}
         }
     }
 
@@ -140,7 +140,7 @@ impl WorkTab {
         match self {
             WorkTab::Sql(tab) => tab.update(cx, |tab, cx| tab.activate(window, cx)),
             WorkTab::Table(tab) => tab.update(cx, |tab, cx| tab.activate(window, cx)),
-            WorkTab::Pro(tab) => tab.update(cx, |tab, cx| tab.activate(window, cx)),
+            WorkTab::Analyze(tab) => tab.update(cx, |tab, cx| tab.activate(window, cx)),
             WorkTab::Sessions(tab) => tab.update(cx, |tab, cx| tab.activate(window, cx)),
         }
     }
@@ -157,7 +157,7 @@ impl WorkTab {
                     tab.cancel(cx)
                 }
             }),
-            WorkTab::Pro(tab) => tab.update(cx, |tab, cx| {
+            WorkTab::Analyze(tab) => tab.update(cx, |tab, cx| {
                 if tab.is_busy(cx) {
                     tab.cancel(cx)
                 }
@@ -174,7 +174,7 @@ impl WorkTab {
         match self {
             WorkTab::Sql(tab) => tab.read(cx).is_busy(),
             WorkTab::Table(tab) => tab.read(cx).is_busy(),
-            WorkTab::Pro(tab) => tab.read(cx).is_busy(cx),
+            WorkTab::Analyze(tab) => tab.read(cx).is_busy(cx),
             WorkTab::Sessions(tab) => tab.read(cx).is_busy(),
         }
     }
@@ -199,7 +199,7 @@ impl WorkTab {
                     filter: tab.filter_text(cx),
                 }
             }
-            WorkTab::Pro(_) | WorkTab::Sessions(_) => return None,
+            WorkTab::Analyze(_) | WorkTab::Sessions(_) => return None,
         })
     }
 
@@ -211,7 +211,7 @@ impl WorkTab {
             .unwrap_or_default();
         let tone = profile.and_then(|profile| environment_tone(profile.environment));
         let tab = match self {
-            WorkTab::Pro(tab) => {
+            WorkTab::Analyze(tab) => {
                 let tab = tab.read(cx);
                 Tab::new(tab.title(cx)).icon(tab.kind.icon())
             }

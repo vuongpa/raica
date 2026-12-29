@@ -13,11 +13,11 @@ use raica_ui::{
 };
 
 use crate::{
-    dialogs,
-    pro::{
+    analyze::{
         schema::{Change, Difference, diff, read, script},
         text::tr,
     },
+    dialogs,
     services::Services,
 };
 

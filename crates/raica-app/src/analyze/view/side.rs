@@ -11,9 +11,9 @@ use raica_ui::{
 };
 
 use crate::{
+    analyze::text::tr,
     connections::{ConnectionHub, HubEvent, open_password_prompt, open_tunnel_failure},
     i18n::tr as app_tr,
-    pro::text::tr,
     services::Services,
 };
 
@@ -276,7 +276,7 @@ impl Render for Side {
             .connection
             .and_then(|connection| ids.iter().position(|id| *id == connection));
         let entity = cx.entity();
-        let connection = Select::new("pro-connection")
+        let connection = Select::new("analyze-connection")
             .width(size::select_connection(cx))
             .options(names)
             .selected(selected)
@@ -293,7 +293,7 @@ impl Render for Side {
                 .is_none_or(|engine| engine.capabilities().has_databases()))
         .then(|| {
             self.picker(
-                "pro-schema",
+                "analyze-schema",
                 self.schemas.clone(),
                 self.schema.as_ref(),
                 strings.schema(),
@@ -303,7 +303,7 @@ impl Render for Side {
         });
         let tables = (self.depth == Depth::Table).then(|| {
             self.picker(
-                "pro-table",
+                "analyze-table",
                 self.tables.clone(),
                 self.table.as_ref(),
                 strings.table(),

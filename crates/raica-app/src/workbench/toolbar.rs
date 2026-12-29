@@ -8,11 +8,11 @@ use raica_ui::{
 };
 
 use crate::{
+    analyze,
     connections::{
         LinkState, SessionKey, TransactionOp, open_connection_dialog, open_import_dialog,
     },
     i18n::{self, tr},
-    pro,
     workbench::{Workbench, environment_tone, help::help_button, work_tab::WorkTab},
 };
 
@@ -127,7 +127,7 @@ impl Workbench {
             tab.is_busy(cx)
                 || matches!(
                     tab,
-                    WorkTab::Table(_) | WorkTab::Pro(_) | WorkTab::Sessions(_)
+                    WorkTab::Table(_) | WorkTab::Analyze(_) | WorkTab::Sessions(_)
                 )
         });
         let shell = cx.entity();
@@ -316,8 +316,8 @@ impl Workbench {
                 "SQL",
             ))
             .child(named(
-                pro::menu_button(shell.clone()).tooltip(pro::tr(cx).tools()),
-                pro::tr(cx).tools_label(),
+                analyze::menu_button(shell.clone()).tooltip(analyze::tr(cx).tools()),
+                analyze::tr(cx).tools_label(),
             ))
             .children(separator())
             .child(mode)

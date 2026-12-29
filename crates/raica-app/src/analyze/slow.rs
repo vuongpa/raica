@@ -3,7 +3,7 @@ use raica_domain::{
     sql::{quote_identifier, text_literal},
 };
 
-use crate::pro::read::{Grid, grid, value};
+use crate::analyze::read::{Grid, grid, value};
 
 pub const SHOWN: usize = 200;
 

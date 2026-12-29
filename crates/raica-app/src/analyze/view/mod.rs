@@ -14,9 +14,8 @@ use raica_ui::{
 };
 
 use crate::{
-    dialogs,
+    analyze::text::tr,
     i18n::{self, tr as app_tr},
-    pro::text::tr,
     services::Services,
     workbench::{Workbench, environment_tone},
 };
@@ -24,28 +23,28 @@ use crate::{
 use self::{data::DataView, schema::SchemaView, slow::SlowView};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProKind {
+pub enum AnalyzeKind {
     Schema,
     Data,
     Slow,
 }
 
-impl ProKind {
-    const ALL: [ProKind; 3] = [ProKind::Schema, ProKind::Data, ProKind::Slow];
+impl AnalyzeKind {
+    const ALL: [AnalyzeKind; 3] = [AnalyzeKind::Schema, AnalyzeKind::Data, AnalyzeKind::Slow];
 
     fn title(self, cx: &App) -> &'static str {
         match self {
-            ProKind::Schema => tr(cx).compare_schemas(),
-            ProKind::Data => tr(cx).compare_data(),
-            ProKind::Slow => tr(cx).slow_queries(),
+            AnalyzeKind::Schema => tr(cx).compare_schemas(),
+            AnalyzeKind::Data => tr(cx).compare_data(),
+            AnalyzeKind::Slow => tr(cx).slow_queries(),
         }
     }
 
     pub fn icon(self) -> IconName {
         match self {
-            ProKind::Schema => IconName::Swap,
-            ProKind::Data => IconName::Table,
-            ProKind::Slow => IconName::History,
+            AnalyzeKind::Schema => IconName::Swap,
+            AnalyzeKind::Data => IconName::Table,
+            AnalyzeKind::Slow => IconName::History,
         }
     }
 }
@@ -61,17 +60,17 @@ enum Page {
     Slow(Entity<SlowView>),
 }
 
-pub struct ProTab {
-    pub kind: ProKind,
+pub struct AnalyzeTab {
+    pub kind: AnalyzeKind,
     page: Page,
     _subscriptions: Vec<Subscription>,
 }
 
-impl EventEmitter<OpenScript> for ProTab {}
+impl EventEmitter<OpenScript> for AnalyzeTab {}
 
 fn forward<T: EventEmitter<OpenScript>>(
     page: &Entity<T>,
-    cx: &mut Context<ProTab>,
+    cx: &mut Context<AnalyzeTab>,
 ) -> Vec<Subscription> {
     vec![
         cx.subscribe(page, |_, _, event: &OpenScript, cx| {
@@ -84,33 +83,33 @@ fn forward<T: EventEmitter<OpenScript>>(
     ]
 }
 
-impl ProTab {
+impl AnalyzeTab {
     pub fn new(
-        kind: ProKind,
+        kind: AnalyzeKind,
         services: Services,
         connection: Option<ConnectionId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let (page, mut subscriptions) = match kind {
-            ProKind::Schema => {
+            AnalyzeKind::Schema => {
                 let view = cx.new(|cx| SchemaView::new(services, connection, window, cx));
                 let subscriptions = forward(&view, cx);
                 (Page::Schema(view), subscriptions)
             }
-            ProKind::Data => {
+            AnalyzeKind::Data => {
                 let view = cx.new(|cx| DataView::new(services, connection, window, cx));
                 let subscriptions = forward(&view, cx);
                 (Page::Data(view), subscriptions)
             }
-            ProKind::Slow => {
+            AnalyzeKind::Slow => {
                 let view = cx.new(|cx| SlowView::new(services, connection, window, cx));
                 let subscriptions = forward(&view, cx);
                 (Page::Slow(view), subscriptions)
             }
         };
         subscriptions.push(i18n::follow(window, cx, |_, _, cx| cx.notify()));
-        ProTab {
+        AnalyzeTab {
             kind,
             page,
             _subscriptions: subscriptions,
@@ -155,10 +154,8 @@ impl ProTab {
     }
 }
 
-impl Render for ProTab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let strings = tr(cx);
-        let theme = Theme::of(cx);
+impl Render for AnalyzeTab {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let page = match &self.page {
             Page::Schema(view) => div().child(view.clone()),
             Page::Data(view) => div().child(view.clone()),
@@ -169,59 +166,27 @@ impl Render for ProTab {
             .flex_col()
             .size_full()
             .min_h_0()
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_x(size::GAP)
-                    .min_h(size::sub_bar(cx))
-                    .px(size::PADDING)
-                    .border_b_1()
-                    .border_color(theme.palette.strong_border)
-                    .child(Badge::new("Pro").tone(Tone::Accent).solid())
-                    .child(div().min_w_0().child(strings.banner()))
-                    .child(
-                        Button::new("pro-about")
-                            .ghost()
-                            .icon(IconName::Info)
-                            .label(strings.free_and_pro())
-                            .on_click(|_, window, cx| about(window, cx)),
-                    ),
-            )
             .child(page.flex_1().min_h_0())
     }
 }
 
-pub fn about(window: &mut Window, cx: &mut App) {
-    let strings = tr(cx);
-    let lines = strings
-        .free_and_pro_lines()
-        .into_iter()
-        .map(SharedString::from)
-        .collect();
-    dialogs::inform(strings.free_and_pro(), lines, window, cx);
-}
-
 pub fn menu_button(workbench: Entity<Workbench>) -> Button {
-    Button::new("pro-menu")
+    Button::new("analyze-menu")
         .surface(Surface::Toolbar)
         .icon(IconName::Swap)
         .caret()
         .menu(move |mut menu, _, cx: &mut App| {
             let strings = tr(cx);
             menu = menu.header(strings.tools());
-            for kind in ProKind::ALL {
+            for kind in AnalyzeKind::ALL {
                 let workbench = workbench.clone();
-                menu = menu.item(
-                    MenuItem::new(strings.menu_item(kind.title(cx)))
-                        .icon(kind.icon())
-                        .on_select(move |window, cx| {
-                            workbench
-                                .update(cx, |workbench, cx| workbench.open_pro(kind, window, cx))
-                        }),
-                );
+                menu = menu.item(MenuItem::new(kind.title(cx)).icon(kind.icon()).on_select(
+                    move |window, cx| {
+                        workbench.update(cx, |workbench, cx| {
+                            workbench.open_analysis(kind, window, cx)
+                        })
+                    },
+                ));
             }
             menu
         })

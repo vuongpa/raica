@@ -19,6 +19,7 @@ use raica_ui::{
 };
 
 use crate::{
+    analyze::{AnalyzeKind, AnalyzeTab, OpenScript},
     connections::{
         ConnectionHub, HubEvent, LinkState, SessionKey, TransactionOp, open_connection_dialog,
         open_import_dialog, open_local_review, open_password_prompt, open_tunnel_failure,
@@ -30,7 +31,6 @@ use crate::{
     i18n::{self, tr},
     keymap,
     navigator::{NavigatorEvent, NavigatorPanel, NodeRef},
-    pro::{OpenScript, ProKind, ProTab},
     services::Services,
     sessions::SessionsTab,
     sql::{Placement, RunScope, SqlTab, SqlTabEvent},
@@ -557,24 +557,29 @@ impl Workbench {
         }
     }
 
-    pub fn open_pro(&mut self, kind: ProKind, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_analysis(
+        &mut self,
+        kind: AnalyzeKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let open = self
             .tabs
             .iter()
-            .position(|tab| matches!(tab, WorkTab::Pro(pro) if pro.read(cx).kind == kind));
+            .position(|tab| matches!(tab, WorkTab::Analyze(tab) if tab.read(cx).kind == kind));
         if let Some(index) = open {
             return self.activate(index, window, cx);
         }
         let services = self.hub.read(cx).services().clone();
         let connection = self.current(cx).map(|(connection, _)| connection);
-        let tab = cx.new(|cx| ProTab::new(kind, services, connection, window, cx));
+        let tab = cx.new(|cx| AnalyzeTab::new(kind, services, connection, window, cx));
         cx.subscribe_in(&tab, window, |shell, _, event: &OpenScript, window, cx| {
             let content = event.content.clone();
             shell.new_script(event.connection, String::new(), content, window, cx)
         })
         .detach();
         cx.observe(&tab, |_, _, cx| cx.notify()).detach();
-        self.tabs.push(WorkTab::Pro(tab));
+        self.tabs.push(WorkTab::Analyze(tab));
         self.activate(self.tabs.len() - 1, window, cx);
     }
 
@@ -1385,7 +1390,7 @@ impl Workbench {
                 self.hub.update(cx, |hub, cx| hub.refresh_catalog(&key, cx));
             }
             Some(WorkTab::Sessions(tab)) => tab.update(cx, |tab, cx| tab.reload(window, cx)),
-            Some(WorkTab::Pro(_)) | None => {}
+            Some(WorkTab::Analyze(_)) | None => {}
         }
     }
 
@@ -1519,7 +1524,7 @@ impl Render for Workbench {
         let body = match self.tabs.get(self.active) {
             Some(WorkTab::Sql(tab)) => tab.clone().into_any_element(),
             Some(WorkTab::Table(tab)) => tab.clone().into_any_element(),
-            Some(WorkTab::Pro(tab)) => tab.clone().into_any_element(),
+            Some(WorkTab::Analyze(tab)) => tab.clone().into_any_element(),
             Some(WorkTab::Sessions(tab)) => tab.clone().into_any_element(),
             None if self.hub.read(cx).profiles().is_empty() => self.first_run(cx),
             None => div().into_any_element(),
@@ -1614,7 +1619,7 @@ impl Render for Workbench {
                 match shell.tabs.get(shell.active) {
                     Some(WorkTab::Table(tab)) => tab.update(cx, |tab, cx| tab.save(window, cx)),
                     Some(WorkTab::Sql(tab)) => tab.update(cx, |tab, cx| tab.save(window, cx)),
-                    Some(WorkTab::Pro(_) | WorkTab::Sessions(_)) | None => {}
+                    Some(WorkTab::Analyze(_) | WorkTab::Sessions(_)) | None => {}
                 }
             }))
             .on_action(

@@ -5,23 +5,17 @@ use gpui::App;
 use raica_domain::{Dialect, Engine, Language};
 
 use crate::{
-    i18n,
-    pro::{
+    analyze::{
         data::{Refused, RowDifference, Skip},
         schema::{Change, Object, Reason},
         slow::Blocked,
     },
+    i18n,
 };
 
-pub trait ProStrings {
-    fn banner(&self) -> &'static str;
-    fn free_and_pro(&self) -> &'static str;
-    fn free_and_pro_lines(&self) -> [&'static str; 4];
+pub trait AnalyzeStrings {
     fn tools(&self) -> &'static str;
     fn tools_label(&self) -> &'static str;
-    fn menu_item(&self, name: &str) -> String {
-        format!("{name} (Pro)")
-    }
     fn compare_schemas(&self) -> &'static str;
     fn compare_data(&self) -> &'static str;
     fn slow_queries(&self) -> &'static str;
@@ -86,14 +80,14 @@ pub trait ProStrings {
     fn copied(&self) -> &'static str;
 }
 
-pub fn strings(language: Language) -> &'static dyn ProStrings {
+pub fn strings(language: Language) -> &'static dyn AnalyzeStrings {
     match language {
         Language::English => &english::English,
         Language::Vietnamese => &vietnamese::Vietnamese,
     }
 }
 
-pub fn tr(cx: &App) -> &'static dyn ProStrings {
+pub fn tr(cx: &App) -> &'static dyn AnalyzeStrings {
     strings(i18n::language(cx))
 }
 

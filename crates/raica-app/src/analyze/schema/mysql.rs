@@ -7,7 +7,7 @@ use super::{
     Altered, Column, OWN, Part, PartKind, Phase, Reason, Schema, Shape as ColumnShape, Step, Table,
     View, mark, mentions,
 };
-use crate::pro::read::{Grid, grid, value};
+use crate::analyze::read::{Grid, grid, value};
 
 pub struct Shape {
     pub type_name: String,

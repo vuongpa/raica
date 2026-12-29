@@ -9,7 +9,7 @@ use super::{
     Altered, Column, OWN, Part, PartKind, Phase, Reason, Schema, Shape as ColumnShape, Step, Table,
     View, mark, mentions, unquote,
 };
-use crate::pro::read::{Grid, grid, value};
+use crate::analyze::read::{Grid, grid, value};
 
 const LIST_SEPARATOR: char = '\u{1f}';
 

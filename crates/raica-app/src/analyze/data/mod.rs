@@ -7,7 +7,7 @@ use raica_domain::{
     sql::{qualified_name, quote_identifier, text_literal},
 };
 
-use crate::pro::{
+use crate::analyze::{
     read::{grid, value},
     schema::mark,
 };

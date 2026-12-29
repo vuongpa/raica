@@ -1,5 +1,5 @@
-use super::ProStrings;
-use crate::pro::{
+use super::AnalyzeStrings;
+use crate::analyze::{
     data::{Refused, RowDifference, Skip},
     schema::{Change, Object, PartKind, Reason},
     slow::Blocked,
@@ -7,27 +7,7 @@ use crate::pro::{
 
 pub struct English;
 
-impl ProStrings for English {
-    fn banner(&self) -> &'static str {
-        "Pro feature. Free during the beta. Later versions will need a paid account."
-    }
-
-    fn free_and_pro(&self) -> &'static str {
-        "Free and Pro"
-    }
-
-    fn free_and_pro_lines(&self) -> [&'static str; 4] {
-        [
-            "Raica is in beta. Everything is free now.",
-            "Three features will need a paid account in later versions: schema compare, \
-             data compare and slow queries from the server.",
-            "Everything else stays free, including Safe run, undo, read-only mode and the \
-             confirmation before destructive statements.",
-            "The price and the date are not decided. They will be written in the release notes \
-             before anything changes.",
-        ]
-    }
-
+impl AnalyzeStrings for English {
     fn tools(&self) -> &'static str {
         "Compare and analyze"
     }

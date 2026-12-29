@@ -14,7 +14,7 @@ use raica_ui::{
 };
 
 use crate::{
-    pro::{
+    analyze::{
         data::{
             Comparison, LIMIT, Plan, Problem, Refused, RowDifference, Run, Skip, Ticks, Values,
             compare, prepare, script,

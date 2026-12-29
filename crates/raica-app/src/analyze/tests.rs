@@ -59,7 +59,7 @@ struct File(PathBuf);
 
 impl File {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!("raica-pro-{}.db", ConnectionId::new().0));
+        let path = std::env::temp_dir().join(format!("raica-analyze-{}.db", ConnectionId::new().0));
         fs::File::create(&path).expect("database file");
         File(path)
     }
@@ -225,7 +225,7 @@ fn postgres_schemas(writer: &Db, source: &str, target: &str, statements: &[Strin
 #[test]
 fn postgres_schema_script_makes_the_target_like_the_source() {
     let writer = postgres();
-    let (s, t) = ("raica_pro_a_src", "raica_pro_a_tgt");
+    let (s, t) = ("raica_analyze_a_src", "raica_analyze_a_tgt");
     let _scratch = postgres_schemas(
         &writer,
         s,
@@ -324,7 +324,7 @@ fn postgres_schema_script_makes_the_target_like_the_source() {
 #[test]
 fn postgres_lists_what_it_cannot_write_with_the_reason() {
     let writer = postgres();
-    let (s, t) = ("raica_pro_b_src", "raica_pro_b_tgt");
+    let (s, t) = ("raica_analyze_b_src", "raica_analyze_b_tgt");
     let _scratch = postgres_schemas(
         &writer,
         s,
@@ -381,7 +381,7 @@ fn mysql_databases(writer: &Db, source: &str, target: &str, statements: &[String
 #[test]
 fn mysql_schema_script_makes_the_target_like_the_source() {
     let writer = mysql();
-    let (s, t) = ("raica_pro_a_src", "raica_pro_a_tgt");
+    let (s, t) = ("raica_analyze_a_src", "raica_analyze_a_tgt");
     let _scratch = mysql_databases(
         &writer,
         s,
@@ -611,7 +611,7 @@ fn same_after_script(
 #[test]
 fn postgres_data_script_makes_the_target_like_the_source() {
     let writer = postgres();
-    let (s, t) = ("raica_pro_c_src", "raica_pro_c_tgt");
+    let (s, t) = ("raica_analyze_c_src", "raica_analyze_c_tgt");
     let columns = "(id int, code text, label text, flag bool, price numeric(10,3), ratio float8, \
                    raw bytea, at timestamptz, doc jsonb, tags text[], cost money, \
                    seq int GENERATED ALWAYS AS IDENTITY, PRIMARY KEY (id, code))";
@@ -670,7 +670,7 @@ fn postgres_data_script_makes_the_target_like_the_source() {
 #[test]
 fn mysql_data_script_makes_the_target_like_the_source() {
     let writer = mysql();
-    let (s, t) = ("raica_pro_c_src", "raica_pro_c_tgt");
+    let (s, t) = ("raica_analyze_c_src", "raica_analyze_c_tgt");
     let columns = "(id bigint, code varchar(20), label text, flag tinyint, price decimal(10,3), \
                    ratio float, wide double, raw blob, bits bit(8), at timestamp(6) NULL, \
                    d datetime, j json, e enum('a','b'), twice bigint AS (id * 2) STORED, \
@@ -826,8 +826,8 @@ fn report(session: &Db) -> Report {
 #[test]
 fn postgres_slow_queries_say_what_is_missing_and_enable_nothing() {
     let writer = postgres();
-    let database = "raica_pro_slow";
-    let role = "raica_pro_viewer";
+    let database = "raica_analyze_slow";
+    let role = "raica_analyze_viewer";
     let _scratch = Scratch::new(
         writer.clone(),
         &[
@@ -870,7 +870,7 @@ fn postgres_slow_queries_say_what_is_missing_and_enable_nothing() {
 #[test]
 fn mysql_slow_queries_list_statements_or_name_the_missing_grant() {
     let writer = mysql();
-    let user = "raica_pro_viewer";
+    let user = "raica_analyze_viewer";
     let _scratch = Scratch::new(
         writer.clone(),
         &[format!("CREATE USER '{user}'@'%' IDENTIFIED BY 'viewer'")],
@@ -905,7 +905,7 @@ fn mysql_slow_queries_list_statements_or_name_the_missing_grant() {
 #[test]
 fn mysql_data_script_changes_the_rows_it_names_whatever_the_session_settings() {
     let writer = mysql();
-    let (s, t) = ("raica_pro_k_src", "raica_pro_k_tgt");
+    let (s, t) = ("raica_analyze_k_src", "raica_analyze_k_tgt");
     let mut statements = vec!["SET time_zone = '+00:00'".to_string()];
     for database in [s, t] {
         statements.push(format!(
@@ -971,7 +971,7 @@ fn mysql_data_script_changes_the_rows_it_names_whatever_the_session_settings() {
 #[test]
 fn postgres_data_script_changes_the_rows_it_names_whatever_the_session_settings() {
     let writer = postgres();
-    let (s, t) = ("raica_pro_k_src", "raica_pro_k_tgt");
+    let (s, t) = ("raica_analyze_k_src", "raica_analyze_k_tgt");
     let columns = "(id text PRIMARY KEY, at timestamptz, span interval, note text)";
     let _scratch = postgres_schemas(
         &writer,
@@ -1125,7 +1125,7 @@ fn fails_and_leaves_the_session_as_it_was(
 #[test]
 fn a_mysql_data_script_that_fails_midway_leaves_the_session_as_it_began() {
     let owner = mysql();
-    let (s, t) = ("raica_pro_w_src", "raica_pro_w_tgt");
+    let (s, t) = ("raica_analyze_w_src", "raica_analyze_w_tgt");
     let mut statements = vec!["SET time_zone = '+00:00'".to_string()];
     for database in [s, t] {
         statements.push(format!(
@@ -1157,7 +1157,7 @@ fn a_mysql_data_script_that_fails_midway_leaves_the_session_as_it_began() {
 #[test]
 fn a_postgres_data_script_that_fails_midway_leaves_the_session_as_it_began() {
     let owner = postgres();
-    let (s, t) = ("raica_pro_w_src", "raica_pro_w_tgt");
+    let (s, t) = ("raica_analyze_w_src", "raica_analyze_w_tgt");
     let columns = "(at timestamptz PRIMARY KEY, note text)";
     let _scratch = postgres_schemas(
         &owner,
