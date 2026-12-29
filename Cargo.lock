@@ -3251,10 +3251,12 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 [[package]]
 name = "kiki-style"
 version = "0.1.0"
+source = "git+https://github.com/vuongpa/kiki-style#329df61191390197dd6e99eb9d3ce9ba58a391a7"
 
 [[package]]
 name = "kiki-ui"
 version = "0.1.0"
+source = "git+https://github.com/vuongpa/kiki-style#329df61191390197dd6e99eb9d3ce9ba58a391a7"
 dependencies = [
  "gpui",
  "kiki-style",

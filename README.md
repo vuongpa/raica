@@ -89,8 +89,6 @@ The main test suite uses PostgreSQL 17, MySQL 8.4, and SQLite. The tests for Mar
 
 [Build and develop Raica](docs/develop.md) covers the build, the tests, and the measured startup time and memory use.
 
-`main` does not build from a fresh clone: it depends on a style package that is not published yet. To build from source, check out the latest release, `git checkout v0.5.0`.
-
 ## License
 
 Raica is free. All of its code is open source under [Apache 2.0](LICENSE).

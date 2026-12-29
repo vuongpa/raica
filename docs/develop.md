@@ -4,17 +4,26 @@
 
 You need Rust stable 1.100 or newer.
 
-`main` also needs the `kiki-style` package checked out next to the `raica` folder. It is not published yet, so a fresh clone of `main` does not build, and the CI of `main` fails for the same reason. The steps below build the latest release.
-
 ```bash
 git clone https://github.com/vuongpa/raica.git
 cd raica
-git checkout v0.5.0
 ./scripts/linux-deps.sh
 ./scripts/install.sh
 ```
 
 `linux-deps.sh` installs the development packages with `apt`. On macOS, skip it and install the Command Line Tools with `xcode-select --install`. Without root on Linux, `scripts/env.sh` uses headers unpacked under `~/.local/sysroot-gpui` and `zig` as the C compiler.
+
+### Change the style package
+
+The colors and widgets come from [kiki-style](https://github.com/vuongpa/kiki-style), and `Cargo.lock` pins the commit. To build against a local clone next to the `raica` folder, add these options to a `cargo` command:
+
+```bash
+cargo run -p raica-app \
+  --config 'patch."https://github.com/vuongpa/kiki-style".kiki-style.path="../kiki-style"' \
+  --config 'patch."https://github.com/vuongpa/kiki-style".kiki-ui.path="../kiki-style/ui"'
+```
+
+After you push a change to `kiki-style`, run `cargo update -p kiki-style -p kiki-ui` here and commit `Cargo.lock`.
 
 ## Run the tests
 
