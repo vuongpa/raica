@@ -32,7 +32,7 @@ use crate::{runtime::on_runtime, tunnel::Forward};
 
 const SCAN_MAX_KEYS: usize = 10_000;
 const SCAN_MAX_ROUNDS: usize = 100;
-const SSCAN_PAGE: usize = 1000;
+const SCAN_PAGE: usize = 1000;
 
 struct Conn {
     conn: MultiplexedConnection,
@@ -305,7 +305,15 @@ impl Inner {
         let mut rounds = 0;
         loop {
             let reply = self
-                .run_args(db, vec!["SCAN".into(), cursor.clone()])
+                .run_args(
+                    db,
+                    vec![
+                        "SCAN".into(),
+                        cursor.clone(),
+                        "COUNT".into(),
+                        SCAN_PAGE.to_string(),
+                    ],
+                )
                 .await?;
             let Some((next, items)) = scan_next(&reply) else {
                 break;
@@ -341,7 +349,7 @@ impl Inner {
                         key.to_string(),
                         cursor.clone(),
                         "COUNT".into(),
-                        SSCAN_PAGE.to_string(),
+                        SCAN_PAGE.to_string(),
                     ],
                 )
                 .await?;

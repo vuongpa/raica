@@ -176,6 +176,30 @@ fn seed(conn: &mut redis::Connection, args: &[&str]) {
 
 #[test]
 #[ignore = "needs Redis on 127.0.0.1:6379, see docs/develop.md"]
+fn redis_lists_every_key_of_a_database_with_a_few_thousand() {
+    let client = redis::Client::open("redis://127.0.0.1:6379/2").unwrap();
+    let mut conn = client.get_connection().unwrap();
+    let prefix = format!("raica:scan:{}", std::process::id());
+    let keys: Vec<String> = (0..3000).map(|index| format!("{prefix}:{index}")).collect();
+    let _cleanup = Cleanup {
+        client: Some(client),
+        keys: keys.clone(),
+    };
+    for key in &keys {
+        seed(&mut conn, &["SET", key, "1"]);
+    }
+
+    let session = connect(&local(SslMode::Disable, "2"), None).unwrap();
+    let listed = block_on(session.tables("db2"))
+        .unwrap()
+        .into_iter()
+        .filter(|table| table.table.name.starts_with(&prefix))
+        .count();
+    assert_eq!(listed, keys.len());
+}
+
+#[test]
+#[ignore = "needs Redis on 127.0.0.1:6379, see docs/develop.md"]
 fn redis_reads_and_refuses_writes() {
     let client = redis::Client::open("redis://127.0.0.1:6379/0").unwrap();
     let mut conn = client.get_connection().unwrap();
