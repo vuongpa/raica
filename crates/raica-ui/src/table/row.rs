@@ -65,6 +65,7 @@ impl<S: TableSource> DataTable<S> {
                     .h_full()
                     .px(size::CELL_PADDING)
                     .bg(header.background)
+                    .border_l_1()
                     .border_r_1()
                     .when(theme.settings.grid.lines != GridLines::None, |this| {
                         this.border_b_1()

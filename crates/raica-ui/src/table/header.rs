@@ -130,6 +130,7 @@ impl<S: TableSource> DataTable<S> {
                     .flex_none()
                     .w(self.row_number_width)
                     .h_full()
+                    .border_l_1()
                     .border_r_1()
                     .border_b_1()
                     .border_color(style.border),
