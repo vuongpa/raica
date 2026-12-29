@@ -4958,7 +4958,7 @@ checksum = "dc33ff2d4973d518d823d61aa239014831e521c75da58e3df4840d3f47749d09"
 
 [[package]]
 name = "raica-app"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "futures",
@@ -4976,7 +4976,7 @@ dependencies = [
 
 [[package]]
 name = "raica-domain"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4991,7 +4991,7 @@ dependencies = [
 
 [[package]]
 name = "raica-drivers"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "futures-executor",
@@ -5012,7 +5012,7 @@ dependencies = [
 
 [[package]]
 name = "raica-store"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "raica-domain",
@@ -5024,7 +5024,7 @@ dependencies = [
 
 [[package]]
 name = "raica-ui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "gpui",
  "gpui-base",

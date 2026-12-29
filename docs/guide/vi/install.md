@@ -15,7 +15,7 @@ Script tải bản phát hành mới nhất, kiểm mã SHA-256 rồi cài vào 
 Muốn cài một phiên bản cụ thể thì đặt `RAICA_VERSION`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vuongpa/raica/main/scripts/get.sh | RAICA_VERSION=0.5.0 sh
+curl -fsSL https://raw.githubusercontent.com/vuongpa/raica/main/scripts/get.sh | RAICA_VERSION=0.6.0 sh
 ```
 
 ### Gói cho Debian và Ubuntu
@@ -77,7 +77,7 @@ Raica không tự cập nhật và không tự kiểm tra bản mới. Mục **X
 
 Nếu bạn đang dùng 0.2, lần mở đầu tiên mật khẩu được chuyển từ `secrets.json` sang keyring của hệ điều hành. Muốn quay về 0.2 thì phải gõ lại mật khẩu.
 
-Khi lên từ 0.5.0 sang bản kế tiếp, lưu ý: bản 0.5.0 không mở được file kết nối do bản mới lưu. Bản cũ của file được giữ lại là `connections.json.v6.bak`, xem [lịch sử thay đổi](../../../CHANGELOG.md#unreleased) (tiếng Anh).
+Khi lên từ 0.5.0 sang 0.6.0, lưu ý: bản 0.5.0 không mở được file kết nối do bản 0.6.0 lưu. Bản cũ của file được giữ lại là `connections.json.v6.bak`, xem [lịch sử thay đổi](../../../CHANGELOG.md#060) (tiếng Anh).
 
 ## Gỡ cài đặt
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 Raica is free:
 
@@ -21,6 +21,10 @@ New:
 - **Redis:** read-only support: browse servers, databases, keys and values.
 - **Oracle:** read-only support: browse schemas and tables and run queries.
 - **MariaDB:** explain plans and slow-query digests. Raica never proposes `EXPLAIN ANALYZE`, which would execute the statement.
+
+Also fixed:
+
+- A new connection to another machine for MongoDB, Redis, or Oracle no longer starts with TLS required, which those three refuse. They start unencrypted until TLS is supported for them.
 
 ## 0.5.0
 

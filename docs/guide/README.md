@@ -1,6 +1,6 @@
 # Raica documentation
 
-Raica is a free, open source database client for PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, and SQLite on Linux and macOS. The next release adds [read-only MongoDB, Redis, and Oracle](connect.md#mongodb-redis-and-oracle). On a connection you mark as production, a write runs in a transaction first and waits for your decision.
+Raica is a free, open source database client for PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, SQLite, and [read-only MongoDB, Redis, and Oracle](connect.md#mongodb-redis-and-oracle) on Linux and macOS. On a connection you mark as production, a write runs in a transaction first and waits for your decision.
 
 - [Install](install.md). Packages for Linux and macOS, checksums, uninstall.
 - [Connect to a database](connect.md). Paste a URL, import, SSH tunnel, TLS, passwords.

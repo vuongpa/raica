@@ -127,7 +127,7 @@ PostgreSQL notices and warnings, and MySQL warnings, appear under the result of 
 
 Each run shows its rows under the editor. Pin a result tab with `Ctrl+Shift+P` to keep it. You can filter and sort query results too.
 
-Choose **Export** under the results to write CSV or JSON. The next release adds Markdown. If only part of the rows are loaded, you can export **All rows**. Raica then runs the query again, and on Production it asks first. MongoDB and Redis query results export only the loaded rows.
+Choose **Export** under the results to write CSV, JSON, or Markdown. If only part of the rows are loaded, you can export **All rows**. Raica then runs the query again, and on Production it asks first. MongoDB and Redis query results export only the loaded rows.
 
 ## History
 

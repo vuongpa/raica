@@ -14,9 +14,9 @@ Choose **Paste URL** and paste the URL. Raica fills in the form. You can also pa
 | `cockroachdb://`, `cockroach://` | CockroachDB |
 | `tidb://` | TiDB |
 | `sqlite:` followed by a file path | SQLite |
-| `mongodb://` | MongoDB, next release |
-| `redis://`, `valkey://` | Redis, next release |
-| `oracle://` | Oracle, next release |
+| `mongodb://` | MongoDB |
+| `redis://`, `valkey://` | Redis |
+| `oracle://` | Oracle |
 
 Raica reads the user, password, host, port, database, and the parameters `sslmode`, `ssl`, `sslrootcert`, and `ssl-ca`. It names the parameters it did not apply. It never lowers the TLS level a URL asks for, and it refuses a value it cannot honour, such as `sslmode=allow`.
 
@@ -24,7 +24,7 @@ If the password contains `#`, `?`, or `/`, write it percent-encoded, for example
 
 ## Fill in the form
 
-1. Choose the **Database type**: PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, or SQLite. The next release adds MongoDB, Redis, and Oracle.
+1. Choose the **Database type**: PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, SQLite, MongoDB, Redis, or Oracle.
 2. For a server, enter **Host**, **Port**, **Database**, **Username**, and **Password**. An empty host means `localhost`, and an empty port means the default port. For SQLite, choose the database file.
 3. Enter a **Connection name**, or leave it empty to use the host and database.
 4. Choose the **Connection type**. You cannot save a connection without it.
@@ -32,7 +32,7 @@ If the password contains `#`, `?`, or `/`, write it percent-encoded, for example
 
 ## What MariaDB does differently
 
-Choose **MariaDB** to browse, run, use Safe run and undo, edit rows, import CSV, watch sessions, compare schemas and data, and open the connection to AI tools. Explain plans and slow queries come with the next release.
+Choose **MariaDB** to browse, run, use Safe run and undo, edit rows, import CSV, watch sessions, compare schemas and data, and open the connection to AI tools. MariaDB also has explain plans and slow queries.
 
 A connection saved as **MySQL** that reaches a MariaDB server keeps working, and the status bar says MariaDB.
 
@@ -72,13 +72,13 @@ A connection saved as **MySQL** or **MariaDB** that reaches TiDB is now refused.
 
 ## MongoDB, Redis, and Oracle
 
-These three are new in the next release. Version 0.5.0 does not have them.
+These three are new in 0.6.0.
 
 All three are read-only: you can browse, run reading queries, and export. There is no editing, import, Safe run, undo, session list, explain plan, compare, slow queries, or AI tools.
 
 Raica cannot make these servers refuse a write, so it checks each query as text before it sends it. Use an account that cannot write.
 
-TLS is not supported for them yet, and the connection is not encrypted. A new connection to another machine starts at `require`, which they refuse. On **Driver properties**, set the SSL mode to `prefer` or `disable`. On a network you do not trust, use an SSH tunnel.
+TLS is not supported for them yet, and the connection is not encrypted. A new connection starts with SSL mode `disable`. On a network you do not trust, use an SSH tunnel.
 
 ### MongoDB
 

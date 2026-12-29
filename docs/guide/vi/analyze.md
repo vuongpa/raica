@@ -1,8 +1,8 @@
 # So sánh và phân tích
 
-Có ba công cụ: so sánh schema, so sánh dữ liệu và thống kê query chậm từ server. So sánh dùng được với PostgreSQL, MySQL, MariaDB và SQLite. Query chậm dùng được với PostgreSQL, MySQL và, từ bản kế tiếp, MariaDB.
+Có ba công cụ: so sánh schema, so sánh dữ liệu và thống kê query chậm từ server. So sánh dùng được với PostgreSQL, MySQL, MariaDB và SQLite. Query chậm dùng được với PostgreSQL, MySQL và MariaDB.
 
-Bản 0.5.0 còn hiện nhãn **Pro** ở các công cụ này. Chúng miễn phí, và bản kế tiếp bỏ nhãn đó.
+Cả ba đều miễn phí, và từ 0.6.0 không còn nhãn **Pro**.
 
 Mở chúng từ nút **Phân tích** trên thanh công cụ. Mỗi tính năng mở ở một tab riêng, dùng kết nối chỉ đọc riêng, nên kết nối không lưu mật khẩu sẽ hỏi lại. Các tab này không được mở lại sau khi khởi động lại.
 

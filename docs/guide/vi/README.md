@@ -1,6 +1,6 @@
 # Tài liệu Raica
 
-Raica là chương trình miễn phí, mã nguồn mở để làm việc với database PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB và SQLite trên Linux và macOS. Bản phát hành kế tiếp thêm [MongoDB, Redis và Oracle ở chế độ chỉ đọc](connect.md#mongodb-redis-và-oracle). Với kết nối bạn đánh dấu là production, câu lệnh ghi chạy trong một transaction trước rồi chờ bạn quyết.
+Raica là chương trình miễn phí, mã nguồn mở để làm việc với database PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, SQLite và [MongoDB, Redis, Oracle ở chế độ chỉ đọc](connect.md#mongodb-redis-và-oracle) trên Linux và macOS. Với kết nối bạn đánh dấu là production, câu lệnh ghi chạy trong một transaction trước rồi chờ bạn quyết.
 
 - [Cài đặt](install.md). Gói cho Linux và macOS, kiểm checksum, gỡ cài đặt.
 - [Kết nối database](connect.md). Dán URL, nhập kết nối, SSH tunnel, TLS, mật khẩu.

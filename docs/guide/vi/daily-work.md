@@ -127,7 +127,7 @@ Notice và warning của PostgreSQL, warning của MySQL hiện bên dưới k�
 
 Mỗi lần chạy, kết quả hiện bên dưới khung SQL. Bấm `Ctrl+Shift+P` để ghim tab kết quả. Kết quả truy vấn cũng lọc và sắp xếp được.
 
-Chọn **Xuất** dưới bảng kết quả để ghi ra CSV hoặc JSON. Bản kế tiếp thêm Markdown. Nếu mới nạp một phần, bạn có thể chọn **Tất cả dòng**. Khi đó Raica chạy lại truy vấn, trên Production thì hỏi trước. Kết quả truy vấn MongoDB và Redis chỉ xuất được các dòng đã nạp.
+Chọn **Xuất** dưới bảng kết quả để ghi ra CSV, JSON hoặc Markdown. Nếu mới nạp một phần, bạn có thể chọn **Tất cả dòng**. Khi đó Raica chạy lại truy vấn, trên Production thì hỏi trước. Kết quả truy vấn MongoDB và Redis chỉ xuất được các dòng đã nạp.
 
 ## Lịch sử
 

@@ -4,7 +4,7 @@
 
 A native database client for Linux and macOS that makes it hard to wreck production.
 
-Raica connects to PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, and SQLite. The next release adds [read-only MongoDB, Redis, and Oracle](docs/guide/connect.md#mongodb-redis-and-oracle). Raica is written in Rust. It is free and [open source](#license), with no paid tier, no account, and no telemetry.
+Raica connects to PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, SQLite, and [read-only MongoDB, Redis, and Oracle](docs/guide/connect.md#mongodb-redis-and-oracle). Raica is written in Rust. It is free and [open source](#license), with no paid tier, no account, and no telemetry.
 
 [Website](https://vuongpa.github.io/raica/) · [Download](#download) · [Documentation](docs/guide/README.md) · [Tài liệu tiếng Việt](docs/guide/vi/README.md)
 
@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/vuongpa/raica/main/scripts/get.sh |
 
 Linux needs glibc 2.35 or newer, which means Ubuntu 22.04 or later. The macOS build is not signed or notarized, so macOS blocks the first launch. [Install](docs/guide/install.md) has the steps. There is no Windows package, and Raica has not been tested on Windows.
 
-The latest release is 0.5.0. Some of what this page describes is only on `main` and comes with the next release. The [changelog](CHANGELOG.md#unreleased) lists it.
+The latest release is 0.6.0. The [changelog](CHANGELOG.md) lists what changed.
 
 ## What is different
 
@@ -93,7 +93,7 @@ The main test suite uses PostgreSQL 17, MySQL 8.4, and SQLite. The tests for Mar
 
 Raica is free. All of its code is open source under [Apache 2.0](LICENSE).
 
-Releases up to 0.5.0 label schema compare, data compare, and slow queries as Pro and ship them under Elastic License 2.0. Those features are free, and from the next release they are Apache 2.0 like the rest.
+Releases up to 0.5.0 label schema compare, data compare, and slow queries as Pro and ship them under Elastic License 2.0. From 0.6.0 those features are free, and they are Apache 2.0 like the rest.
 
 Bundled assets keep their own licenses:
 

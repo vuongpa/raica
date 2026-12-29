@@ -15,7 +15,7 @@ The script downloads the latest release, checks its SHA-256 sum, and installs in
 To install a particular version, set `RAICA_VERSION`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vuongpa/raica/main/scripts/get.sh | RAICA_VERSION=0.5.0 sh
+curl -fsSL https://raw.githubusercontent.com/vuongpa/raica/main/scripts/get.sh | RAICA_VERSION=0.6.0 sh
 ```
 
 ### Debian and Ubuntu package
@@ -77,7 +77,7 @@ Raica does not update itself and does not check for updates in the background. *
 
 If you come from 0.2, your passwords move from `secrets.json` into the system keyring on the first launch. Going back to 0.2 means typing them again.
 
-If you go from 0.5.0 to the next release, read **Before you update** in the [changelog](../../CHANGELOG.md#unreleased): 0.5.0 cannot open the connection file that the next release saves.
+If you go from 0.5.0 to 0.6.0, read **Before you update** in the [changelog](../../CHANGELOG.md#060): 0.5.0 cannot open the connection file that 0.6.0 saves.
 
 ## Uninstall
 

@@ -14,9 +14,9 @@ Chọn **Dán URL** rồi dán vào, Raica tự điền biểu mẫu. Bạn cũn
 | `cockroachdb://`, `cockroach://` | CockroachDB |
 | `tidb://` | TiDB |
 | `sqlite:` kèm đường dẫn file | SQLite |
-| `mongodb://` | MongoDB, từ bản kế tiếp |
-| `redis://`, `valkey://` | Redis, từ bản kế tiếp |
-| `oracle://` | Oracle, từ bản kế tiếp |
+| `mongodb://` | MongoDB |
+| `redis://`, `valkey://` | Redis |
+| `oracle://` | Oracle |
 
 Raica đọc user, mật khẩu, host, port, database và các tham số `sslmode`, `ssl`, `sslrootcert`, `ssl-ca`. Tham số nào không dùng tới thì nó liệt kê ra. Raica không bao giờ hạ mức TLS mà URL yêu cầu, và từ chối giá trị nó không đáp ứng được, ví dụ `sslmode=allow`.
 
@@ -24,7 +24,7 @@ Mật khẩu có ký tự `#`, `?` hoặc `/` thì phải mã hoá kiểu percen
 
 ## Điền biểu mẫu
 
-1. Chọn **Loại database**: PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB hoặc SQLite. Bản kế tiếp thêm MongoDB, Redis và Oracle.
+1. Chọn **Loại database**: PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, SQLite, MongoDB, Redis hoặc Oracle.
 2. Với database chạy trên server, điền **Host**, **Port**, **Database**, **Username** và mật khẩu. Để trống host nghĩa là `localhost`, để trống port nghĩa là port mặc định. Với SQLite, chọn **File database**.
 3. Điền **Tên kết nối**, hoặc để trống để lấy host và tên database.
 4. Chọn **Loại kết nối**. Chưa chọn thì không lưu được.
@@ -32,7 +32,7 @@ Mật khẩu có ký tự `#`, `?` hoặc `/` thì phải mã hoá kiểu percen
 
 ## MariaDB khác gì
 
-Chọn **MariaDB** thì xem cây, chạy câu lệnh, Safe run và hoàn tác, sửa dòng, nhập CSV, xem phiên, so sánh cấu trúc và dữ liệu, mở cho công cụ AI. Kế hoạch thực thi (explain) và query chậm có từ bản kế tiếp.
+Chọn **MariaDB** thì xem cây, chạy câu lệnh, Safe run và hoàn tác, sửa dòng, nhập CSV, xem phiên, so sánh cấu trúc và dữ liệu, mở cho công cụ AI. MariaDB cũng có kế hoạch thực thi (explain) và query chậm.
 
 Kết nối đã lưu là **MySQL** mà trỏ vào server MariaDB vẫn chạy bình thường, thanh trạng thái ghi MariaDB.
 
@@ -72,13 +72,13 @@ Kết nối đã lưu là **MySQL** hoặc **MariaDB** mà trỏ vào TiDB nay b
 
 ## MongoDB, Redis và Oracle
 
-Ba loại này mới có từ bản kế tiếp. Bản 0.5.0 chưa có.
+Ba loại này mới có từ 0.6.0.
 
 Cả ba chỉ đọc: xem, chạy câu đọc và xuất file. Không sửa dữ liệu, không nhập file, không Safe run, không hoàn tác, không xem phiên, không explain, không so sánh, không query chậm và không có công cụ AI.
 
 Raica không bắt được các server này từ chối lệnh ghi, nên nó kiểm từng câu dưới dạng chữ trước khi gửi. Hãy dùng tài khoản không có quyền ghi.
 
-Ba loại này chưa hỗ trợ TLS, đường truyền không được mã hoá. Kết nối mới tới máy khác mặc định là `require`, mà chúng từ chối mức này. Ở trang **Thuộc tính driver**, đặt chế độ SSL thành `prefer` hoặc `disable`. Đi qua mạng không tin cậy thì dùng SSH tunnel.
+Ba loại này chưa hỗ trợ TLS, đường truyền không được mã hoá. Kết nối mới mặc định ở chế độ SSL `disable`. Đi qua mạng không tin cậy thì dùng SSH tunnel.
 
 ### MongoDB
 

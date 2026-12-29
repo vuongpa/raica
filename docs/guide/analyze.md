@@ -1,8 +1,8 @@
 # Compare and analyze
 
-Three tools: schema compare, data compare, and slow queries from the server. Compare works with PostgreSQL, MySQL, MariaDB, and SQLite. Slow queries work with PostgreSQL, MySQL, and, from the next release, MariaDB.
+Three tools: schema compare, data compare, and slow queries from the server. Compare works with PostgreSQL, MySQL, MariaDB, and SQLite. Slow queries work with PostgreSQL, MySQL, and MariaDB.
 
-Version 0.5.0 still shows a **Pro** label on these tools. They are free, and the next release drops the label.
+All three are free, and since 0.6.0 they carry no **Pro** label.
 
 Open them from **Analyze** in the toolbar. Each one opens in its own tab, on its own read-only connections, so a connection without a saved password asks for it again. These tabs do not come back after a restart.
 
