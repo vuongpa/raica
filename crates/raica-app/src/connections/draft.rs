@@ -115,7 +115,7 @@ impl ProfileDraft {
         self.port = url.port.map(|port| port.to_string()).unwrap_or_default();
         self.user = url.user.clone();
         self.database = url.database.clone();
-        let default = SslMode::default_for(&url.host);
+        let default = SslMode::default_for_engine(url.engine, &url.host);
         self.ssl = url.ssl.or(self.ssl.filter(|mode| *mode >= default));
         if url.ssl.is_some() {
             self.ssl_root_cert = url.ssl_root_cert.clone();
@@ -146,7 +146,9 @@ impl ProfileDraft {
             "" => database.rsplit('/').next().unwrap_or(database).to_string(),
             name => name.to_string(),
         };
-        let ssl = self.ssl.unwrap_or_else(|| SslMode::default_for(host));
+        let ssl = self
+            .ssl
+            .unwrap_or_else(|| SslMode::default_for_engine(self.engine, host));
         let ssl_root_cert = self.ssl_root_cert.trim();
         if networked && ssl == SslMode::VerifyCa && ssl_root_cert.is_empty() {
             return Err(DraftError::MissingRootCertificate);
@@ -238,6 +240,17 @@ mod tests {
             ..networked("db.internal")
         };
         assert_eq!(chosen.build().unwrap().ssl, SslMode::Disable);
+    }
+
+    #[test]
+    fn engines_without_tls_start_unencrypted_on_another_machine() {
+        for engine in [Engine::Mongo, Engine::Redis, Engine::Oracle] {
+            let draft = ProfileDraft {
+                engine,
+                ..networked("db.internal")
+            };
+            assert_eq!(draft.build().unwrap().ssl, SslMode::Disable, "{engine:?}");
+        }
     }
 
     #[test]

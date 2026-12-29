@@ -282,7 +282,7 @@ fn dbeaver_connection(root: &Value, source: &Value) -> Result<ImportCandidate, S
                 profile.ssl_root_cert = certificate;
             }
         }
-        profile.ssl = asked.unwrap_or_else(|| SslMode::default_for(&profile.host));
+        profile.ssl = asked.unwrap_or_else(|| SslMode::default_for_engine(engine, &profile.host));
         if !profile.ssl.verifies() {
             profile.ssl_root_cert.clear();
         }

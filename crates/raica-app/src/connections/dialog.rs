@@ -745,7 +745,7 @@ impl Render for ConnectionForm {
         let ssl_mode = self
             .draft
             .ssl
-            .unwrap_or_else(|| SslMode::default_for(&host));
+            .unwrap_or_else(|| SslMode::default_for_engine(engine, &host));
         let ssl_index = SslMode::ALL
             .iter()
             .position(|s| *s == ssl_mode)

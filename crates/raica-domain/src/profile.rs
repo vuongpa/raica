@@ -313,6 +313,13 @@ impl Capabilities {
         }
     }
 
+    pub fn supports_tls(&self) -> bool {
+        !matches!(
+            self.dialect,
+            Dialect::Oracle | Dialect::Mongo | Dialect::Redis
+        )
+    }
+
     pub fn passes_text_check(&self, statement: &str) -> bool {
         match self.read_only {
             ReadOnly::ByServer { .. } => true,
@@ -457,6 +464,14 @@ impl SslMode {
             SslMode::Prefer
         } else {
             SslMode::Require
+        }
+    }
+
+    pub fn default_for_engine(engine: Engine, host: &str) -> SslMode {
+        if engine.capabilities().supports_tls() {
+            Self::default_for(host)
+        } else {
+            SslMode::Disable
         }
     }
 }
@@ -806,6 +821,38 @@ mod tests {
             assert!(!is_local_host(host), "{host}");
             assert_eq!(SslMode::default_for(host), SslMode::Require, "{host}");
         }
+    }
+
+    #[test]
+    fn engines_without_tls_start_unencrypted() {
+        for engine in [Engine::Oracle, Engine::Mongo, Engine::Redis] {
+            assert!(!engine.capabilities().supports_tls(), "{engine:?}");
+            for host in ["localhost", "db.internal"] {
+                assert_eq!(
+                    SslMode::default_for_engine(engine, host),
+                    SslMode::Disable,
+                    "{engine:?} {host}"
+                );
+            }
+        }
+        for engine in [
+            Engine::Postgres,
+            Engine::Cockroach,
+            Engine::Mysql,
+            Engine::Mariadb,
+            Engine::Tidb,
+            Engine::Sqlite,
+        ] {
+            assert!(engine.capabilities().supports_tls(), "{engine:?}");
+        }
+        assert_eq!(
+            SslMode::default_for_engine(Engine::Postgres, "db.internal"),
+            SslMode::Require
+        );
+        assert_eq!(
+            SslMode::default_for_engine(Engine::Mysql, "localhost"),
+            SslMode::Prefer
+        );
     }
 
     #[test]
