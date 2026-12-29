@@ -114,9 +114,7 @@ impl RenderOnce for Split {
                     .absolute()
                     .bg(fill)
                     .map(|this| match axis {
-                        Axis::Horizontal => {
-                            this.top_0().bottom_0().w(size::SPLIT).ml(offset)
-                        }
+                        Axis::Horizontal => this.top_0().bottom_0().w(size::SPLIT).ml(offset),
                         Axis::Vertical => this.left_0().right_0().h(size::SPLIT).mt(offset),
                     })
                     .into_any_element(),

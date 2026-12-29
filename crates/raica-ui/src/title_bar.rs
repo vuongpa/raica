@@ -108,7 +108,9 @@ impl RenderOnce for TitleBar {
         let background = self.tone.map_or(bar.background, |tone| {
             solid_background(theme.tone(tone).tint)
         });
-        let border = self.tone.map_or(bar.field_border, |tone| theme.tone(tone).solid);
+        let border = self
+            .tone
+            .map_or(bar.field_border, |tone| theme.tone(tone).solid);
         let mac = cfg!(target_os = "macos");
         let client = matches!(window.window_decorations(), Decorations::Client { .. });
         let controls = !mac && (self.always_controls || client);

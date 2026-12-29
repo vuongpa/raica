@@ -166,7 +166,6 @@ pub fn tab_bar(cx: &App) -> Pixels {
     tall(cx, 26.)
 }
 
-
 pub fn tab_active(cx: &App) -> Pixels {
     tall(cx, 25.)
 }

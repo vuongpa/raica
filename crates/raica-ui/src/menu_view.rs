@@ -285,7 +285,11 @@ impl MenuView {
             content.selected_text
         };
         let marks = level.menu.has_marks();
-        let secondary = if highlighted { marked } else { content.secondary };
+        let secondary = if highlighted {
+            marked
+        } else {
+            content.secondary
+        };
         let rows = level.rows.clone();
         let row = div()
             .id(("menu-entry", depth * 1000 + index))

@@ -149,7 +149,11 @@ impl RenderOnce for TextField {
         let (font, text, leading) = if self.grid {
             (theme.grid_font(), size::grid_font(cx), size::grid_line(cx))
         } else if self.code {
-            (theme.code_font.clone(), size::code_font(cx), size::code_line(cx))
+            (
+                theme.code_font.clone(),
+                size::code_font(cx),
+                size::code_line(cx),
+            )
         } else {
             (theme.font.clone(), size::font(cx), size::line(cx))
         };

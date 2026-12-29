@@ -20,8 +20,12 @@ impl Surface {
     pub fn is_chrome(self) -> bool {
         matches!(
             self,
-            Surface::Toolbar | Surface::SubBar | Surface::Footer | Surface::StatusBar
-                | Surface::Header | Surface::TabBar
+            Surface::Toolbar
+                | Surface::SubBar
+                | Surface::Footer
+                | Surface::StatusBar
+                | Surface::Header
+                | Surface::TabBar
         )
     }
 }
