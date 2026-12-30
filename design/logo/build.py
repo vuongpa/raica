@@ -3,6 +3,8 @@ from base64 import b64encode
 from pathlib import Path
 
 FOLDER = Path(__file__).parent
+CANVAS = 1024
+ARTWORK = 824
 CLOUDS = (
     '<g fill="#fff" opacity=".45">'
     '<ellipse cx="206" cy="46" rx="34" ry="14"/><ellipse cx="176" cy="54" rx="22" ry="10"/>'
@@ -34,7 +36,12 @@ def build():
     body = CLOUDS + picture("kiki-cat.svg", "image/svg+xml", 4, 2, 232) + DATABASE
     svg = FOLDER / "raica.svg"
     svg.write_text(square("sky", "#a9dcff", "#3d7fd0", body) + "\n", encoding="utf-8")
-    subprocess.run(["google-chrome", "--headless=new", "--disable-gpu", "--default-background-color=00000000", "--window-size=1024,1024", f"--screenshot={FOLDER / 'raica.png'}", svg.as_uri()], check=True, capture_output=True)
+    span = 256 * CANVAS / ARTWORK
+    margin = (span - 256) / 2
+    icon = FOLDER / "raica-icon.svg"
+    icon.write_text(svg.read_text(encoding="utf-8").replace('viewBox="0 0 256 256"', f'viewBox="{-margin} {-margin} {span} {span}"', 1), encoding="utf-8")
+    subprocess.run(["google-chrome", "--headless=new", "--disable-gpu", "--default-background-color=00000000", f"--window-size={CANVAS},{CANVAS}", f"--screenshot={FOLDER / 'raica.png'}", icon.resolve().as_uri()], check=True, capture_output=True)
+    icon.unlink()
 
 
 if __name__ == "__main__":

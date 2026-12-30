@@ -11,6 +11,7 @@ Also fixed:
 
 - Dialog and history panel headers and footers no longer show square corners outside the rounded frame.
 - The statement history filter no longer touches the edges of its panel.
+- The app icon is now the same size as other icons in the Dock and the app menu.
 
 ## 0.6.0
 
