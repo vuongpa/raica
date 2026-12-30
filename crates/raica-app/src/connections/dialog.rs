@@ -1,6 +1,7 @@
 use gpui::{
-    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, PathPromptOptions,
-    Render, Styled as _, Task, Window, div, prelude::FluentBuilder as _,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, PathPromptOptions, Render, StatefulInteractiveElement as _, Styled as _,
+    Task, Window, div, prelude::FluentBuilder as _,
 };
 use raica_domain::{
     Address, ConnectionProfile, ConnectionUrl, Dialect, Engine, Environment, Error, Feature,
@@ -1110,26 +1111,40 @@ impl Render for ConnectionForm {
                 run_once_command(error),
             )),
         };
-        div().flex().flex_col().child(tabs).child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(size::GAP)
-                .p(size::PANEL_PADDING)
-                .child(page)
-                .child(div().min_h(size::line(cx)).children(status.map(
-                    |(tone, message, command)| {
+        div()
+            .flex()
+            .flex_col()
+            .h(size::dialog_rows(cx, 17.))
+            .child(tabs)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .gap(size::GAP)
+                    .p(size::PANEL_PADDING)
+                    .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .gap(size::BAR_GAP)
-                            .child(div().text_color(palette.ink(tone)).child(message))
-                            .children(command.map(|command| {
-                                div().flex().child(copy_command_button(command, cx))
-                            }))
-                    },
-                ))),
-        )
+                            .id(("connection-page", tab))
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .child(page),
+                    )
+                    .child(div().min_h(size::line(cx)).children(status.map(
+                        |(tone, message, command)| {
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(size::BAR_GAP)
+                                .child(div().text_color(palette.ink(tone)).child(message))
+                                .children(command.map(|command| {
+                                    div().flex().child(copy_command_button(command, cx))
+                                }))
+                        },
+                    ))),
+            )
     }
 }
 

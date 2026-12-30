@@ -213,10 +213,11 @@ impl Render for Prompt {
             .flex_col()
             .gap(size::GAP)
             .child(TextField::new(&self.input))
-            .children(
-                self.problem
-                    .clone()
-                    .map(|problem| div().text_color(danger).child(problem)),
+            .child(
+                div()
+                    .min_h(size::line(cx))
+                    .text_color(danger)
+                    .children(self.problem.clone()),
             )
     }
 }

@@ -7,12 +7,13 @@ Changed:
 - Buttons, text fields, selects, segmented controls, tabs, menus and dialogs are larger and easier to hit, with a clearer tab marker. The grid, the object tree, the editor, the toolbar and the controls around data keep their size, so a window shows as much data as before.
 - New icons from Phosphor.
 - A selected segment, tab or settings section is no longer bold, so what sits beside it does not shift.
-- Dialogs open near the top of the window and stay there when their content grows or shrinks.
+- Dialogs open near the top of the window and keep one size while you use them: switching a tab, a section or a source, ticking a box or getting a message no longer resizes them.
 
 Also fixed:
 
 - Dialog and history panel headers and footers no longer show square corners outside the rounded frame.
 - The statement history filter no longer touches the edges of its panel.
+- A line now separates the object tree from the work area, and each split pane from the next.
 - The app icon is now the same size as other icons in the Dock and the app menu.
 
 ## 0.6.0

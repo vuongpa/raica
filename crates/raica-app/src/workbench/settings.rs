@@ -567,7 +567,7 @@ impl Render for SettingsForm {
         div()
             .flex()
             .gap(size::PANEL_PADDING)
-            .min_h(size::settings_height(cx))
+            .h(size::dialog_rows(cx, 8.))
             .child(rail)
             .child(div().flex_1().min_w_0().child(form))
     }

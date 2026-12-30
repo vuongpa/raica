@@ -508,6 +508,7 @@ impl Render for ImportForm {
         let mut body = div()
             .flex()
             .flex_col()
+            .h(size::dialog_rows(cx, 14.))
             .gap(size::GAP)
             .p(size::PANEL_PADDING)
             .child(header);

@@ -197,7 +197,7 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         current_statement: color(chosen.tint),
         key_icon: color(k.warn_ink.0),
         strong_border: color(k.boxline.0),
-        split: fill(k.frame.0),
+        split: fill(k.boxline.0),
         tooltip_background: color(k.bubble.0),
         tooltip_text: color(k.toast_ink.0),
         backdrop: alpha(0x00000099),

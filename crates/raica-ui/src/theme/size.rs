@@ -247,8 +247,8 @@ pub fn settings_label(cx: &App) -> Pixels {
     wide(cx, 130.)
 }
 
-pub fn settings_height(cx: &App) -> Pixels {
-    control(cx) * 8. + DIALOG_GAP * 7.
+pub fn dialog_rows(cx: &App, rows: f32) -> Pixels {
+    control(cx) * rows + DIALOG_GAP * (rows - 1.)
 }
 
 pub fn dialog_top(viewport: Pixels) -> Pixels {

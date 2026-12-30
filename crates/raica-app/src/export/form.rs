@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, PathPromptOptions,
-    Render, SharedString, Styled as _, Window, div,
+    Render, SharedString, Styled as _, Window, div, prelude::FluentBuilder as _,
 };
 use raica_ui::{
     Button, Dialog, InputState, Segmented, TextField, WindowExt as _,
@@ -121,14 +121,14 @@ impl Render for ExportForm {
                     Some(every) if self.all => every.note.clone().into(),
                     _ => self.note.clone(),
                 })
-                .filter(|note| !note.is_empty())
-                .map(|note| div().child(note)),
+                .filter(|note| self.every.is_some() || !note.is_empty())
+                .map(|note| {
+                    div()
+                        .when(self.every.is_some(), |this| this.min_h(size::line(cx) * 2.))
+                        .child(note)
+                }),
             )
             .child(TextField::new(&self.path))
-            .children(
-                self.replaces(cx)
-                    .then(|| div().text_color(warning).child(tr(cx).file_exists())),
-            )
             .child(
                 div()
                     .flex()
@@ -154,10 +154,16 @@ impl Render for ExportForm {
                             }),
                     ),
             )
-            .children(
-                self.problem
-                    .as_ref()
-                    .map(|problem| div().text_color(warning).child(problem.render(cx))),
+            .child(
+                div()
+                    .min_h(size::line(cx))
+                    .text_color(warning)
+                    .children(match &self.problem {
+                        Some(problem) => Some(problem.render(cx)),
+                        None => self
+                            .replaces(cx)
+                            .then(|| SharedString::from(tr(cx).file_exists())),
+                    }),
             )
     }
 }

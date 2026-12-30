@@ -95,7 +95,7 @@ impl Split {
 impl RenderOnce for Split {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
-        let background = theme.palette.split;
+        let line = theme.palette.split;
         let accent = theme.palette.accent;
         let axis = self.axis;
         let group = match axis {
@@ -103,19 +103,19 @@ impl RenderOnce for Split {
             Axis::Vertical => v_resizable(self.id),
         };
         let group = group.with_handle_appearance(Rc::new(move |handle, _, _| {
-            let fill = if handle.is_active() {
-                solid_background(accent)
+            let (fill, thickness) = if handle.is_active() {
+                (solid_background(accent), size::SPLIT)
             } else {
-                background
+                (line, size::BORDER)
             };
-            let offset = -(size::SPLIT - size::BORDER) / 2.;
+            let offset = -(thickness - size::BORDER) / 2.;
             Some(
                 div()
                     .absolute()
                     .bg(fill)
                     .map(|this| match axis {
-                        Axis::Horizontal => this.top_0().bottom_0().w(size::SPLIT).ml(offset),
-                        Axis::Vertical => this.left_0().right_0().h(size::SPLIT).mt(offset),
+                        Axis::Horizontal => this.top_0().bottom_0().w(thickness).ml(offset),
+                        Axis::Vertical => this.left_0().right_0().h(thickness).mt(offset),
                     })
                     .into_any_element(),
             )

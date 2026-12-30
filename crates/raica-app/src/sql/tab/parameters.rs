@@ -131,14 +131,24 @@ impl Render for ParameterForm {
             .gap(size::GAP)
             .child(target_line(&self.target))
             .child(rows);
-        match self.bound(cx) {
+        let outcome = match self.bound(cx) {
             Ok(segments) => {
                 let statements: Vec<String> =
                     segments.into_iter().map(|segment| segment.text).collect();
-                body.child(preview(&statements, cx))
+                preview(&statements, cx).into_any_element()
             }
-            Err(refusal) => body.child(div().text_color(danger).child(strings.refusal(&refusal))),
-        }
+            Err(refusal) => div()
+                .text_color(danger)
+                .child(strings.refusal(&refusal))
+                .into_any_element(),
+        };
+        body.child(
+            div()
+                .flex()
+                .flex_col()
+                .h(size::dialog_rows(cx, 4.))
+                .child(outcome),
+        )
     }
 }
 

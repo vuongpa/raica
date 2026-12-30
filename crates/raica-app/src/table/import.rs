@@ -443,6 +443,7 @@ impl Render for ImportForm {
         div()
             .flex()
             .flex_col()
+            .h(size::dialog_rows(cx, 18.))
             .gap(size::GAP)
             .child(target_line(&self.target))
             .child(div().child(into))
