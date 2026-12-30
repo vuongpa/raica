@@ -216,14 +216,17 @@ impl Render for HistoryPanel {
             .size_full()
             .gap(size::GAP)
             .child(
-                TextField::new(&self.filter)
-                    .dense()
-                    .prefix(IconName::Search)
-                    .cleanable(),
+                div().px(size::PADDING).pt(size::PADDING).child(
+                    TextField::new(&self.filter)
+                        .dense()
+                        .prefix(IconName::Search)
+                        .cleanable(),
+                ),
             )
             .child(if count == 0 {
                 div()
                     .flex_1()
+                    .px(size::PADDING)
                     .child(self.message.render(cx))
                     .into_any_element()
             } else {

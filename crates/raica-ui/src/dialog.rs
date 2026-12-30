@@ -91,6 +91,7 @@ impl Dialog {
         let viewport = window.viewport_size();
         let on_cancel = self.on_cancel.clone();
         let has_footer = !self.footer_start.is_empty() || !self.footer_end.is_empty();
+        let inner_radius = theme.shape.dialog_radius - size::BORDER;
         div()
             .id(("dialog-panel", id))
             .occlude()
@@ -118,6 +119,7 @@ impl Dialog {
                     .h(size::dialog_header(cx))
                     .pl(size::DIALOG_PADDING)
                     .pr(size::GAP)
+                    .rounded_t(inner_radius)
                     .bg(header.background)
                     .border_b_1()
                     .border_color(header.border)
@@ -158,6 +160,7 @@ impl Dialog {
                         .gap(size::GAP)
                         .px(size::DIALOG_PADDING)
                         .py(size::PANEL_PADDING)
+                        .rounded_b(inner_radius)
                         .bg(frame.background)
                         .border_t_1()
                         .border_color(frame.border)

@@ -67,6 +67,7 @@ impl Sheet {
                     .h(size::title_bar(cx))
                     .pl(size::TAB_PADDING)
                     .pr(size::TIGHT_GAP)
+                    .rounded_tl(theme.shape.dialog_radius - size::BORDER)
                     .bg(header.background)
                     .border_b_1()
                     .border_color(header.border)

@@ -172,6 +172,7 @@ impl Render for Picker {
                 .h(size::row(cx))
                 .flex_none()
                 .px(size::PADDING)
+                .rounded(theme.shape.radius - size::BORDER)
                 .cursor_pointer()
                 .when(position == self.selected, |this| {
                     this.bg(theme.palette.cell_range)

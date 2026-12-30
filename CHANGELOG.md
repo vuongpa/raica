@@ -7,6 +7,11 @@ Changed:
 - Buttons, text fields, selects, segmented controls, tabs, menus and dialogs are larger and easier to hit, with a clearer tab marker. The grid, the object tree, the editor, the toolbar and the controls around data keep their size, so a window shows as much data as before.
 - New icons from Phosphor.
 
+Also fixed:
+
+- Dialog and history panel headers and footers no longer show square corners outside the rounded frame.
+- The statement history filter no longer touches the edges of its panel.
+
 ## 0.6.0
 
 Raica is free:
