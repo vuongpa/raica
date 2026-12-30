@@ -6,6 +6,8 @@ Changed:
 
 - Buttons, text fields, selects, segmented controls, tabs, menus and dialogs are larger and easier to hit, with a clearer tab marker. The grid, the object tree, the editor, the toolbar and the controls around data keep their size, so a window shows as much data as before.
 - New icons from Phosphor.
+- A selected segment, tab or settings section is no longer bold, so what sits beside it does not shift.
+- Dialogs open near the top of the window and stay there when their content grows or shrinks.
 
 Also fixed:
 

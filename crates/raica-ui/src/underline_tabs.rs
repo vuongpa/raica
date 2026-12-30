@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _,
+    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _,
     transparent_black,
 };
 
@@ -67,7 +67,6 @@ impl RenderOnce for UnderlineTabs {
                 .border_b(size::TAB_MARKER)
                 .border_color(if active { accent } else { transparent_black() })
                 .when(!active, |this| this.text_color(content.secondary))
-                .when(active, |this| this.font_weight(FontWeight::SEMIBOLD))
                 .child(label)
                 .when(reachable, |this| tab_stop(this, true, cx))
                 .when_some(on_select, |this, on_select| {

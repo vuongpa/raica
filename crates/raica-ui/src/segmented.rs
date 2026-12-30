@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px,
+    App, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -91,9 +91,6 @@ impl RenderOnce for Segmented {
                 .px(padding)
                 .bg(style.background)
                 .text_color(style.text)
-                .when(index == selected, |this| {
-                    this.font_weight(FontWeight::SEMIBOLD)
-                })
                 .when(index == 0, |this| this.rounded_l(inner))
                 .when(index + 1 == count, |this| this.rounded_r(inner))
                 .when(index > 0, |this| {

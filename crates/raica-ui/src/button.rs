@@ -257,12 +257,6 @@ impl RenderOnce for Button {
         let monochrome = self.monochrome
             || self.kind == ButtonKind::Primary
             || theme.surface(self.surface).monochrome_icons;
-        let weight =
-            if (self.kind == ButtonKind::Ghost && self.selected) || !(unfilled || self.compact) {
-                FontWeight::SEMIBOLD
-            } else {
-                FontWeight::NORMAL
-            };
         let icon_tone = self.icon_tone;
         let themed = |icon: IconName| {
             let icon = Icon::new(icon);
@@ -333,7 +327,7 @@ impl RenderOnce for Button {
             .text_color(look.text)
             .text_size(size::font(cx))
             .line_height(size::line(cx))
-            .font_weight(weight)
+            .font_weight(FontWeight::NORMAL)
             .whitespace_nowrap()
             .when(!disabled, |this| {
                 this.hover(|style| style.bg(look.hover))

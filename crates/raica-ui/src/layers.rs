@@ -220,6 +220,8 @@ impl Layers {
                 gpui_base::Dialog::new(cx)
                     .focus_handle(focus)
                     .layer(index, index + 1 == count)
+                    .items_start()
+                    .pt(size::dialog_top(window.viewport_size().height))
                     .close_on_backdrop_press(false)
                     .close_on_escape(true)
                     .backdrop(div().size_full().bg(backdrop))

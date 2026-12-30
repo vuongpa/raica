@@ -1,15 +1,20 @@
 use gpui::{
     AnyElement, App, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Styled, Window,
-    div,
+    div, prelude::FluentBuilder as _,
 };
 
 use crate::theme::{Surface, Theme, size};
+
+enum Row {
+    Field(Option<SharedString>, AnyElement),
+    Note(AnyElement),
+}
 
 #[derive(Default, IntoElement)]
 pub struct Form {
     label_width: Option<Pixels>,
     dense: bool,
-    rows: Vec<(Option<SharedString>, AnyElement)>,
+    rows: Vec<Row>,
 }
 
 impl Form {
@@ -29,12 +34,17 @@ impl Form {
 
     pub fn row(mut self, label: impl Into<SharedString>, field: impl IntoElement) -> Self {
         self.rows
-            .push((Some(label.into()), field.into_any_element()));
+            .push(Row::Field(Some(label.into()), field.into_any_element()));
         self
     }
 
     pub fn unlabeled(mut self, field: impl IntoElement) -> Self {
-        self.rows.push((None, field.into_any_element()));
+        self.rows.push(Row::Field(None, field.into_any_element()));
+        self
+    }
+
+    pub fn note(mut self, note: impl IntoElement) -> Self {
+        self.rows.push(Row::Note(note.into_any_element()));
         self
     }
 }
@@ -48,12 +58,22 @@ impl RenderOnce for Form {
         } else {
             (size::control(cx), size::DIALOG_GAP)
         };
-        let rows = self.rows.into_iter().map(move |(label, field)| {
+        let rows = self.rows.into_iter().map(move |row| {
+            let (label, field, note) = match row {
+                Row::Field(label, field) => (label, field, false),
+                Row::Note(note) => (None, note, true),
+            };
             div()
                 .flex()
                 .items_center()
                 .gap(size::TAB_PADDING + size::TIGHT_GAP)
-                .min_h(height)
+                .map(|this| {
+                    if note {
+                        this.mt(-gap)
+                    } else {
+                        this.min_h(height)
+                    }
+                })
                 .child(
                     div()
                         .flex()

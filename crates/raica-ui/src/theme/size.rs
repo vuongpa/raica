@@ -26,10 +26,10 @@ pub const SPLIT: Pixels = px(5.);
 pub const SCROLLBAR: Pixels = px(10.);
 pub const SCROLLBAR_THUMB: Pixels = px(6.);
 pub const MENU_ITEM_PADDING: Pixels = px(10.);
-pub const BUTTON_PADDING: Pixels = px(14.);
-pub const INPUT_PADDING: Pixels = px(10.);
-pub const DIALOG_PADDING: Pixels = px(20.);
-pub const DIALOG_GAP: Pixels = px(10.);
+pub const BUTTON_PADDING: Pixels = px(13.);
+pub const INPUT_PADDING: Pixels = px(9.);
+pub const DIALOG_PADDING: Pixels = px(18.);
+pub const DIALOG_GAP: Pixels = px(9.);
 pub const COMPLETION_ROWS: usize = 10;
 pub const WINDOW_MIN_WIDTH: Pixels = px(960.);
 pub const WINDOW_MIN_HEIGHT: Pixels = px(600.);
@@ -135,7 +135,7 @@ pub fn menu_item(cx: &App) -> Pixels {
 }
 
 pub fn control(cx: &App) -> Pixels {
-    tall(cx, 32.)
+    tall(cx, 29.)
 }
 
 pub fn bar_control(cx: &App) -> Pixels {
@@ -147,7 +147,7 @@ pub fn compact(cx: &App) -> Pixels {
 }
 
 pub fn menu_row(cx: &App) -> Pixels {
-    tall(cx, 26.)
+    tall(cx, 23.)
 }
 
 pub fn segment(cx: &App) -> Pixels {
@@ -188,7 +188,7 @@ pub fn status_bar(cx: &App) -> Pixels {
 }
 
 pub fn dialog_header(cx: &App) -> Pixels {
-    tall(cx, 38.)
+    tall(cx, 34.)
 }
 
 pub fn window_button(cx: &App) -> Pixels {
@@ -248,7 +248,11 @@ pub fn settings_label(cx: &App) -> Pixels {
 }
 
 pub fn settings_height(cx: &App) -> Pixels {
-    control(cx) * 10.
+    control(cx) * 8. + DIALOG_GAP * 7.
+}
+
+pub fn dialog_top(viewport: Pixels) -> Pixels {
+    px((f32::from(viewport) * 0.1).round())
 }
 
 pub fn value_height(cx: &App) -> Pixels {

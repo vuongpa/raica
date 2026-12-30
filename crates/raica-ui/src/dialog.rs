@@ -99,7 +99,7 @@ impl Dialog {
             .flex_col()
             .w(self.width.unwrap_or_else(|| size::dialog_width(cx)))
             .max_w(viewport.width - size::PANEL_PADDING * 2.)
-            .max_h(viewport.height - size::toolbar(cx) * 2.)
+            .max_h(viewport.height - size::dialog_top(viewport.height) - size::toolbar(cx))
             .overflow_hidden()
             .bg(content.background)
             .border_1()

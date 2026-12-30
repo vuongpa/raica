@@ -848,7 +848,7 @@ impl Render for ConnectionForm {
             );
             if let Some((tone, note)) = note {
                 let color = (tone == Tone::Warning).then(|| palette.ink(tone));
-                fields = fields.unlabeled(
+                fields = fields.note(
                     div()
                         .w_full()
                         .when_some(color, |this, color| this.text_color(color))
@@ -937,7 +937,7 @@ impl Render for ConnectionForm {
         match engine.capabilities().read_only {
             ReadOnly::ByServer { .. } => {}
             ReadOnly::ByTextCheck => {
-                fields = fields.unlabeled(
+                fields = fields.note(
                     div()
                         .w_full()
                         .text_color(palette.ink(Tone::Warning))
@@ -961,7 +961,7 @@ impl Render for ConnectionForm {
         }
         if assisted && self.draft.ai_access {
             let unusable = networked && self.draft.ask_password;
-            fields = fields.unlabeled(
+            fields = fields.note(
                 div()
                     .w_full()
                     .when(unusable, |this| this.text_color(palette.ink(Tone::Warning)))
@@ -977,7 +977,7 @@ impl Render for ConnectionForm {
             let mut page = Form::new()
                 .label_width(size::form_label(cx))
                 .row("SSL", div().flex().child(ssl))
-                .unlabeled(
+                .note(
                     div()
                         .when(!ssl_mode.verifies(), |this| {
                             this.text_color(palette.ink(Tone::Warning))
@@ -1004,7 +1004,7 @@ impl Render for ConnectionForm {
                                 }),
                         ),
                 );
-                page = page.unlabeled(div().child(if ssl_mode == SslMode::VerifyCa {
+                page = page.note(div().child(if ssl_mode == SslMode::VerifyCa {
                     strings.ca_file_required()
                 } else {
                     strings.ca_file_optional()

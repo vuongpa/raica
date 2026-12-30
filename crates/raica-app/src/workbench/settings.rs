@@ -517,7 +517,7 @@ impl SettingsForm {
             window.status_bar,
             |chosen, shown| chosen.window.status_bar = shown,
         ))
-        .unlabeled(div().text_color(secondary).child(strings.status_bar_note()))
+        .note(div().text_color(secondary).child(strings.status_bar_note()))
         .unlabeled(self.flag(
             "settings-reopen-tabs",
             strings.reopen_tabs(),
