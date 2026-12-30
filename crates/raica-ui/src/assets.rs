@@ -14,11 +14,11 @@ fn kiki_icons() -> impl Iterator<Item = (&'static str, &'static [u8])> {
         ),
         (
             "icons/ring",
-            include_bytes!("../assets/icons/loader-circle.svg").as_slice(),
+            include_bytes!("../assets/icons/circle-notch.svg").as_slice(),
         ),
         (
             "icons/arc",
-            include_bytes!("../assets/icons/loader-circle.svg").as_slice(),
+            include_bytes!("../assets/icons/circle-notch.svg").as_slice(),
         ),
     ]
     .into_iter()

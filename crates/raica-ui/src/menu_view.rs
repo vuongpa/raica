@@ -296,7 +296,7 @@ impl MenuView {
             .flex()
             .flex_none()
             .items_center()
-            .h(size::menu_item(cx))
+            .h(size::menu_row(cx))
             .px(size::MENU_ITEM_PADDING)
             .mx(shape.row_inset)
             .rounded(shape.row_radius)

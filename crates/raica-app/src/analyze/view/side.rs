@@ -235,6 +235,7 @@ impl Side {
         let entity = cx.entity();
         let chosen = options.clone();
         Select::new(id)
+            .dense()
             .width(size::select_connection(cx))
             .options(options.clone())
             .selected(selected)
@@ -277,6 +278,7 @@ impl Render for Side {
             .and_then(|connection| ids.iter().position(|id| *id == connection));
         let entity = cx.entity();
         let connection = Select::new("analyze-connection")
+            .dense()
             .width(size::select_connection(cx))
             .options(names)
             .selected(selected)

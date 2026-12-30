@@ -1356,6 +1356,7 @@ impl DataGrid {
                 .child(
                     div().flex().flex_wrap().gap(size::BAR_GAP).child(
                         Button::new("value-copy")
+                            .dense()
                             .label(strings.copy())
                             .disabled(at.is_none())
                             .on_click(move |_, _, cx| {
@@ -1404,6 +1405,7 @@ impl DataGrid {
                         .gap(size::BAR_GAP)
                         .child(
                             Button::new("value-apply")
+                                .dense()
                                 .primary()
                                 .label(strings.apply())
                                 .disabled(locked || self.draft(cx).is_none())
@@ -1418,6 +1420,7 @@ impl DataGrid {
                         )
                         .child(
                             Button::new("value-null")
+                                .dense()
                                 .label(strings.set_null())
                                 .disabled(locked)
                                 .on_click(move |_, window, cx| {
@@ -1430,6 +1433,7 @@ impl DataGrid {
                         )
                         .child(
                             Button::new("value-copy")
+                                .dense()
                                 .label(strings.copy())
                                 .disabled(at.is_none())
                                 .on_click(move |_, _, cx| {
@@ -1442,6 +1446,7 @@ impl DataGrid {
                         )
                         .child(
                             Button::new("value-save")
+                                .dense()
                                 .label(strings.save_to_file())
                                 .disabled(!saveable)
                                 .on_click(move |_, window, cx| {

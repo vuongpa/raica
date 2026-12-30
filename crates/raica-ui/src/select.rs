@@ -29,6 +29,7 @@ pub struct Select {
     width: Option<Pixels>,
     shrink_to: Option<Pixels>,
     fill: bool,
+    dense: bool,
     disabled: bool,
     on_select: Option<Pick>,
 }
@@ -45,6 +46,7 @@ impl Select {
             width: None,
             shrink_to: None,
             fill: false,
+            dense: false,
             disabled: false,
             on_select: None,
         }
@@ -90,6 +92,11 @@ impl Select {
         self
     }
 
+    pub fn dense(mut self) -> Self {
+        self.dense = true;
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -121,6 +128,11 @@ impl RenderOnce for Select {
         let label = chosen.unwrap_or(self.placeholder);
         let (options, selected, on_select) = (self.options, self.selected, self.on_select);
         let chrome = self.surface.is_chrome();
+        let (height, padding) = if self.dense || chrome {
+            (size::bar_control(cx), size::FIELD_PADDING)
+        } else {
+            (size::control(cx), size::INPUT_PADDING)
+        };
         div()
             .id(self.id)
             .relative()
@@ -128,8 +140,8 @@ impl RenderOnce for Select {
             .flex_none()
             .items_center()
             .gap(size::ICON_GAP)
-            .h(size::control(cx))
-            .px(size::FIELD_PADDING)
+            .h(height)
+            .px(padding)
             .map(|this| match self.width {
                 Some(width) => this.w(width),
                 None => this.min_w(size::select_wide(cx)),

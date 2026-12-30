@@ -1341,6 +1341,7 @@ impl SqlTab {
                 .ghost()
                 .square()
                 .surface(Surface::Frame)
+                .dense()
                 .icon(icon)
                 .tooltip(tooltip)
                 .disabled(busy)
@@ -1373,6 +1374,7 @@ impl SqlTab {
             .children(self.engine(cx).capabilities().explain.then(|| {
                 let tab = cx.entity();
                 Button::new("explain")
+                    .dense()
                     .ghost()
                     .square()
                     .icon(IconName::Tree)
@@ -1502,6 +1504,7 @@ impl SqlTab {
                 .child(
                     div().flex_1().min_w_0().child(
                         TextField::new(&input)
+                            .dense()
                             .prefix(IconName::Filter)
                             .code()
                             .disabled(!live),
@@ -1509,6 +1512,7 @@ impl SqlTab {
                 )
                 .child(
                     Button::new("clear-result-filter")
+                        .dense()
                         .ghost()
                         .square()
                         .icon(IconName::Close)

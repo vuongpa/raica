@@ -319,6 +319,7 @@ impl Render for SlowView {
         let bar = Toolbar::new(Surface::SubBar)
             .child(
                 Button::new("slow-reload")
+                    .dense()
                     .icon(IconName::Refresh)
                     .label(strings.reload())
                     .disabled(!connected || self.is_busy())
@@ -326,6 +327,7 @@ impl Render for SlowView {
             )
             .child(
                 Button::new("slow-open")
+                    .dense()
                     .icon(IconName::Terminal)
                     .label(strings.open_in_editor())
                     .disabled(!listed || selected.is_none())

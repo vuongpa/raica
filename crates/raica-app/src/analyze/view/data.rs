@@ -359,6 +359,7 @@ impl DataView {
                         )
                         .child(
                             Button::new("data-script")
+                                .dense()
                                 .label(strings.open_script())
                                 .disabled(!ticked)
                                 .on_click(move |_, _, cx| {
@@ -531,6 +532,7 @@ impl Render for DataView {
         let stop = entity.clone();
         let mut bar = Toolbar::new(Surface::SubBar).child(
             Button::new("data-compare")
+                .dense()
                 .primary()
                 .label(strings.compare())
                 .disabled(!ready || running)
@@ -541,6 +543,7 @@ impl Render for DataView {
         if running {
             bar = bar.child(
                 Button::new("data-stop")
+                    .dense()
                     .label(strings.stop())
                     .on_click(move |_, _, cx| stop.update(cx, |view, cx| view.cancel(cx))),
             );

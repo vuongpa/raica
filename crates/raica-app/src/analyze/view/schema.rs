@@ -195,7 +195,7 @@ impl SchemaView {
                 .items_center()
                 .gap(size::GAP)
                 .w_full()
-                .h(size::control(cx))
+                .h(size::bar_control(cx))
                 .px(size::PADDING)
                 .border_b_1()
                 .border_color(theme.palette.grid_line)
@@ -374,6 +374,7 @@ impl Render for SchemaView {
         let stop = entity.clone();
         let mut bar = Toolbar::new(Surface::SubBar).child(
             Button::new("schema-compare")
+                .dense()
                 .primary()
                 .label(strings.compare())
                 .disabled(!ready || running)
@@ -382,6 +383,7 @@ impl Render for SchemaView {
         if running {
             bar = bar.child(
                 Button::new("schema-stop")
+                    .dense()
                     .label(strings.stop())
                     .on_click(move |_, _, cx| stop.update(cx, |view, cx| view.cancel(cx))),
             );
@@ -401,6 +403,7 @@ impl Render for SchemaView {
                     .child(strings.schema_summary(found.differences.len(), ticked))
                     .child(
                         Button::new("schema-script")
+                            .dense()
                             .label(strings.open_script())
                             .disabled(ticked == 0)
                             .on_click(move |_, _, cx| entity.update(cx, |view, cx| view.open(cx))),

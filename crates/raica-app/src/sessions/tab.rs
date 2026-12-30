@@ -326,6 +326,7 @@ impl SessionsTab {
         };
         let tab = cx.entity();
         Button::new(id)
+            .dense()
             .icon(icon)
             .label(label)
             .disabled(!allowed)
@@ -432,6 +433,7 @@ impl Render for SessionsTab {
         let mut bar = Toolbar::new(Surface::SubBar)
             .child(
                 Button::new("session-refresh")
+                    .dense()
                     .icon(IconName::Refresh)
                     .label(strings.refresh())
                     .tooltip("F5")

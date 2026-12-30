@@ -23,6 +23,7 @@ pub struct Segmented {
     id: ElementId,
     items: Vec<Item>,
     selected: usize,
+    dense: bool,
     on_select: Option<Select>,
 }
 
@@ -32,6 +33,7 @@ impl Segmented {
             id: id.into(),
             items: Vec::new(),
             selected: 0,
+            dense: false,
             on_select: None,
         }
     }
@@ -43,6 +45,11 @@ impl Segmented {
 
     pub fn swatch(mut self, color: Hsla) -> Self {
         self.items.push(Item::Swatch(color));
+        self
+    }
+
+    pub fn dense(mut self) -> Self {
+        self.dense = true;
         self
     }
 
@@ -67,6 +74,11 @@ impl RenderOnce for Segmented {
         let inner = (radius - size::BORDER).max(px(0.));
         let count = self.items.len();
         let selected = self.selected;
+        let (height, padding) = if self.dense {
+            (size::segment(cx), size::TAB_PADDING)
+        } else {
+            (size::control(cx), size::BUTTON_PADDING)
+        };
         let on_select = self.on_select;
         let items = self.items.into_iter().enumerate().map(|(index, item)| {
             let style = if index == selected { active } else { normal };
@@ -76,7 +88,7 @@ impl RenderOnce for Segmented {
                 .flex()
                 .items_center()
                 .h_full()
-                .px(size::TAB_PADDING)
+                .px(padding)
                 .bg(style.background)
                 .text_color(style.text)
                 .when(index == selected, |this| {
@@ -95,7 +107,7 @@ impl RenderOnce for Segmented {
                     Item::Label(label) => this.child(label),
                     Item::Swatch(color) => this.child(
                         div()
-                            .size(size::check(cx))
+                            .size(size::icon(cx))
                             .bg(color)
                             .border_1()
                             .border_color(if index == selected {
@@ -115,7 +127,7 @@ impl RenderOnce for Segmented {
             .id(self.id)
             .flex()
             .flex_none()
-            .h(size::segment(cx))
+            .h(height)
             .border_1()
             .border_color(normal.border)
             .rounded(radius)

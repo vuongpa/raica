@@ -99,7 +99,7 @@ Bundled assets keep their own licenses:
 
 | Asset | License |
 |---|---|
-| [Lucide icons](https://lucide.dev) | [ISC](crates/raica-ui/assets/LICENSE-LUCIDE) |
+| [Phosphor icons](https://phosphoricons.com) | [MIT](crates/raica-ui/assets/LICENSE-PHOSPHOR) |
 | Meslo Wide 105 and Ubuntu Sans derivative fonts | [License files](crates/raica-ui/assets/fonts) |
 
 Every package also carries `crate-licenses.txt`, which lists the Rust crates built into Raica with their license texts.

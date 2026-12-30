@@ -6,6 +6,7 @@ use super::Theme;
 
 pub const BORDER: Pixels = px(1.);
 pub const MARKER: Pixels = px(2.);
+pub const TAB_MARKER: Pixels = px(3.);
 pub const DOT: Pixels = px(7.);
 pub const GAP: Pixels = px(6.);
 pub const ICON_GAP: Pixels = px(rules::spacing::SM);
@@ -25,6 +26,10 @@ pub const SPLIT: Pixels = px(5.);
 pub const SCROLLBAR: Pixels = px(10.);
 pub const SCROLLBAR_THUMB: Pixels = px(6.);
 pub const MENU_ITEM_PADDING: Pixels = px(10.);
+pub const BUTTON_PADDING: Pixels = px(14.);
+pub const INPUT_PADDING: Pixels = px(10.);
+pub const DIALOG_PADDING: Pixels = px(20.);
+pub const DIALOG_GAP: Pixels = px(10.);
 pub const COMPLETION_ROWS: usize = 10;
 pub const WINDOW_MIN_WIDTH: Pixels = px(960.);
 pub const WINDOW_MIN_HEIGHT: Pixels = px(600.);
@@ -130,11 +135,19 @@ pub fn menu_item(cx: &App) -> Pixels {
 }
 
 pub fn control(cx: &App) -> Pixels {
+    tall(cx, 32.)
+}
+
+pub fn bar_control(cx: &App) -> Pixels {
     tall(cx, 22.)
 }
 
 pub fn compact(cx: &App) -> Pixels {
     tall(cx, 16.)
+}
+
+pub fn menu_row(cx: &App) -> Pixels {
+    tall(cx, 26.)
 }
 
 pub fn segment(cx: &App) -> Pixels {
@@ -146,7 +159,7 @@ pub fn toolbar(cx: &App) -> Pixels {
 }
 
 pub fn title_bar(cx: &App) -> Pixels {
-    control(cx) + px(TITLE_BAR_PADDING * 2.) + BORDER
+    bar_control(cx) + px(TITLE_BAR_PADDING * 2.) + BORDER
 }
 
 pub fn traffic_lights(cx: &App) -> Point<Pixels> {
@@ -175,7 +188,7 @@ pub fn status_bar(cx: &App) -> Pixels {
 }
 
 pub fn dialog_header(cx: &App) -> Pixels {
-    tall(cx, 28.)
+    tall(cx, 38.)
 }
 
 pub fn window_button(cx: &App) -> Pixels {
@@ -235,7 +248,7 @@ pub fn settings_label(cx: &App) -> Pixels {
 }
 
 pub fn settings_height(cx: &App) -> Pixels {
-    control(cx) * 11.
+    control(cx) * 10.
 }
 
 pub fn value_height(cx: &App) -> Pixels {

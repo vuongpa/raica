@@ -8,6 +8,7 @@ use crate::theme::{Surface, Theme, size};
 #[derive(Default, IntoElement)]
 pub struct Form {
     label_width: Option<Pixels>,
+    dense: bool,
     rows: Vec<(Option<SharedString>, AnyElement)>,
 }
 
@@ -18,6 +19,11 @@ impl Form {
 
     pub fn label_width(mut self, width: Pixels) -> Self {
         self.label_width = Some(width);
+        self
+    }
+
+    pub fn dense(mut self) -> Self {
+        self.dense = true;
         self
     }
 
@@ -37,12 +43,17 @@ impl RenderOnce for Form {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let secondary = Theme::of(cx).surface(Surface::Content).secondary;
         let width = self.label_width.unwrap_or_else(|| size::form_label(cx));
+        let (height, gap) = if self.dense {
+            (size::bar_control(cx), size::GAP)
+        } else {
+            (size::control(cx), size::DIALOG_GAP)
+        };
         let rows = self.rows.into_iter().map(move |(label, field)| {
             div()
                 .flex()
                 .items_center()
                 .gap(size::TAB_PADDING + size::TIGHT_GAP)
-                .min_h(size::control(cx))
+                .min_h(height)
                 .child(
                     div()
                         .flex()
@@ -62,11 +73,6 @@ impl RenderOnce for Form {
                         .child(field),
                 )
         });
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .gap(size::GAP)
-            .children(rows)
+        div().flex().flex_col().w_full().gap(gap).children(rows)
     }
 }

@@ -278,6 +278,7 @@ impl Render for Properties {
             let section = *section;
             let entity = entity.clone();
             Button::new(("section", index))
+                .dense()
                 .ghost()
                 .leading()
                 .icon(section.icon())
@@ -334,6 +335,7 @@ pub fn general(
         TableKind::MaterializedView => "MATERIALIZED VIEW",
     };
     let mut form = Form::new()
+        .dense()
         .row(strings.name(), div().child(table.name.clone()))
         .row("Schema", div().child(table.schema.clone()))
         .row(strings.column_type(), div().child(kind));

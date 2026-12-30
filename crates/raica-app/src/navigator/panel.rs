@@ -656,6 +656,7 @@ impl Render for NavigatorPanel {
                 .child(
                     div().flex_none().p(size::TIGHT_GAP).child(
                         TextField::new(&self.filter)
+                            .dense()
                             .prefix(IconName::Filter)
                             .cleanable(),
                     ),

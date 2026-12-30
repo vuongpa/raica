@@ -217,6 +217,7 @@ impl Render for HistoryPanel {
             .gap(size::GAP)
             .child(
                 TextField::new(&self.filter)
+                    .dense()
                     .prefix(IconName::Search)
                     .cleanable(),
             )

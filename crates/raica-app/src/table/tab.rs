@@ -1592,6 +1592,7 @@ impl TableTab {
         let tab = cx.entity();
         let picked = tab.clone();
         let views = Segmented::new("table-view")
+            .dense()
             .item(strings.properties())
             .item(strings.data())
             .selected(if self.view == TableView::Properties {
@@ -1666,13 +1667,16 @@ impl TableTab {
         Some(
             Toolbar::new(Surface::SubBar)
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(TextField::new(&self.filter).prefix(IconName::Filter).code()),
+                    div().flex_1().min_w_0().child(
+                        TextField::new(&self.filter)
+                            .dense()
+                            .prefix(IconName::Filter)
+                            .code(),
+                    ),
                 )
                 .child(
                     Button::new("clear-filter")
+                        .dense()
                         .ghost()
                         .square()
                         .icon(IconName::Close)
@@ -1686,6 +1690,7 @@ impl TableTab {
                 )
                 .child(
                     Button::new("filter-history")
+                        .dense()
                         .ghost()
                         .square()
                         .icon(IconName::History)

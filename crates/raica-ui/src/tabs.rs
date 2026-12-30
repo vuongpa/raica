@@ -248,7 +248,7 @@ fn render_tab(
                     .bottom_0()
                     .left_0()
                     .right_0()
-                    .h(size::MARKER)
+                    .h(size::TAB_MARKER)
                     .bg(line),
             )
         })

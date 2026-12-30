@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Changed:
+
+- Buttons, text fields, selects, segmented controls, tabs, menus and dialogs are larger and easier to hit, with a clearer tab marker. The grid, the object tree, the editor, the toolbar and the controls around data keep their size, so a window shows as much data as before.
+- New icons from Phosphor.
+
 ## 0.6.0
 
 Raica is free:

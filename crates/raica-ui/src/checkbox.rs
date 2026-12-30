@@ -62,7 +62,7 @@ impl RenderOnce for Checkbox {
             .flex_none()
             .items_center()
             .gap(size::GAP)
-            .h(size::control(cx))
+            .h(size::bar_control(cx))
             .when(self.disabled, |this| this.opacity(rules::DISABLED_OPACITY))
             .child(kiki_ui::checkbox(checked))
             .children(self.label)

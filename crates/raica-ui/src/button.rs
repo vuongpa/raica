@@ -51,6 +51,7 @@ pub struct Button {
     loading: bool,
     selected: bool,
     compact: bool,
+    dense: bool,
     square: bool,
     leading: bool,
     caret: bool,
@@ -74,6 +75,7 @@ impl Button {
             loading: false,
             selected: false,
             compact: false,
+            dense: false,
             square: false,
             leading: false,
             caret: false,
@@ -147,6 +149,11 @@ impl Button {
 
     pub fn compact(mut self) -> Self {
         self.compact = true;
+        self
+    }
+
+    pub fn dense(mut self) -> Self {
+        self.dense = true;
         self
     }
 
@@ -250,11 +257,12 @@ impl RenderOnce for Button {
         let monochrome = self.monochrome
             || self.kind == ButtonKind::Primary
             || theme.surface(self.surface).monochrome_icons;
-        let weight = if self.kind == ButtonKind::Ghost && self.selected {
-            FontWeight::SEMIBOLD
-        } else {
-            FontWeight::NORMAL
-        };
+        let weight =
+            if (self.kind == ButtonKind::Ghost && self.selected) || !(unfilled || self.compact) {
+                FontWeight::SEMIBOLD
+            } else {
+                FontWeight::NORMAL
+            };
         let icon_tone = self.icon_tone;
         let themed = |icon: IconName| {
             let icon = Icon::new(icon);
@@ -265,15 +273,20 @@ impl RenderOnce for Button {
             }
         };
         let icon = self.icon.filter(|_| !self.loading).map(themed);
+        let dense = self.dense || self.surface.is_chrome();
         let height = if self.compact {
             size::compact(cx)
+        } else if dense {
+            size::bar_control(cx)
         } else {
             size::control(cx)
         };
         let padding = if unfilled {
             size::GHOST_PADDING
-        } else {
+        } else if dense || self.compact {
             size::PADDING
+        } else {
+            size::BUTTON_PADDING
         };
         let anchor = window
             .use_keyed_state(

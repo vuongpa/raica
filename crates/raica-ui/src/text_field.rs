@@ -23,6 +23,7 @@ pub struct TextField {
     cleanable: bool,
     bare: bool,
     compact: bool,
+    dense: bool,
     code: bool,
     grid: bool,
     align_right: bool,
@@ -41,6 +42,7 @@ impl TextField {
             cleanable: false,
             bare: false,
             compact: false,
+            dense: false,
             code: false,
             grid: false,
             align_right: false,
@@ -81,6 +83,11 @@ impl TextField {
 
     pub fn compact(mut self) -> Self {
         self.compact = true;
+        self
+    }
+
+    pub fn dense(mut self) -> Self {
+        self.dense = true;
         self
     }
 
@@ -139,12 +146,20 @@ impl RenderOnce for TextField {
         let clear = self.cleanable && state.is_editable() && state.text().len() > 0;
         let target = self.state.clone();
         let cleared = self.state.clone();
+        let dense = self.dense || self.compact || self.grid || self.surface.is_chrome();
         let height = if self.grid {
             size::grid_row(cx) - size::TIGHT_GAP
         } else if self.compact {
             size::compact(cx) + size::TIGHT_GAP
+        } else if dense {
+            size::bar_control(cx)
         } else {
             size::control(cx)
+        };
+        let padding = if dense {
+            size::FIELD_PADDING
+        } else {
+            size::INPUT_PADDING
         };
         let (font, text, leading) = if self.grid {
             (theme.grid_font(), size::grid_font(cx), size::grid_line(cx))
@@ -171,7 +186,7 @@ impl RenderOnce for TextField {
                 None => this.w_full(),
             })
             .when(!self.bare, |this| {
-                this.px(size::FIELD_PADDING)
+                this.px(padding)
                     .bg(surface.field)
                     .border_1()
                     .border_color(if focused {

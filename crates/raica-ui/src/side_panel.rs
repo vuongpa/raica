@@ -80,7 +80,7 @@ impl RenderOnce for SidePanel {
         let mut segmented = self
             .segments
             .into_iter()
-            .fold(Segmented::new("side-segments"), Segmented::item)
+            .fold(Segmented::new("side-segments").dense(), Segmented::item)
             .selected(self.selected);
         if let Some(on_select) = on_select {
             segmented = segmented.on_select(move |index, window, cx| on_select(index, window, cx));
@@ -112,6 +112,7 @@ impl RenderOnce for SidePanel {
                         this.child(
                             icon_button("side-close", IconName::Close)
                                 .surface(Surface::Frame)
+                                .dense()
                                 .monochrome()
                                 .tooltip(close_label)
                                 .on_click(move |_, window, cx| on_close(window, cx)),
