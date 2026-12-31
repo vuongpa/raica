@@ -141,7 +141,7 @@ Thanh công cụ cho đổi giữa tiếng Anh và tiếng Việt, giữa giao d
 
 Bấm `Ctrl+,` hoặc nút bánh răng. Đổi là thấy ngay, và được lưu cùng các tab đang mở.
 
-- **Giao diện**: chủ đề, ngôn ngữ, màu nhấn, phông chữ, cỡ chữ từ 11 đến 18 (mặc định 14), mật độ gọn hoặc thoáng, và độ bo góc.
+- **Giao diện**: chủ đề, ngôn ngữ, màu nhấn (mặc định đen trắng, hoặc teal, xanh lá, tím, xám than), phông chữ, cỡ chữ từ 11 đến 18 (mặc định 14), mật độ gọn hoặc thoáng, và độ bo góc.
 - **Cây đối tượng**: cỡ chữ riêng, nằm bên trái hay bên phải, có hiện số dòng ước lượng không.
 - **Trình soạn SQL**: phông chữ code, cỡ chữ từ 10 đến 22 (mặc định 12), giãn dòng, độ rộng tab, tự xuống dòng, số dòng, gợi ý khi gõ, và kiểu chữ của từ khoá khi định dạng SQL.
 - **Lưới dữ liệu**: phông chữ giao diện hoặc code, cỡ chữ từ 10 đến 18 (mặc định 12), mật độ dòng, kẻ sọc, đường kẻ, chữ hiện cho NULL, và số dòng mỗi lần nạp. Chữ hiện cho NULL không được để trống.
