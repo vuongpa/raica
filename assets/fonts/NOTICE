@@ -1,0 +1,29 @@
+Meslo Wide 105
+
+Based on Meslo LG, Copyright 2009, 2010, 2013 André Berg,
+licensed under the Apache License, Version 2.0.
+Meslo LG is a customized version of Menlo, Copyright 2009 Apple Inc.,
+which derives from Bitstream Vera, Copyright 2003 Bitstream, Inc.,
+and includes work Copyright 2006 Tavmjong Bah.
+Menlo is a trademark of Apple Inc.
+
+Icons were added by Nerd Fonts 3.4.0, Copyright 2014 Ryan L McIntyre.
+Their licenses are listed in licenses/nerd-fonts-license-audit.md.
+
+Changes made to the original font files:
+- Renamed to Meslo Wide 105.
+- Widened the letterforms and the advance width by 5%.
+- Set the vertical metrics and the position of some punctuation to match Menlo.
+- Added 46 precomposed Vietnamese characters.
+- Rescaled tall icons to the new line height.
+- Removed TrueType hinting.
+
+Ubuntu Sans derivative Raica
+
+Based on Ubuntu Sans, Copyright 2010-2022 Canonical Ltd,
+licensed under the Ubuntu Font Licence 1.0 (ubuntu-font-licence.txt).
+Ubuntu is a trademark of Canonical Ltd.
+
+Changes made to the original font file:
+- Fixed the width axis at 100 and the weight axis at 400 and 600.
+- Renamed to Ubuntu Sans derivative Raica.

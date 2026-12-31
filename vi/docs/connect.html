@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kết nối database - Raica</title>
+<meta name="description" content="Chương trình database native miễn phí, mã nguồn mở cho PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB và SQLite trên Linux và macOS, khiến bạn khó lỡ tay phá production.">
+<link rel="icon" type="image/svg+xml" href="../../assets/img/raica.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="page-connect">
+<div class="window">
+<header>
+<a class="brand" href="../index.html"><img src="../../assets/img/raica.svg" width="24" height="24" alt="">Raica</a>
+<span class="languages" aria-label="Ngôn ngữ"><a href="../../docs/connect.html" lang="en" hreflang="en">English</a><b>Tiếng Việt</b></span>
+</header>
+<nav class="menu"><a href="../index.html">Trang chủ</a><a href="../download.html">Tải về</a><a href="index.html" aria-current="page">Tài liệu</a><a href="https://github.com/vuongpa/raica">GitHub</a></nav>
+<main>
+<div class="reader"><nav class="side"><ul><li><a href="index.html">Tài liệu</a></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html" aria-current="page">Kết nối database</a><ul><li><a href="#dán-url-kết-nối">Dán URL kết nối</a></li><li><a href="#điền-biểu-mẫu">Điền biểu mẫu</a></li><li><a href="#mariadb-khác-gì">MariaDB khác gì</a></li><li><a href="#cockroachdb-khác-gì">CockroachDB khác gì</a></li><li><a href="#tidb-khác-gì">TiDB khác gì</a></li><li><a href="#mongodb-redis-và-oracle">MongoDB, Redis và Oracle</a></li><li><a href="#chọn-loại-kết-nối">Chọn loại kết nối</a></li><li><a href="#nhập-từ-dbeaver-hoặc-pgpass">Nhập từ DBeaver hoặc .pgpass</a></li><li><a href="#đi-qua-ssh-tunnel">Đi qua SSH tunnel</a></li><li><a href="#mã-hoá-bằng-tls">Mã hoá bằng TLS</a></li><li><a href="#mật-khẩu">Mật khẩu</a></li><li><a href="#sửa-hoặc-xoá-kết-nối">Sửa hoặc xoá kết nối</a></li></ul></li><li><a href="safe-run.html">Safe run và hoàn tác</a></li><li><a href="daily-work.html">Việc hằng ngày</a></li><li><a href="ai-tools.html">Cho công cụ AI đọc database</a></li><li><a href="analyze.html">So sánh và phân tích</a></li><li><a href="shortcuts.html">Phím tắt</a></li><li><a href="privacy.html">Riêng tư và an toàn</a></li><li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></nav><details class="contents"><summary>Mục lục</summary><ul><li><a href="index.html">Tài liệu</a></li><li><a href="install.html">Cài đặt Raica</a></li><li><a href="connect.html" aria-current="page">Kết nối database</a><ul><li><a href="#dán-url-kết-nối">Dán URL kết nối</a></li><li><a href="#điền-biểu-mẫu">Điền biểu mẫu</a></li><li><a href="#mariadb-khác-gì">MariaDB khác gì</a></li><li><a href="#cockroachdb-khác-gì">CockroachDB khác gì</a></li><li><a href="#tidb-khác-gì">TiDB khác gì</a></li><li><a href="#mongodb-redis-và-oracle">MongoDB, Redis và Oracle</a></li><li><a href="#chọn-loại-kết-nối">Chọn loại kết nối</a></li><li><a href="#nhập-từ-dbeaver-hoặc-pgpass">Nhập từ DBeaver hoặc .pgpass</a></li><li><a href="#đi-qua-ssh-tunnel">Đi qua SSH tunnel</a></li><li><a href="#mã-hoá-bằng-tls">Mã hoá bằng TLS</a></li><li><a href="#mật-khẩu">Mật khẩu</a></li><li><a href="#sửa-hoặc-xoá-kết-nối">Sửa hoặc xoá kết nối</a></li></ul></li><li><a href="safe-run.html">Safe run và hoàn tác</a></li><li><a href="daily-work.html">Việc hằng ngày</a></li><li><a href="ai-tools.html">Cho công cụ AI đọc database</a></li><li><a href="analyze.html">So sánh và phân tích</a></li><li><a href="shortcuts.html">Phím tắt</a></li><li><a href="privacy.html">Riêng tư và an toàn</a></li><li><a href="troubleshooting.html">Gỡ lỗi và hỏi đáp</a></li></ul><p>Tra cứu (tiếng Anh)</p><ul><li><a href="../../docs/safety.html">What Raica promises, and what it cannot stop</a></li><li><a href="../../docs/develop.html">Build and develop Raica</a></li></ul></details><article><h1 id="kết-nối-database">Kết nối database</h1>
+<p>Lần mở đầu tiên, cửa sổ có ba nút: <strong>Kết nối mới</strong>, <strong>Dán URL</strong> và <strong>Nhập kết nối</strong>. Về sau dùng nút tạo kết nối và nút nhập ở đầu thanh công cụ, hoặc bấm <code>Ctrl+Shift+N</code>. Hộp thoại kết nối mới có sẵn ô <strong>Dán URL</strong>.</p>
+<h2 id="dán-url-kết-nối">Dán URL kết nối</h2>
+<p>Chọn <strong>Dán URL</strong> rồi dán vào, Raica tự điền biểu mẫu. Bạn cũng có thể dán thẳng URL vào ô <strong>Host</strong>.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Đầu URL</th>
+<th>Database</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>postgres://</code>, <code>postgresql://</code></td>
+<td>PostgreSQL</td>
+</tr>
+<tr>
+<td><code>mysql://</code></td>
+<td>MySQL</td>
+</tr>
+<tr>
+<td><code>mariadb://</code></td>
+<td>MariaDB</td>
+</tr>
+<tr>
+<td><code>cockroachdb://</code>, <code>cockroach://</code></td>
+<td>CockroachDB</td>
+</tr>
+<tr>
+<td><code>tidb://</code></td>
+<td>TiDB</td>
+</tr>
+<tr>
+<td><code>sqlite:</code> kèm đường dẫn file</td>
+<td>SQLite</td>
+</tr>
+<tr>
+<td><code>mongodb://</code></td>
+<td>MongoDB</td>
+</tr>
+<tr>
+<td><code>redis://</code>, <code>valkey://</code></td>
+<td>Redis</td>
+</tr>
+<tr>
+<td><code>oracle://</code></td>
+<td>Oracle</td>
+</tr>
+</tbody>
+</table></div>
+<p>Raica đọc user, mật khẩu, host, port, database và các tham số <code>sslmode</code>, <code>ssl</code>, <code>sslrootcert</code>, <code>ssl-ca</code>. Tham số nào không dùng tới thì nó liệt kê ra. Raica không bao giờ hạ mức TLS mà URL yêu cầu, và từ chối giá trị nó không đáp ứng được, ví dụ <code>sslmode=allow</code>.</p>
+<p>Mật khẩu có ký tự <code>#</code>, <code>?</code> hoặc <code>/</code> thì phải mã hoá kiểu percent, ví dụ <code>#</code> viết là <code>%23</code>. URL chứa nhiều host thì chưa hỗ trợ.</p>
+<h2 id="điền-biểu-mẫu">Điền biểu mẫu</h2>
+<ol>
+<li>Chọn <strong>Loại database</strong>: PostgreSQL, CockroachDB, MySQL, MariaDB, TiDB, SQLite, MongoDB, Redis hoặc Oracle.</li>
+<li>Với database chạy trên server, điền <strong>Host</strong>, <strong>Port</strong>, <strong>Database</strong>, <strong>Username</strong> và mật khẩu. Để trống host nghĩa là <code>localhost</code>, để trống port nghĩa là port mặc định. Với SQLite, chọn <strong>File database</strong>.</li>
+<li>Điền <strong>Tên kết nối</strong>, hoặc để trống để lấy host và tên database.</li>
+<li>Chọn <strong>Loại kết nối</strong>. Chưa chọn thì không lưu được.</li>
+<li>Bấm <strong>Kiểm tra kết nối</strong>, rồi <strong>Hoàn tất</strong>. Raica lưu và kết nối luôn.</li>
+</ol>
+<h2 id="mariadb-khác-gì">MariaDB khác gì</h2>
+<p>Chọn <strong>MariaDB</strong> thì xem cây, chạy câu lệnh, Safe run và hoàn tác, sửa dòng, nhập CSV, xem phiên, so sánh cấu trúc và dữ liệu, mở cho công cụ AI. MariaDB cũng có kế hoạch thực thi (explain) và query chậm.</p>
+<p>Kết nối đã lưu là <strong>MySQL</strong> mà trỏ vào server MariaDB vẫn chạy bình thường, thanh trạng thái ghi MariaDB.</p>
+<ul>
+<li>Khi còn thay đổi đang chờ, <code>BACKUP</code> và <code>EXECUTE</code> bị từ chối vì chúng có thể commit các thay đổi đó. <code>SET STATEMENT … FOR</code> và <code>ANALYZE</code> được xét theo câu lệnh mà chúng chạy.</li>
+<li>Raica luôn tắt <code>sql_mode=ORACLE</code> và từ chối câu <code>SET</code> bật nó lên, vì không đọc được câu lệnh viết theo chế độ đó.</li>
+<li><code>CREATE OR REPLACE</code> bảng, database, schema hay sequence phải xác nhận, giống <code>DROP</code>.</li>
+<li>Sequence được liệt kê riêng, không lẫn với bảng.</li>
+<li>Bảng có system versioning thì không hoàn tác được.</li>
+<li>Bảng có cột <code>uuid</code> hoặc <code>inet6</code> thì không hoàn tác được. Cột <code>JSON</code> hiện như văn bản, đúng cách MariaDB lưu nó.</li>
+<li><strong>Phiên</strong> cho biết ai đang chờ khoá dòng. Khi <code>performance_schema</code> tắt thì không biết ai đang chờ đổi cấu trúc bảng, và tab nói rõ điều đó.</li>
+</ul>
+<h2 id="cockroachdb-khác-gì">CockroachDB khác gì</h2>
+<p>Chọn <strong>CockroachDB</strong> thì xem cây, chạy câu lệnh, Safe run, sửa dòng, nhập CSV, dừng câu lệnh, mở cho công cụ AI. Port mặc định là 26257, user mặc định <code>root</code>, database mặc định <code>defaultdb</code>. Hoàn tác, xem phiên, kế hoạch thực thi (explain), so sánh cấu trúc và dữ liệu, query chậm chưa có cho CockroachDB.</p>
+<p>Kết nối đã lưu là <strong>PostgreSQL</strong> mà trỏ vào CockroachDB nay bị từ chối. Sửa kết nối và chọn <strong>CockroachDB</strong>.</p>
+<ul>
+<li>Raica luôn tắt <code>autocommit_before_ddl</code> và <code>force_savepoint_restart</code>, nên đổi cấu trúc hay release savepoint không commit các thay đổi đang chờ. <code>SHOW COMMIT TIMESTAMP</code> và <code>RELEASE SAVEPOINT cockroach_restart</code> thì có commit, và khi đó Raica cho biết không còn gì để rollback.</li>
+<li>Safe run chỉ cho Rollback với <code>INSERT</code>, <code>UPSERT</code>, <code>UPDATE</code>, <code>DELETE</code> và câu đọc. Câu lệnh khác chỉ chạy sau khi bạn xác nhận.</li>
+<li>Số dòng lấy từ kết quả trả về của từng câu lệnh. Câu có <code>RETURNING</code> hoặc có câu ghi nằm trong truy vấn được ghi là không đếm được. Cascade và trigger được liệt kê chứ không đếm. Phần ghi do hàm bạn gọi thực hiện thì không hiện ra.</li>
+<li>Bảng không tự khai primary key chỉ có cột ẩn <code>rowid</code>, nên không sửa được dòng trên bảng. Bảng có primary key chứa cột <code>NOT VISIBLE</code> cũng vậy.</li>
+<li>Hàm <code>crdb_internal</code> được coi là câu ghi.</li>
+<li><strong>Dừng</strong> ngắt được <code>SELECT</code> vì Raica đọc thẳng kết quả chứ không dùng cursor. Kết quả rất lớn thì phải chờ server gửi hết.</li>
+</ul>
+<h2 id="tidb-khác-gì">TiDB khác gì</h2>
+<p>Chọn <strong>TiDB</strong> thì xem cây, chạy câu lệnh, Safe run, sửa dòng, nhập CSV, dừng câu lệnh. Port mặc định là 4000, user mặc định <code>root</code>. Hoàn tác, xem phiên, kế hoạch thực thi (explain), so sánh cấu trúc và dữ liệu, query chậm và công cụ AI chưa có cho TiDB.</p>
+<p>Kết nối đã lưu là <strong>MySQL</strong> hoặc <strong>MariaDB</strong> mà trỏ vào TiDB nay bị từ chối. Sửa kết nối và chọn <strong>TiDB</strong>.</p>
+<ul>
+<li><strong>TiDB không tự chặn ghi được.</strong> Trên kết nối chỉ đọc, Raica chỉ nhận từng câu một mà nó đọc ra là câu truy vấn thường, không khoá dòng, không gọi hàm tác động ra ngoài transaction. <code>USE</code> cũng được nhận. <code>SET</code>, kể cả đặt biến người dùng, bị từ chối. Khi không được phép ghi gì, hãy dùng tài khoản không có quyền ghi.</li>
+<li>Safe run cho Rollback với <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>, <code>REPLACE</code> và câu đọc. <code>BATCH … DELETE</code>, <code>UPDATE</code>, <code>INSERT</code> chạy thành nhiều transaction riêng, nên phải xác nhận và không rollback được.</li>
+<li>Raica dùng transaction bi quan (pessimistic).</li>
+<li>Cascade được liệt kê chứ không đếm.</li>
+<li>Khi còn thay đổi đang chờ, các câu như <code>FLASHBACK</code> và <code>EXECUTE</code> bị từ chối vì chúng có thể commit các thay đổi đó.</li>
+<li>Câu <code>SET</code> thường không đổi được thiết lập của cả server. SQL nằm trong <code>/*T! … */</code> vẫn được tính vì TiDB chạy nó.</li>
+</ul>
+<h2 id="mongodb-redis-và-oracle">MongoDB, Redis và Oracle</h2>
+<p>Ba loại này mới có từ 0.6.0.</p>
+<p>Cả ba chỉ đọc: xem, chạy câu đọc và xuất file. Không sửa dữ liệu, không nhập file, không Safe run, không hoàn tác, không xem phiên, không explain, không so sánh, không query chậm và không có công cụ AI.</p>
+<p>Raica không bắt được các server này từ chối lệnh ghi, nên nó kiểm từng câu dưới dạng chữ trước khi gửi. Hãy dùng tài khoản không có quyền ghi.</p>
+<p>Ba loại này chưa hỗ trợ TLS, đường truyền không được mã hoá. Kết nối mới mặc định ở chế độ SSL <code>disable</code>. Đi qua mạng không tin cậy thì dùng SSH tunnel.</p>
+<h3 id="mongodb">MongoDB</h3>
+<p>Port mặc định là 27017, database mặc định <code>admin</code>. <strong>Auth source</strong> và <strong>Replica set</strong> là hai ô không bắt buộc của kết nối. URL <code>mongodb+srv</code> và URL chứa nhiều host chưa hỗ trợ.</p>
+<p>Một truy vấn là một đối tượng JSON. Lệnh find gồm <code>collection</code>, và tuỳ chọn <code>filter</code>, <code>projection</code>, <code>sort</code>, <code>limit</code>, <code>skip</code>, <code>maxTimeMS</code>:</p>
+<pre><code class="language-json">{&quot;collection&quot;: &quot;orders&quot;, &quot;filter&quot;: {&quot;status&quot;: &quot;paid&quot;}, &quot;sort&quot;: {&quot;total&quot;: -1}, &quot;limit&quot;: 50}
+</code></pre>
+<p>Lệnh aggregate gồm <code>collection</code>, <code>pipeline</code>, và tuỳ chọn <code>maxTimeMS</code>:</p>
+<pre><code class="language-json">{&quot;collection&quot;: &quot;orders&quot;, &quot;pipeline&quot;: [{&quot;$match&quot;: {&quot;status&quot;: &quot;paid&quot;}}, {&quot;$group&quot;: {&quot;_id&quot;: &quot;$city&quot;, &quot;orders&quot;: {&quot;$sum&quot;: 1}}}]}
+</code></pre>
+<p>Raica từ chối stage có ghi như <code>$out</code> và <code>$merge</code>, stage nó không biết, và JavaScript chạy trên server như <code>$where</code> và <code>$function</code>.</p>
+<h3 id="redis">Redis</h3>
+<p>Port mặc định là 6379, user mặc định <code>default</code>. Ô <strong>Database</strong> là một số, để trống nghĩa là 0. Cây liệt kê các database có key, mỗi database tối đa 10.000 key.</p>
+<p>Một truy vấn là một lệnh, ví dụ <code>HGETALL cart:42</code> hoặc <code>SCAN 0 MATCH user:*</code>. Raica chỉ gửi lệnh nằm trong danh sách lệnh đọc của nó mà server cũng đánh dấu là chỉ đọc. <code>SELECT</code> bị từ chối. Muốn dùng database khác thì chọn trên thanh công cụ. URL <code>rediss://</code> đòi TLS nên chưa kết nối được. Raica chưa được thử với Valkey.</p>
+<h3 id="oracle">Oracle</h3>
+<p>Port mặc định là 1521, user mặc định <code>system</code>. Điền tên service, ví dụ <code>FREEPDB1</code>, vào ô <strong>Database</strong>.</p>
+<p>Cài Oracle Instant Client trước, Raica không kèm theo. Hệ điều hành phải tìm thấy thư viện của nó, hoặc thư viện nằm trong <code>$ORACLE_HOME/lib</code>.</p>
+<p>Một truy vấn là một câu <code>SELECT</code> hoặc <code>WITH</code>. PL/SQL, <code>FOR UPDATE</code>, database link và sequence bị từ chối.</p>
+<p>Phần Oracle chưa được thử với server thật.</p>
+<h2 id="chọn-loại-kết-nối">Chọn loại kết nối</h2>
+<p>Loại kết nối quyết định Raica giữ tay bạn chặt tới đâu. Đây là câu trả lời của bạn, nên chọn đúng với dữ liệu thật.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Loại</th>
+<th>Khác nhau ở đâu</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Máy cục bộ, Phát triển</td>
+<td>Câu lệnh ghi chạy ngay. Câu lệnh phá huỷ dữ liệu thì hỏi trước</td>
+</tr>
+<tr>
+<td>Staging</td>
+<td>Hỏi thêm khi lưu dữ liệu sửa trực tiếp trên bảng</td>
+</tr>
+<tr>
+<td>Production</td>
+<td>Mọi câu lệnh ghi đi qua <a href="safe-run.html">Safe run</a></td>
+</tr>
+</tbody>
+</table></div>
+<p>Nếu bạn đánh dấu <strong>Máy cục bộ</strong> cho một server ở máy khác, hoặc đi qua SSH tunnel, Raica hỏi lại cho chắc.</p>
+<p>Tích <strong>Chỉ đọc</strong> để chặn mọi câu lệnh ghi ở mức phiên, bất kể loại nào. TiDB là ngoại lệ, nói ở trên. MongoDB, Redis và Oracle luôn chỉ đọc, và thứ giữ điều đó là bước kiểm câu lệnh.</p>
+<h2 id="nhập-từ-dbeaver-hoặc-pgpass">Nhập từ DBeaver hoặc .pgpass</h2>
+<ol>
+<li>Bấm nút nhập trên thanh công cụ.</li>
+<li>Chọn <strong>DBeaver</strong> hoặc <strong>.pgpass</strong>. Raica tìm ở các chỗ quen thuộc. <strong>Chọn file…</strong> để lấy file khác.</li>
+<li>Tích các kết nối muốn lấy. Kết nối đã có sẵn thì không được tích.</li>
+<li>Chọn loại cho từng kết nối đã tích.</li>
+<li>Bấm <strong>Nhập</strong>.</li>
+</ol>
+<p>Từ DBeaver, Raica đọc kết nối kèm SSH tunnel, SSL và chế độ chỉ đọc. Loại Production của DBeaver thành Production, Test thành Staging, Development trỏ vào chính máy này thành Phát triển. Các kết nối còn lại bạn tự chọn loại.</p>
+<p>Với <code>.pgpass</code>, Raica đọc <code>~/.pgpass</code> hoặc file trong biến <code>PGPASSFILE</code>. Dòng nào cũng cần bạn chọn loại. Tích <strong>Nhập cả mật khẩu</strong> nếu muốn lưu luôn mật khẩu.</p>
+<p>Raica không đọc mật khẩu lưu trong DBeaver, bạn điền lại sau khi nhập. Nó cũng không lấy chứng chỉ client, proxy, mật khẩu SSH và jump host, nhưng sẽ báo kết nối nào có những thứ đó.</p>
+<h2 id="đi-qua-ssh-tunnel">Đi qua SSH tunnel</h2>
+<ol>
+<li>Mở trang <strong>SSH</strong> của kết nối, tích <strong>Kết nối qua SSH tunnel</strong>.</li>
+<li>Điền <strong>SSH host</strong>. Để trống port, user và file khoá thì lấy theo <code>~/.ssh/config</code>.</li>
+<li>Ở trang <strong>Chính</strong>, điền host và port của database theo góc nhìn của máy SSH. Database nằm ngay trên máy SSH thì điền <code>localhost</code>.</li>
+<li>Bấm <strong>Thử tunnel</strong>.</li>
+</ol>
+<p>Raica chạy lệnh <code>ssh</code> của hệ thống, nên <code>~/.ssh/config</code>, ssh-agent và jump host hoạt động y như trong terminal. Nó không bao giờ hỏi mật khẩu hay passphrase SSH, và không tự chấp nhận host key lạ. Khi <code>ssh</code> từ chối, Raica hiện thông báo lỗi, kèm lệnh cần chạy một lần trong terminal nếu có.</p>
+<h2 id="mã-hoá-bằng-tls">Mã hoá bằng TLS</h2>
+<p>Chọn chế độ SSL ở trang <strong>Thuộc tính driver</strong>.</p>
+<div class="table"><table class="grid">
+<thead>
+<tr>
+<th>Chế độ</th>
+<th>Mã hoá</th>
+<th>Raica kiểm gì</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>disable</code></td>
+<td>Không</td>
+<td>Không kiểm</td>
+</tr>
+<tr>
+<td><code>prefer</code></td>
+<td>Nếu server hỗ trợ</td>
+<td>Không kiểm</td>
+</tr>
+<tr>
+<td><code>require</code></td>
+<td>Luôn luôn</td>
+<td>Không kiểm</td>
+</tr>
+<tr>
+<td><code>verify-ca</code></td>
+<td>Luôn luôn</td>
+<td>Chứng chỉ theo file CA của bạn, không kiểm tên host</td>
+</tr>
+<tr>
+<td><code>verify-full</code></td>
+<td>Luôn luôn</td>
+<td>Chứng chỉ và tên host bạn đã gõ</td>
+</tr>
+</tbody>
+</table></div>
+<p>Kết nối mới tới máy khác mặc định là <code>require</code>, tới máy đang dùng là <code>prefer</code>. Đi qua mạng không tin cậy thì dùng <code>verify-full</code>. Không chọn file CA thì <code>verify-full</code> dùng chứng chỉ của hệ thống. <code>verify-ca</code> bắt buộc có file CA định dạng PEM. Chứng chỉ client chưa được hỗ trợ.</p>
+<p>Thanh trạng thái cho biết kết nối đang mở thực sự ra sao: <strong>Không mã hoá</strong>, <strong>Mã hoá, chưa xác thực</strong> hoặc <strong>Đã xác thực</strong>.</p>
+<h2 id="mật-khẩu">Mật khẩu</h2>
+<p>Raica lưu mật khẩu vào keyring của hệ điều hành: Secret Service trên Linux, Keychain trên macOS. Tích <strong>Hỏi mỗi lần nối</strong> thì không lưu gì. Hộp thoại ghi rõ mật khẩu sẽ nằm ở đâu.</p>
+<h2 id="sửa-hoặc-xoá-kết-nối">Sửa hoặc xoá kết nối</h2>
+<p>Bấm chuột phải vào kết nối trong cây để sửa, nhân bản hoặc xoá. Chọn kết nối rồi bấm <code>F4</code> cũng mở màn sửa.</p>
+<p>Xoá một kết nối là xoá luôn mật khẩu đã lưu, các script của nó trong Raica và dữ liệu hoàn tác. File <code>.sql</code> bạn tự lưu ra đĩa vẫn còn.</p><div class="pager"><a class="button" href="install.html">&#8249; Trang trước: Cài đặt Raica</a><a class="button after" href="safe-run.html">Trang sau: Safe run và hoàn tác &#8250;</a></div></article></div>
+</main>
+<footer>
+<a href="https://github.com/vuongpa/raica/blob/main/LICENSE">Giấy phép Apache 2.0</a>
+<a href="https://github.com/vuongpa/raica/blob/main/SECURITY.md">Bảo mật</a>
+<a href="https://github.com/vuongpa/raica/issues">Issues</a>
+<span>Không liên quan tới DBeaver</span>
+</footer>
+</div>
+</body>
+</html>
