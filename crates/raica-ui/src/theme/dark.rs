@@ -3,9 +3,7 @@ use gpui::{Background, Hsla, rgb, rgba, solid_background, transparent_black};
 use kiki_style::{Color, rules};
 use raica_domain::Accent;
 
-use super::style::{
-    ControlStyle, IconColors, Palette, SurfaceStyle, SyntaxColors, TabStyle, ToneColors,
-};
+use super::style::{ControlStyle, Palette, SurfaceStyle, SyntaxColors, TabStyle, ToneColors};
 use crate::icon::IconName;
 
 fn color(hex: u32) -> Hsla {
@@ -38,16 +36,33 @@ struct Accented {
     tint: u32,
 }
 
+fn ink_accent() -> Accented {
+    let k = kiki_style::dark();
+    Accented {
+        accent: k.accent.0,
+        selected: k.selected.0,
+        selected_border: k.boxline.0,
+        soft: k.selected.0,
+        soft_text: k.ink.0,
+        tint: k.soft.0,
+    }
+}
+
+fn states(chosen: Accent) -> (Color, Color) {
+    let k = kiki_style::dark();
+    let accent = Color(accented(chosen).accent);
+    match chosen {
+        Accent::Ink => (k.accent_hover, accent.mix(k.on_accent, 0.14)),
+        Accent::Teal | Accent::Green | Accent::Violet | Accent::Graphite => (
+            rules::accent_hover_dark(accent),
+            accent.mix(Color::WHITE, 0.24),
+        ),
+    }
+}
+
 fn accented(accent: Accent) -> Accented {
     match accent {
-        Accent::Blue => Accented {
-            accent: 0x8199ff,
-            selected: 0x333d66,
-            selected_border: 0x4a58a0,
-            soft: 0x2a3358,
-            soft_text: 0xc3ceff,
-            tint: 0x222842,
-        },
+        Accent::Ink => ink_accent(),
         Accent::Teal => Accented {
             accent: 0x4fd1c5,
             selected: 0x1f4a49,
@@ -87,17 +102,15 @@ fn washed(hex: u32, opacity: u32) -> Hsla {
     alpha((hex << 8) | opacity)
 }
 
-pub(super) fn palette(chosen: Accent) -> Palette {
+pub(super) fn palette(choice: Accent) -> Palette {
     let k = kiki_style::dark();
-    let chosen = accented(chosen);
-    let accent_color = Color(chosen.accent);
+    let chosen = accented(choice);
     let accent = color(chosen.accent);
-    let on_accent = color(0x10131a);
+    let on_accent = color(k.on_accent.0);
     let text = color(k.ink.0);
     let raised_hover = Color(k.popup.0).step_toward(k.ink, 1.1);
     let raised_press = Color(k.popup.0).step_toward(k.ink, 1.24);
-    let accent_hover = rules::accent_hover_dark(accent_color);
-    let accent_press = accent_color.mix(Color::WHITE, 0.24);
+    let (accent_hover, accent_press) = states(choice);
     let content = SurfaceStyle {
         background: fill(k.surface.0),
         text,
@@ -138,8 +151,7 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         menu: SurfaceStyle {
             background: fill(k.popup.0),
             hover: color(raised_hover.0),
-            selected: solid_background(accent),
-            selected_text: on_accent,
+            selected: fill(k.selected.0),
             ..content
         },
         control,
@@ -173,7 +185,7 @@ pub(super) fn palette(chosen: Accent) -> Palette {
             text: color(chosen.soft_text),
             border: transparent_black(),
         },
-        neutral: tone(0x8c8f94, 0x3a3d42, 0xd0d2d4, 0x2c3035),
+        neutral: tone(k.check.0, k.selected.0, k.ink.0, k.soft.0),
         accent_tone: tone(chosen.accent, chosen.soft, chosen.soft_text, chosen.tint),
         success: tone(0x5cc77a, 0x23402a, 0xb8e0bc, 0x1f2e23),
         warning: tone(0xe5b53c, 0x4a3a14, 0xf5d68a, 0x3a3120),
@@ -187,9 +199,9 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         row_inserted: washed(k.green.0, 0x33),
         row_deleted: color(k.del_soft.0),
         cell_edited: color(k.warn_soft.0),
-        disabled_text: color(k.slate.0),
+        disabled_text: color(k.check.0),
         grid_line: color(k.line.0),
-        null_text: color(k.slate.0),
+        null_text: color(k.check.0),
         hint: color(k.mute.0),
         deleted_text: color(0xf5b8b9),
         current_cell: color(chosen.soft),
@@ -201,25 +213,24 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         tooltip_background: color(k.bubble.0),
         tooltip_text: color(k.toast_ink.0),
         backdrop: alpha(0x00000099),
-        scrollbar_thumb: washed(k.slate.0, 0x99),
+        scrollbar_thumb: washed(k.check.0, 0x99),
         syntax: SyntaxColors {
-            keyword: accent,
-            string: color(0x8fd08f),
-            number: color(0xf0b070),
-            comment: color(0x8c8f94),
-            function: color(0xd59be6),
-            type_name: color(0x6fcfe0),
-            parameter: color(0xf08a8b),
-            operator: color(0xa7aaad),
+            keyword: color(0xb197fc),
+            string: color(0x8ce99a),
+            number: color(0xffa94d),
+            comment: color(k.check.0),
+            function: color(0x74c0fc),
+            type_name: color(0x66d9e8),
+            parameter: color(k.danger.0),
+            operator: text,
             identifier: text,
         },
     }
 }
 
-pub(super) fn kiki_style(accent: Accent) -> kiki_ui::Style {
+pub(super) fn kiki_style(choice: Accent) -> kiki_ui::Style {
     let k = kiki_style::dark();
-    let chosen = accented(accent);
-    let accent_color = Color(chosen.accent);
+    let chosen = accented(choice);
     kiki_ui::Style {
         surface: k.surface,
         soft: k.soft,
@@ -231,21 +242,18 @@ pub(super) fn kiki_style(accent: Accent) -> kiki_ui::Style {
         line: k.line,
         boxline: k.boxline,
         check: k.check,
-        accent: accent_color,
-        accent_hover: rules::accent_hover_dark(accent_color),
-        on_accent: Color(0x10131a),
+        accent: Color(chosen.accent),
+        accent_hover: states(choice).0,
+        on_accent: k.on_accent,
         danger: k.danger,
         del_soft: k.del_soft,
     }
 }
 
-pub(super) fn icon_colors(icon: IconName) -> Option<IconColors> {
+pub(super) fn icon_color(icon: IconName) -> Option<Hsla> {
     use IconName::*;
     match icon {
-        Unplug | Remove | Trash => Some(IconColors {
-            stroke: color(0xf08a8b),
-            fill: Some(color(0x4a2325)),
-        }),
+        Unplug | Remove | Trash => Some(color(kiki_style::dark().danger.0)),
         _ => None,
     }
 }

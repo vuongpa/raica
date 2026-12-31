@@ -124,7 +124,7 @@ impl Dialog {
                     .border_b_1()
                     .border_color(header.border)
                     .text_color(header.text)
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(self.title))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(self.title))
                     .when(self.dismissable, |this| {
                         this.child(
                             icon_button(("dialog-close", id), IconName::Close)

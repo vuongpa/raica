@@ -72,7 +72,7 @@ impl Sheet {
                     .border_b_1()
                     .border_color(header.border)
                     .text_color(header.text)
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(self.title))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(self.title))
                     .child(
                         icon_button("sheet-close", IconName::Close)
                             .surface(Surface::Toolbar)

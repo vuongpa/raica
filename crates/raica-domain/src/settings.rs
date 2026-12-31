@@ -13,7 +13,8 @@ pub const NULL_TEXT_LIMIT: usize = 20;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Accent {
     #[default]
-    Blue,
+    #[serde(alias = "Blue")]
+    Ink,
     Teal,
     Green,
     Violet,
@@ -22,7 +23,7 @@ pub enum Accent {
 
 impl Accent {
     pub const ALL: [Accent; 5] = [
-        Accent::Blue,
+        Accent::Ink,
         Accent::Teal,
         Accent::Green,
         Accent::Violet,

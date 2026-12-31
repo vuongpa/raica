@@ -258,8 +258,9 @@ impl RenderOnce for Button {
             || self.kind == ButtonKind::Primary
             || theme.surface(self.surface).monochrome_icons;
         let icon_tone = self.icon_tone;
+        let selected = self.selected;
         let themed = |icon: IconName| {
-            let icon = Icon::new(icon);
+            let icon = Icon::new(icon).active(selected);
             match icon_tone {
                 _ if monochrome => icon.color(look.text),
                 Some(tone) => icon.tone(tone),

@@ -6,8 +6,7 @@ use kiki_style::{Color, rules};
 use raica_domain::Accent;
 
 use super::style::{
-    ControlStyle, IconColors, Palette, Shadows, Shape, SurfaceStyle, SyntaxColors, TabStyle,
-    ToneColors,
+    ControlStyle, Palette, Shadows, Shape, SurfaceStyle, SyntaxColors, TabStyle, ToneColors,
 };
 use crate::icon::IconName;
 
@@ -61,9 +60,22 @@ struct Accented {
     current_cell: u32,
 }
 
+fn ink_accent() -> Accented {
+    let k = kiki_style::LIGHT;
+    Accented {
+        accent: k.accent.0,
+        selected: k.selected.0,
+        selected_border: k.boxline.0,
+        soft: k.selected.0,
+        soft_text: k.ink.0,
+        tint: k.soft.0,
+        current_cell: k.line.0,
+    }
+}
+
 fn accented(accent: Accent) -> Accented {
     let base = match accent {
-        Accent::Blue => kiki_style::LIGHT.accent,
+        Accent::Ink => return ink_accent(),
         Accent::Green => Color(0x1e7a3c),
         Accent::Graphite => Color(0x475467),
         Accent::Teal => Color(0x0f7173),
@@ -96,11 +108,11 @@ fn shadow(color: u32, offset: f32, blur: f32, inset: bool) -> BoxShadow {
 
 pub(super) fn shadows() -> Shadows {
     Shadows {
-        menu: vec![shadow(0x1e325026, 3., 10., false)],
+        menu: vec![shadow(0x00000026, 3., 10., false)],
         panel: Vec::new(),
         dialog: vec![
-            shadow(0x1e325014, 2., 6., false),
-            shadow(0x1e32502e, 12., 32., false),
+            shadow(0x00000014, 2., 6., false),
+            shadow(0x0000002e, 12., 32., false),
         ],
     }
 }
@@ -169,8 +181,7 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         },
         menu: SurfaceStyle {
             background: fill(k.popup.0),
-            selected: fill(chosen.accent),
-            selected_text: on_accent,
+            selected: fill(k.selected.0),
             ..content
         },
         control,
@@ -199,8 +210,8 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         segment: control,
         segment_selected: ControlStyle {
             background: fill(chosen.soft),
-            hover: fill(rules::accent_hover(Color(chosen.soft)).0),
-            press: fill(rules::accent_press(Color(chosen.soft)).0),
+            hover: fill(rules::selected_hover(Color(chosen.soft), accent).0),
+            press: fill(rules::selected_hover(Color(chosen.soft), accent).0),
             text: color(chosen.soft_text),
             border: transparent_black(),
         },
@@ -235,7 +246,7 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         cell_edited: color(k.warn_soft.0),
         disabled_text: color(k.mute.mix(Color::WHITE, 0.45).0),
         grid_line: color(k.line.0),
-        null_text: color(k.mute.0),
+        null_text: color(k.check.0),
         hint: color(k.mute.0),
         deleted_text: color(k.danger.0),
         current_cell: color(chosen.current_cell),
@@ -249,12 +260,12 @@ pub(super) fn palette(chosen: Accent) -> Palette {
         backdrop: alpha(0x00000059),
         scrollbar_thumb: washed(k.boxline.0, 0xb3),
         syntax: SyntaxColors {
-            keyword: color(chosen.accent),
+            keyword: color(k.purple.0),
             string: color(k.add_ink.0),
-            number: color(k.warn_ink.0),
-            comment: color(k.mute.0),
-            function: color(k.purple.0),
-            type_name: color(0x00657a),
+            number: color(0xc4530b),
+            comment: color(k.check.0),
+            function: color(0x1864ab),
+            type_name: color(0x0c6e99),
             parameter: color(k.danger.0),
             operator: color(k.body.0),
             identifier: text,
@@ -285,14 +296,10 @@ pub(super) fn kiki_style(chosen: Accent) -> kiki_ui::Style {
     }
 }
 
-pub(super) fn icon_colors(icon: IconName) -> Option<IconColors> {
+pub(super) fn icon_color(icon: IconName) -> Option<Hsla> {
     use IconName::*;
-    let k = kiki_style::LIGHT;
     match icon {
-        Unplug | Remove | Trash => Some(IconColors {
-            stroke: color(k.red.0),
-            fill: Some(color(k.del_soft.0)),
-        }),
+        Unplug | Remove | Trash => Some(color(kiki_style::LIGHT.danger.0)),
         _ => None,
     }
 }

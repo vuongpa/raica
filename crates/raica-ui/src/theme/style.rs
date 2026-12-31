@@ -87,12 +87,6 @@ pub struct ToneColors {
 }
 
 #[derive(Clone, Copy)]
-pub struct IconColors {
-    pub stroke: Hsla,
-    pub fill: Option<Hsla>,
-}
-
-#[derive(Clone, Copy)]
 pub struct SyntaxColors {
     pub keyword: Hsla,
     pub string: Hsla,

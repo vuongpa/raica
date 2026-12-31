@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    Window, div, prelude::FluentBuilder as _,
+    AnyElement, App, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    prelude::FluentBuilder as _,
 };
 
 use crate::{
@@ -240,7 +240,6 @@ fn render_tab(
         .px(size::TAB_PADDING)
         .h(size::tab_active(cx))
         .text_color(style.text)
-        .when(selected, |this| this.font_weight(FontWeight::SEMIBOLD))
         .when_some(line, |this, line| {
             this.child(
                 div()
@@ -252,7 +251,7 @@ fn render_tab(
                     .bg(line),
             )
         })
-        .children(tab.icon.map(Icon::new))
+        .children(tab.icon.map(|icon| Icon::new(icon).active(selected)))
         .child(div().max_w(size::tab_max_width(cx)).truncate().child(title))
         .when_some(pin, |this, pin| {
             this.child(mark(IconName::Pin, index, pin, labels.unpin.clone(), cx))

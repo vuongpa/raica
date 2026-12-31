@@ -1,4 +1,4 @@
-use gpui::{App, Hsla, IntoElement, ParentElement, Pixels, RenderOnce, Styled, Window, div, svg};
+use gpui::{App, Hsla, IntoElement, Pixels, RenderOnce, Styled, Window, svg};
 
 use crate::theme::{Theme, Tone, size};
 
@@ -117,6 +117,10 @@ icons! {
 
 const FILLED: &[(IconName, &str, &[u8])] = &filled![
     Database => "database",
+    Columns => "columns",
+    Link => "link",
+    Hash => "hash",
+    Braces => "brackets-curly",
     Folder => "folder",
     FolderOpen => "folder-open",
     Table => "table",
@@ -165,6 +169,7 @@ pub struct Icon {
     name: IconName,
     size: Extent,
     paint: Paint,
+    active: bool,
 }
 
 impl Icon {
@@ -173,7 +178,13 @@ impl Icon {
             name,
             size: Extent::Normal,
             paint: Paint::Themed,
+            active: false,
         }
+    }
+
+    pub fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
     }
 
     pub fn small(mut self) -> Self {
@@ -207,40 +218,21 @@ impl RenderOnce for Icon {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
         let inherited = window.text_style().color;
-        let (stroke, filled) = match self.paint {
-            Paint::Plain(color) => (color, None),
-            Paint::Toned(tone) => {
-                let colors = theme.tone_icon(tone);
-                (colors.stroke, colors.fill)
-            }
-            Paint::Themed => theme
-                .icon_colors(self.name)
-                .map_or((inherited, None), |colors| (colors.stroke, colors.fill)),
+        let color = match self.paint {
+            Paint::Plain(color) => color,
+            Paint::Toned(tone) => theme.ink(tone),
+            Paint::Themed => theme.icon_color(self.name).unwrap_or(inherited),
         };
         let extent = match self.size {
             Extent::Normal => size::icon(cx),
             Extent::Small => size::small_icon(cx),
             Extent::Exact(extent) => extent,
         };
-        let layer = |path: &'static str, color: Hsla| {
-            svg()
-                .absolute()
-                .top_0()
-                .left_0()
-                .path(path)
-                .size(extent)
-                .text_color(color)
-        };
-        div()
-            .relative()
-            .flex_none()
-            .size(extent)
-            .children(
-                self.name
-                    .fill_path()
-                    .zip(filled)
-                    .map(|(path, color)| layer(path, color)),
-            )
-            .child(layer(self.name.path(), stroke))
+        let path = self
+            .name
+            .fill_path()
+            .filter(|_| self.active)
+            .unwrap_or_else(|| self.name.path());
+        svg().flex_none().path(path).size(extent).text_color(color)
     }
 }

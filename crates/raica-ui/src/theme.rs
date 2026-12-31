@@ -12,8 +12,8 @@ use crate::{
 };
 
 pub use style::{
-    ControlKind, ControlStyle, IconColors, Palette, Shadows, Shape, Surface, SurfaceStyle,
-    SyntaxColors, TabStyle, Tone, ToneColors,
+    ControlKind, ControlStyle, Palette, Shadows, Shape, Surface, SurfaceStyle, SyntaxColors,
+    TabStyle, Tone, ToneColors,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,17 +65,10 @@ impl Theme {
         }
     }
 
-    pub fn icon_colors(&self, icon: IconName) -> Option<IconColors> {
+    pub fn icon_color(&self, icon: IconName) -> Option<Hsla> {
         match self.appearance {
-            Appearance::Light => light::icon_colors(icon),
-            Appearance::Dark => dark::icon_colors(icon),
-        }
-    }
-
-    pub fn tone_icon(&self, tone: Tone) -> IconColors {
-        IconColors {
-            stroke: self.ink(tone),
-            fill: Some(self.tone(tone).soft),
+            Appearance::Light => light::icon_color(icon),
+            Appearance::Dark => dark::icon_color(icon),
         }
     }
 
